@@ -1,0 +1,21 @@
+{
+  "watch": ["src"],
+  "ext": "js,json",
+  "ignore": [
+    "node_modules/**/*",
+    "logs/**/*",
+    "*.test.js",
+    "*.spec.js",
+    ".git",
+    "coverage/**/*"
+  ],
+  "delay": 1000,
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "restartable": "rs",
+  "verbose": true,
+  "execMap": {
+    "js": "node --experimental-modules"
+  }
+}

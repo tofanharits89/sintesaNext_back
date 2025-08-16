@@ -1,0 +1,305 @@
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import morgan from "morgan";
+import dotenv from "dotenv";
+import rateLimit from "express-rate-limit";
+import { createServer } from "http";
+import { createServer as createNetServer } from "net";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+
+// Import configurations
+import logger from "./config/logger.js";
+import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
+
+// Import utilities
+import { initializeTestUsers } from "./utils/initDatabase.js";
+
+// Import routes
+import authRoutes from "./routes/authRoutes.js";
+import authHealthRoutes from "./routes/auth-health.js";
+import userRoutes from "./routes/userRoutes.js";
+import messagingRoutes from "./routes/messagingRoutes.js";
+import analyticsRoutes from "./routes/analytics.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
+
+// Import Socket.IO handlers
+import { initializeSocket } from "./socket/socketHandlers.js";
+
+// Load environment variables
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+// Create Express app
+const app = express();
+const server = createServer(app);
+
+// Configuration
+const PORT = process.env.PORT || 88;
+const API_PREFIX = process.env.API_PREFIX || "/api/v1";
+const NODE_ENV = process.env.NODE_ENV || "development";
+
+// CORS configuration
+const corsOptions = {
+  origin: function (origin, callback) {
+    const allowedOrigins = [
+      "http://localhost:3000",
+      "http://localhost:3001",
+      process.env.FRONTEND_URL,
+      process.env.FRONTEND_URL_ALT,
+    ].filter(Boolean);
+
+    // Debug CORS requests
+    console.log(`[CORS] 🌐 Origin check:`, {
+      requestOrigin: origin || "no-origin",
+      allowedOrigins,
+      isAllowed: !origin || allowedOrigins.indexOf(origin) !== -1,
+    });
+
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin || allowedOrigins.indexOf(origin) !== -1) {
+      callback(null, true);
+    } else {
+      console.error(`[CORS] ❌ Origin not allowed:`, {
+        origin,
+        allowedOrigins,
+      });
+      callback(new Error("Not allowed by CORS"));
+    }
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  exposedHeaders: ["X-Total-Count"],
+};
+
+// Rate limiting configuration
+const limiter = rateLimit({
+  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000, // 15 minutes
+  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS) || 100, // limit each IP to 100 requests per windowMs
+  message: "Too many requests from this IP, please try again later.",
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Apply middleware
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
+app.use(cors(corsOptions));
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+
+// Logging middleware
+app.use(morgan("combined", { stream: logger.stream }));
+
+// Apply rate limiting to API routes
+app.use(API_PREFIX, limiter);
+
+// Health check endpoint
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    status: "healthy",
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    environment: NODE_ENV,
+  });
+});
+
+// API Routes
+app.use(`${API_PREFIX}/auth`, authHealthRoutes);
+app.use(`${API_PREFIX}/auth`, authRoutes);
+app.use(`${API_PREFIX}/users`, userRoutes);
+app.use(`${API_PREFIX}/notifications`, notificationRoutes);
+app.use(`${API_PREFIX}/messaging`, messagingRoutes);
+app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
+
+// Root endpoint
+app.get("/", (req, res) => {
+  res.json({
+    name: "Sintesa Backend API",
+    version: "1.0.0",
+    status: "running",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+    path: req.path,
+  });
+});
+
+// Error handling middleware
+app.use((err, req, res, next) => {
+  logger.error(`Error: ${err.message}`, {
+    stack: err.stack,
+    path: req.path,
+    method: req.method,
+  });
+
+  const status = err.status || 500;
+  const message =
+    NODE_ENV === "production" ? "Internal server error" : err.message;
+
+  res.status(status).json({
+    success: false,
+    message,
+    ...(NODE_ENV !== "production" && { stack: err.stack }),
+  });
+});
+
+// Initialize Socket.IO
+const io = initializeSocket(server, corsOptions);
+
+// Make io available to routes
+app.set("io", io);
+
+// Function to check if port is available
+const isPortAvailable = (port) => {
+  return new Promise((resolve) => {
+    const server = createNetServer();
+    server.listen(port, () => {
+      server.once("close", () => resolve(true));
+      server.close();
+    });
+    server.on("error", () => resolve(false));
+  });
+};
+
+// Function to find available port
+const findAvailablePort = async (startPort, maxAttempts = 10) => {
+  for (let i = 0; i < maxAttempts; i++) {
+    const port = startPort + i;
+    if (await isPortAvailable(port)) {
+      return port;
+    }
+  }
+  throw new Error(`No available port found starting from ${startPort}`);
+};
+
+// Initialize database with test users
+const initializeApp = async () => {
+  try {
+    // Test database connection
+    const isConnected = await testConnection();
+    if (!isConnected) {
+      throw new Error("Failed to connect to MySQL database");
+    }
+
+    // Sync database models (create tables if they don't exist)
+    await syncDatabase(false); // Set to true to drop and recreate tables
+
+    // Initialize test users
+    await initializeTestUsers();
+
+    // Check if port is available, find alternative if needed
+    let serverPort = PORT;
+    if (!(await isPortAvailable(PORT))) {
+      logger.warn(
+        `⚠️ Port ${PORT} is already in use, searching for alternative...`
+      );
+      try {
+        serverPort = await findAvailablePort(PORT);
+        logger.info(`✅ Found available port: ${serverPort}`);
+      } catch (portError) {
+        logger.error(`❌ ${portError.message}`);
+        throw new Error(
+          `Port conflict: ${PORT} is in use and no alternatives found`
+        );
+      }
+    }
+
+    // Start server with error handling
+    server.listen(serverPort, () => {
+      logger.info(`🚀 Server is running on port ${serverPort}`);
+      logger.info(
+        `📡 API available at http://localhost:${serverPort}${API_PREFIX}`
+      );
+      logger.info(`🔌 WebSocket server is ready`);
+      logger.info(`🌍 Environment: ${NODE_ENV}`);
+      logger.info(`🔐 JWT authentication enabled`);
+      logger.info(`📊 Winston logging enabled`);
+      logger.info(
+        `🗄️ MySQL database connected: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`
+      );
+      logger.info(
+        `⚡ Socket.IO enabled at path: ${
+          process.env.SOCKET_IO_PATH || "/socket.io"
+        }`
+      );
+
+      if (serverPort !== PORT) {
+        logger.warn(
+          `⚠️ Server started on port ${serverPort} instead of configured port ${PORT}`
+        );
+      }
+
+      // Log test accounts for development
+      if (NODE_ENV === "development") {
+        logger.info("📝 Test accounts available:");
+        logger.info("   - superadmin/admin123 (Super Admin)");
+        logger.info("   - coadmin/admin123 (Co-Admin)");
+        logger.info("   - kantorpusat/user123 (Kantor Pusat)");
+        logger.info("   - kanwil/user123 (Kanwil DJPb)");
+        logger.info("   - kppn/user123 (KPPN)");
+        logger.info("   - user/user123 (User Lainnya)");
+      }
+    });
+
+    // Handle server listen errors
+    server.on("error", (error) => {
+      if (error.code === "EADDRINUSE") {
+        logger.error(`❌ Port ${serverPort} is already in use`);
+        process.exit(1);
+      } else {
+        logger.error(`❌ Server error: ${error.message}`);
+        process.exit(1);
+      }
+    });
+  } catch (error) {
+    logger.error(`Failed to initialize application: ${error.message}`);
+    process.exit(1);
+  }
+};
+
+// Handle graceful shutdown
+process.on("SIGTERM", () => {
+  logger.info("SIGTERM signal received: closing HTTP server");
+  server.close(async () => {
+    await sequelize.close();
+    logger.info("HTTP server and database connection closed");
+    process.exit(0);
+  });
+});
+
+process.on("SIGINT", () => {
+  logger.info("SIGINT signal received: closing HTTP server");
+  server.close(async () => {
+    await sequelize.close();
+    logger.info("HTTP server and database connection closed");
+    process.exit(0);
+  });
+});
+
+// Handle uncaught exceptions
+process.on("uncaughtException", (error) => {
+  logger.error("Uncaught Exception:", error);
+  process.exit(1);
+});
+
+process.on("unhandledRejection", (reason, promise) => {
+  logger.error("Unhandled Rejection at:", promise, "reason:", reason);
+  process.exit(1);
+});
+
+// Start the application
+initializeApp();

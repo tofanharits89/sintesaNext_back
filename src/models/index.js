@@ -1,0 +1,179 @@
+import User from "./User.js";
+import Session from "./Session.js";
+import Conversation from "./Conversation.js";
+import Message from "./Message.js";
+import ConversationParticipant from "./ConversationParticipant.js";
+import Notification from "./Notification.js";
+import NotificationRead from "./NotificationRead.js";
+import UserLoginHistory from "./UserLoginHistory.js";
+
+// Define associations with proper cascade behavior and constraints
+
+// User -> Session (One to Many) with cascade delete
+User.hasMany(Session, {
+  foreignKey: "user_id",
+  as: "sessions",
+  onDelete: "CASCADE",
+  hooks: true,
+});
+Session.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user",
+  onDelete: "CASCADE",
+});
+
+// Modern Messaging System Associations
+
+// Conversation -> ConversationParticipant (One to Many)
+Conversation.hasMany(ConversationParticipant, {
+  foreignKey: "conversation_id",
+  as: "participants",
+  onDelete: "CASCADE",
+});
+ConversationParticipant.belongsTo(Conversation, {
+  foreignKey: "conversation_id",
+  as: "conversation",
+  onDelete: "CASCADE",
+});
+
+// User -> ConversationParticipant (One to Many)
+User.hasMany(ConversationParticipant, {
+  foreignKey: "user_id",
+  as: "conversationParticipants",
+  onDelete: "CASCADE",
+});
+ConversationParticipant.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user",
+  onDelete: "CASCADE",
+});
+
+// Conversation -> Message (One to Many)
+Conversation.hasMany(Message, {
+  foreignKey: "conversation_id",
+  as: "messages",
+  onDelete: "CASCADE",
+});
+Message.belongsTo(Conversation, {
+  foreignKey: "conversation_id",
+  as: "conversation",
+  onDelete: "CASCADE",
+});
+
+// User -> Message (One to Many - as sender)
+User.hasMany(Message, {
+  foreignKey: "sender_id",
+  as: "sentMessages",
+  onDelete: "CASCADE",
+});
+Message.belongsTo(User, {
+  foreignKey: "sender_id",
+  as: "sender",
+  onDelete: "CASCADE",
+});
+
+// Many-to-Many: User <-> Conversation through ConversationParticipant
+User.belongsToMany(Conversation, {
+  through: ConversationParticipant,
+  foreignKey: "user_id",
+  otherKey: "conversation_id",
+  as: "conversations",
+});
+Conversation.belongsToMany(User, {
+  through: ConversationParticipant,
+  foreignKey: "conversation_id",
+  otherKey: "user_id",
+  as: "users",
+});
+
+// User -> Notification (One to Many - as sender)
+User.hasMany(Notification, {
+  foreignKey: "sender_id",
+  as: "sentNotifications",
+});
+Notification.belongsTo(User, {
+  foreignKey: "sender_id",
+  as: "sender",
+});
+
+// Notification -> NotificationRead (One to Many)
+Notification.hasMany(NotificationRead, {
+  foreignKey: "notification_id",
+  as: "reads",
+});
+NotificationRead.belongsTo(Notification, {
+  foreignKey: "notification_id",
+  as: "notification",
+});
+
+// User -> NotificationRead (One to Many)
+User.hasMany(NotificationRead, {
+  foreignKey: "user_id",
+  as: "notificationReads",
+});
+NotificationRead.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user",
+});
+
+// User -> UserLoginHistory (One to Many)
+User.hasMany(UserLoginHistory, {
+  foreignKey: "user_id",
+  as: "loginHistory",
+});
+UserLoginHistory.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user",
+});
+
+// Additional database integrity and performance optimizations
+// These associations ensure proper data consistency and query performance
+
+// Export all models with enhanced associations
+export {
+  User,
+  Session,
+  Conversation,
+  Message,
+  ConversationParticipant,
+  Notification,
+  NotificationRead,
+  UserLoginHistory,
+};
+
+// Export a function to sync all models with proper foreign key constraints
+export const syncModels = async (options = {}) => {
+  try {
+    // Sync models in the correct order to handle foreign key dependencies
+    await User.sync(options);
+    await Session.sync(options);
+    await Conversation.sync(options);
+    await ConversationParticipant.sync(options);
+    await Message.sync(options);
+    await Notification.sync(options);
+    await NotificationRead.sync(options);
+    await UserLoginHistory.sync(options);
+
+    console.log("All models synced successfully with proper associations");
+  } catch (error) {
+    console.error("Error syncing models:", error);
+    throw error;
+  }
+};
+
+// Export a function to validate model associations
+export const validateAssociations = () => {
+  const associations = {
+    User: Object.keys(User.associations),
+    Session: Object.keys(Session.associations),
+    Conversation: Object.keys(Conversation.associations),
+    Message: Object.keys(Message.associations),
+    ConversationParticipant: Object.keys(ConversationParticipant.associations),
+    Notification: Object.keys(Notification.associations),
+    NotificationRead: Object.keys(NotificationRead.associations),
+    UserLoginHistory: Object.keys(UserLoginHistory.associations),
+  };
+
+  console.log("Model associations:", JSON.stringify(associations, null, 2));
+  return associations;
+};
