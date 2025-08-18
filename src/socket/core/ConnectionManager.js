@@ -358,6 +358,40 @@ export class ConnectionManager {
   }
 
   /**
+   * Update a socket info entry by socketId
+   * Allows enriching with fields like location
+   */
+  updateSocketInfo(socketId, partial) {
+    try {
+      for (const socketSet of this.connectedUsers.values()) {
+        for (const socketInfo of socketSet) {
+          if (socketInfo.socketId === socketId) {
+            Object.assign(socketInfo, partial);
+            // Also update session metadata if relevant
+            const userId = socketInfo.user?.id;
+            if (userId && this.userSessions.has(userId)) {
+              const session = this.userSessions.get(userId);
+              session.lastActivity = new Date().toISOString();
+            }
+            return true;
+          }
+        }
+      }
+      return false;
+    } catch (error) {
+      logger.error(`updateSocketInfo error for ${socketId}: ${error.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Convenience: set location string for a socket
+   */
+  setLocation(socketId, location) {
+    return this.updateSocketInfo(socketId, { location });
+  }
+
+  /**
    * Find user sockets by user ID
    */
   findUserSockets(userId, socketInstance) {

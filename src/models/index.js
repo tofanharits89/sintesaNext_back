@@ -6,6 +6,7 @@ import ConversationParticipant from "./ConversationParticipant.js";
 import Notification from "./Notification.js";
 import NotificationRead from "./NotificationRead.js";
 import UserLoginHistory from "./UserLoginHistory.js";
+import MenuUsage from "./MenuUsage.js";
 
 // Define associations with proper cascade behavior and constraints
 
@@ -126,6 +127,17 @@ UserLoginHistory.belongsTo(User, {
   as: "user",
 });
 
+// User -> MenuUsage (One to Many)
+User.hasMany(MenuUsage, {
+  foreignKey: "user_id",
+  as: "menuUsage",
+  onDelete: "CASCADE",
+});
+MenuUsage.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user",
+});
+
 // Additional database integrity and performance optimizations
 // These associations ensure proper data consistency and query performance
 
@@ -139,6 +151,7 @@ export {
   Notification,
   NotificationRead,
   UserLoginHistory,
+  MenuUsage,
 };
 
 // Export a function to sync all models with proper foreign key constraints

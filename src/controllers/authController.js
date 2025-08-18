@@ -97,9 +97,16 @@ export const login = async (req, res) => {
 
     // Record login history
     try {
+      // Prefer X-Forwarded-For chain when behind a proxy
+      const xff = req.headers["x-forwarded-for"];
+      const clientIp = Array.isArray(xff)
+        ? xff[0]
+        : typeof xff === "string"
+        ? xff.split(",")[0].trim()
+        : req.ip;
       await LoginHistoryService.recordLogin(
         user.id,
-        req.ip,
+        clientIp || req.ip,
         req.headers["user-agent"]
       );
       logger.info(`Login history recorded for user: ${username}`);
@@ -124,12 +131,18 @@ export const login = async (req, res) => {
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 8); // 8 hours expiry
 
+    const xffHeader = req.headers["x-forwarded-for"];
+    const sessionIp = Array.isArray(xffHeader)
+      ? xffHeader[0]
+      : typeof xffHeader === "string"
+      ? xffHeader.split(",")[0].trim()
+      : req.ip;
     const session = await Session.create({
       user_id: user.id,
       token: accessToken,
       refresh_token: refreshToken,
       user_agent: req.headers["user-agent"],
-      ip_address: req.ip,
+      ip_address: sessionIp || req.ip,
       expires_at: expiresAt,
       is_active: true,
     });

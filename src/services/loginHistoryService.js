@@ -1,6 +1,8 @@
-import { UserLoginHistory, User } from '../models/index.js';
-import { Op } from 'sequelize';
-import sequelize from '../config/sequelize.js';
+import { UserLoginHistory, User } from "../models/index.js";
+import { Op } from "sequelize";
+import sequelize from "../config/sequelize.js";
+import { lookupIpLocation } from "../utils/ip-location.js";
+import logger from "../config/logger.js";
 
 export class LoginHistoryService {
   /**
@@ -14,9 +16,24 @@ export class LoginHistoryService {
         ip_address: ipAddress,
         user_agent: userAgent,
       });
+
+      // Try to enrich with location in background (non-blocking for login flow)
+      (async () => {
+        try {
+          const location = await lookupIpLocation(ipAddress);
+          if (location) {
+            await loginRecord.update({ location });
+          }
+        } catch (e) {
+          logger.debug(
+            `Login history location enrichment failed: ${e.message}`
+          );
+        }
+      })();
+
       return loginRecord;
     } catch (error) {
-      console.error('Error recording login:', error);
+      console.error("Error recording login:", error);
       throw error;
     }
   }
@@ -35,31 +52,42 @@ export class LoginHistoryService {
 
       const stats = await UserLoginHistory.findAll({
         attributes: [
-          [sequelize.fn('DATE', sequelize.col('login_timestamp')), 'login_date'],
-          [sequelize.fn('COUNT', sequelize.fn('DISTINCT', sequelize.col('user_id'))), 'distinct_users'],
-          [sequelize.fn('COUNT', sequelize.col('id')), 'total_logins'],
+          [
+            sequelize.fn("DATE", sequelize.col("login_timestamp")),
+            "login_date",
+          ],
+          [
+            sequelize.fn(
+              "COUNT",
+              sequelize.fn("DISTINCT", sequelize.col("user_id"))
+            ),
+            "distinct_users",
+          ],
+          [sequelize.fn("COUNT", sequelize.col("id")), "total_logins"],
         ],
         where: {
           login_timestamp: {
             [Op.between]: [startDate, endDate],
           },
         },
-        group: [sequelize.fn('DATE', sequelize.col('login_timestamp'))],
-        order: [[sequelize.fn('DATE', sequelize.col('login_timestamp')), 'ASC']],
+        group: [sequelize.fn("DATE", sequelize.col("login_timestamp"))],
+        order: [
+          [sequelize.fn("DATE", sequelize.col("login_timestamp")), "ASC"],
+        ],
         raw: true,
       });
 
       // Fill in missing days with zero counts
       const result = [];
-      const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-      
+      const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+
       for (let i = daysBack - 1; i >= 0; i--) {
         const date = new Date();
         date.setDate(date.getDate() - i);
-        const dateStr = date.toISOString().split('T')[0];
+        const dateStr = date.toISOString().split("T")[0];
         const dayName = dayNames[date.getDay()];
-        
-        const stat = stats.find(s => s.login_date === dateStr);
+
+        const stat = stats.find((s) => s.login_date === dateStr);
         result.push({
           date: dateStr,
           day: dayName,
@@ -70,7 +98,7 @@ export class LoginHistoryService {
 
       return result;
     } catch (error) {
-      console.error('Error getting weekly stats:', error);
+      console.error("Error getting weekly stats:", error);
       throw error;
     }
   }
@@ -80,40 +108,36 @@ export class LoginHistoryService {
    */
   static async getLoginHistory(options = {}) {
     try {
-      const {
-        startDate,
-        endDate,
-        limit = 100,
-        offset = 0,
-        userId,
-      } = options;
+      const { startDate, endDate, limit = 100, offset = 0, userId } = options;
 
       const whereClause = {};
-      
+
       if (startDate && endDate) {
         whereClause.login_timestamp = {
           [Op.between]: [new Date(startDate), new Date(endDate)],
         };
       }
-      
+
       if (userId) {
         whereClause.user_id = userId;
       }
 
       const { count, rows } = await UserLoginHistory.findAndCountAll({
         where: whereClause,
-        include: [{
-          model: User,
-          as: 'user',
-          attributes: ['id', 'name', 'username', 'role'],
-        }],
-        order: [['login_timestamp', 'DESC']],
+        include: [
+          {
+            model: User,
+            as: "user",
+            attributes: ["id", "name", "username", "role"],
+          },
+        ],
+        order: [["login_timestamp", "DESC"]],
         limit: parseInt(limit),
         offset: parseInt(offset),
       });
 
       return {
-        data: rows.map(record => ({
+        data: rows.map((record) => ({
           id: record.id,
           userId: record.user_id,
           userName: record.user?.name,
@@ -122,6 +146,7 @@ export class LoginHistoryService {
           loginTimestamp: record.login_timestamp,
           ipAddress: record.ip_address,
           userAgent: record.user_agent,
+          location: record.location || null,
           createdAt: record.created_at,
         })),
         pagination: {
@@ -132,7 +157,7 @@ export class LoginHistoryService {
         },
       };
     } catch (error) {
-      console.error('Error getting login history:', error);
+      console.error("Error getting login history:", error);
       throw error;
     }
   }

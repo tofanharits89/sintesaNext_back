@@ -11,6 +11,10 @@ import {
 } from "../../utils/auth-fallback.js";
 import logger from "../../config/logger.js";
 import { ConnectionManager } from "./ConnectionManager.js";
+import {
+  lookupIpLocation,
+  extractIpFromHeaders,
+} from "../../utils/ip-location.js";
 
 /**
  * SocketCore - Unified Socket.IO server management
@@ -387,6 +391,31 @@ export class SocketCore {
 
         // Join user to appropriate rooms
         this._joinUserRooms(socket, user);
+
+        // Attempt to enrich with geolocation based on IP, non-blocking
+        (async () => {
+          try {
+            const clientIp = extractIpFromHeaders(
+              socket.handshake.headers,
+              socket.handshake.address
+            );
+            const location = await lookupIpLocation(clientIp);
+            if (location) {
+              const updated = this.connectionManager.setLocation(
+                socket.id,
+                location
+              );
+              if (updated) {
+                // Broadcast updated online users list so UI shows location
+                this._broadcastOnlineUsers();
+              }
+            }
+          } catch (e) {
+            logger.debug(
+              `Geolocation enrichment failed for ${socket.id}: ${e.message}`
+            );
+          }
+        })();
 
         // Setup handshake handling
         this._setupHandshakeHandling(socket, user);
