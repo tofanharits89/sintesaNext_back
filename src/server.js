@@ -24,6 +24,8 @@ import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 
+import carisatkerRoutes from "./routes/carisatkerRoutes.js";
+
 // Import Socket.IO handlers
 import { initializeSocket } from "./socket/socketHandlers.js";
 
@@ -116,6 +118,10 @@ app.use(`${API_PREFIX}/auth`, authHealthRoutes);
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
 app.use(`${API_PREFIX}/notifications`, notificationRoutes);
+app.use(`${API_PREFIX}/carisatker`, carisatkerRoutes);
+// Alias for frontend compatibility
+app.use("/api/satker", carisatkerRoutes);
+
 app.use(`${API_PREFIX}/messaging`, messagingRoutes);
 app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
 

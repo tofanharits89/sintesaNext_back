@@ -7,6 +7,7 @@ import Notification from "./Notification.js";
 import NotificationRead from "./NotificationRead.js";
 import UserLoginHistory from "./UserLoginHistory.js";
 import MenuUsage from "./MenuUsage.js";
+import Carisatker from "./Carisatker.js";
 
 // Define associations with proper cascade behavior and constraints
 
@@ -152,6 +153,7 @@ export {
   NotificationRead,
   UserLoginHistory,
   MenuUsage,
+  Carisatker,
 };
 
 // Export a function to sync all models with proper foreign key constraints
@@ -166,6 +168,7 @@ export const syncModels = async (options = {}) => {
     await Notification.sync(options);
     await NotificationRead.sync(options);
     await UserLoginHistory.sync(options);
+    await Carisatker.sync(options);
 
     console.log("All models synced successfully with proper associations");
   } catch (error) {
