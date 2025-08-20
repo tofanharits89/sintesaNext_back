@@ -8,7 +8,9 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "lint": "eslint src/"
+    "fetch-admin-data": "node scripts/fetch-indonesia-admin.js",
+    "lint": "eslint src/",
+    "build-wilayah": "node scripts/transform-wilayah.js"
   },
   "jest": {
     "transform": {},
