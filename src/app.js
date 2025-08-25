@@ -16,6 +16,7 @@ import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import carisatkerRoutes from "./routes/carisatkerRoutes.js";
+import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 
 // Load environment variables
 dotenv.config();
@@ -92,6 +93,7 @@ app.use(`${API_PREFIX}/notifications`, notificationRoutes);
 app.use(`${API_PREFIX}/messaging`, messagingRoutes);
 app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
 app.use(`${API_PREFIX}/carisatker`, carisatkerRoutes);
+app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
 // Add alias route for frontend compatibility
 app.use("/api/satker", carisatkerRoutes);
 

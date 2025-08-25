@@ -1,5 +1,5 @@
-import { hasPermission } from '../utils/rbac.js';
-import logger from '../config/logger.js';
+import { hasPermission } from "../utils/rbac.js";
+import logger from "../config/logger.js";
 
 /**
  * Authorization middleware - checks if user has required permission
@@ -11,16 +11,18 @@ export const authorize = (module, action) => {
       if (!req.user) {
         return res.status(401).json({
           success: false,
-          message: 'Authentication required',
+          message: "Authentication required",
         });
       }
 
       // Check permission
       if (!hasPermission(req.user.role, module, action)) {
-        logger.warn(`Access denied for user ${req.user.username} (${req.user.role}) to ${module}:${action}`);
+        logger.warn(
+          `Access denied for user ${req.user.username} (${req.user.role}) to ${module}:${action}`
+        );
         return res.status(403).json({
           success: false,
-          message: 'You do not have permission to perform this action',
+          message: "You do not have permission to perform this action",
         });
       }
 
@@ -29,7 +31,7 @@ export const authorize = (module, action) => {
       logger.error(`Authorization middleware error: ${error.message}`);
       return res.status(500).json({
         success: false,
-        message: 'Internal server error',
+        message: "Internal server error",
       });
     }
   };
@@ -45,16 +47,20 @@ export const requireRole = (...roles) => {
       if (!req.user) {
         return res.status(401).json({
           success: false,
-          message: 'Authentication required',
+          message: "Authentication required",
         });
       }
 
       // Check if user has one of the required roles
       if (!roles.includes(req.user.role)) {
-        logger.warn(`Access denied for user ${req.user.username} (${req.user.role}). Required roles: ${roles.join(', ')}`);
+        logger.warn(
+          `Access denied for user ${req.user.username} (${
+            req.user.role
+          }). Required roles: ${roles.join(", ")}`
+        );
         return res.status(403).json({
           success: false,
-          message: 'You do not have the required role to access this resource',
+          message: "You do not have the required role to access this resource",
         });
       }
 
@@ -63,7 +69,7 @@ export const requireRole = (...roles) => {
       logger.error(`Role check middleware error: ${error.message}`);
       return res.status(500).json({
         success: false,
-        message: 'Internal server error',
+        message: "Internal server error",
       });
     }
   };
@@ -72,35 +78,39 @@ export const requireRole = (...roles) => {
 /**
  * Check if user can access their own resource or has admin privileges
  */
-export const authorizeOwnerOrAdmin = (userIdParam = 'id') => {
+export const authorizeOwnerOrAdmin = (userIdParam = "id") => {
   return (req, res, next) => {
     try {
       // Ensure user is authenticated
       if (!req.user) {
         return res.status(401).json({
           success: false,
-          message: 'Authentication required',
+          message: "Authentication required",
         });
       }
 
       const resourceUserId = req.params[userIdParam];
       const isOwner = req.user.id === resourceUserId;
-      const isAdmin = ['super_admin', 'co_admin'].includes(req.user.role);
+      const isAdmin = ["super_admin", "co_admin"].includes(req.user.role);
 
       if (!isOwner && !isAdmin) {
-        logger.warn(`Access denied for user ${req.user.username} to resource owned by user ${resourceUserId}`);
+        logger.warn(
+          `Access denied for user ${req.user.username} to resource owned by user ${resourceUserId}`
+        );
         return res.status(403).json({
           success: false,
-          message: 'You can only access your own resources',
+          message: "You can only access your own resources",
         });
       }
 
       next();
     } catch (error) {
-      logger.error(`Owner/Admin authorization middleware error: ${error.message}`);
+      logger.error(
+        `Owner/Admin authorization middleware error: ${error.message}`
+      );
       return res.status(500).json({
         success: false,
-        message: 'Internal server error',
+        message: "Internal server error",
       });
     }
   };
