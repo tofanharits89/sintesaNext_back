@@ -7,7 +7,9 @@ const MAX_DOWNLOAD_ROWS = 50000;
 
 function decryptQuery(encryptedQuery) {
   try {
-    const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
+    const decoded = Buffer.from(String(encryptedQuery), "base64").toString(
+      "utf8"
+    );
     return decodeURIComponent(decoded);
   } catch (err) {
     throw new Error("Invalid encrypted query format");
@@ -34,7 +36,8 @@ function validateQuery(query) {
   ];
   const padded = ` ${s} `;
   for (const k of blocked) {
-    if (padded.includes(k)) return { isValid: false, error: "Query contains disallowed keywords" };
+    if (padded.includes(k))
+      return { isValid: false, error: "Query contains disallowed keywords" };
   }
   return { isValid: true };
 }
@@ -57,13 +60,42 @@ function stripTrailingOrderBy(sql) {
   return sql;
 }
 
+// Columns for which we should compute grand totals
+function isSummableColumn(column) {
+  if (!column) return false;
+  const summables = new Set([
+    "PAGU_APBN",
+    "PAGU_DIPA",
+    "REALISASI",
+    "BLOKIR",
+    "JAN",
+    "FEB",
+    "MAR",
+    "APR",
+    "MEI",
+    "JUN",
+    "JUL",
+    "AGS",
+    "SEP",
+    "OKT",
+    "NOV",
+    "DES",
+  ]);
+  return summables.has(String(column).toUpperCase());
+}
+
 async function runPaged(rawSql, page, pageSize) {
   const safePage = Math.max(1, parseInt(page) || 1);
-  const safePageSize = Math.max(1, Math.min(parseInt(pageSize) || DEFAULT_JSON_PAGE_SIZE, MAX_JSON_PAGE_SIZE));
+  const safePageSize = Math.max(
+    1,
+    Math.min(parseInt(pageSize) || DEFAULT_JSON_PAGE_SIZE, MAX_JSON_PAGE_SIZE)
+  );
   const offset = (safePage - 1) * safePageSize;
 
   // Count
-  const countSql = `SELECT COUNT(*) AS cnt FROM (${stripTrailingOrderBy(rawSql)}) AS t`;
+  const countSql = `SELECT COUNT(*) AS cnt FROM (${stripTrailingOrderBy(
+    rawSql
+  )}) AS t`;
 
   const start = Date.now();
   const [countRows] = await sequelize.query(countSql, { raw: true });
@@ -78,6 +110,27 @@ async function runPaged(rawSql, page, pageSize) {
   const columns = data.length ? Object.keys(data[0]) : [];
 
   return { data, columns, totalCount, executionTime };
+}
+
+async function runGrandTotals(rawSql, columns) {
+  if (!Array.isArray(columns) || columns.length === 0) return {};
+  const cols = columns.filter(isSummableColumn);
+  if (cols.length === 0) return {};
+  const selects = cols
+    .map((c) => `SUM(COALESCE(t.${c}, 0)) AS ${c}`)
+    .join(", ");
+  const totalsSql = `SELECT ${selects} FROM (${stripTrailingOrderBy(
+    rawSql
+  )}) AS t`;
+  const [rows] = await sequelize.query(totalsSql, { raw: true });
+  const row = Array.isArray(rows) && rows.length ? rows[0] : {};
+  const totals = {};
+  for (const key of cols) {
+    const v = row[key];
+    const num = Number(v);
+    if (!isNaN(num) && v != null) totals[key] = num;
+  }
+  return totals;
 }
 
 async function runWithCap(rawSql, cap) {
@@ -105,9 +158,16 @@ function toCsv(data, columns) {
 
 export const postInquiryQuery = async (req, res) => {
   try {
-    const { encryptedQuery, format = "json", page = 1, pageSize = DEFAULT_JSON_PAGE_SIZE } = req.body || {};
+    const {
+      encryptedQuery,
+      format = "json",
+      page = 1,
+      pageSize = DEFAULT_JSON_PAGE_SIZE,
+    } = req.body || {};
     if (!encryptedQuery) {
-      return res.status(400).json({ success: false, error: "Encrypted query is required" });
+      return res
+        .status(400)
+        .json({ success: false, error: "Encrypted query is required" });
     }
 
     const rawSql = decryptQuery(encryptedQuery);
@@ -120,17 +180,27 @@ export const postInquiryQuery = async (req, res) => {
       const { data, columns } = await runWithCap(rawSql, MAX_DOWNLOAD_ROWS);
       const csv = toCsv(data, columns);
       res.setHeader("Content-Type", "text/csv");
-      res.setHeader("Content-Disposition", `attachment; filename="query_result_${Date.now()}.csv"`);
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="query_result_${Date.now()}.csv"`
+      );
       return res.status(200).send(csv);
     }
 
     if (format === "excel") {
       const result = await runWithCap(rawSql, MAX_DOWNLOAD_ROWS);
-      return res.status(200).json({ success: true, ...result, format: "excel" });
+      return res
+        .status(200)
+        .json({ success: true, ...result, format: "excel" });
     }
 
-    // Default: JSON with pagination
-    const { data, columns, totalCount, executionTime } = await runPaged(rawSql, page, pageSize);
+    // Default: JSON with pagination + grand totals across all rows
+    const { data, columns, totalCount, executionTime } = await runPaged(
+      rawSql,
+      page,
+      pageSize
+    );
+    const grandTotals = await runGrandTotals(rawSql, columns);
     const response = {
       success: true,
       data,
@@ -138,23 +208,35 @@ export const postInquiryQuery = async (req, res) => {
       rowCount: data.length,
       totalCount,
       executionTime,
+      grandTotals,
     };
     if (process.env.NODE_ENV !== "production") {
       response.query = rawSql;
     }
     return res.status(200).json(response);
   } catch (err) {
-    logger.error("InquiryDataController error", { message: err.message, stack: err.stack });
-    return res.status(500).json({ success: false, error: err.message || "Internal server error" });
+    logger.error("InquiryDataController error", {
+      message: err.message,
+      stack: err.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, error: err.message || "Internal server error" });
   }
 };
 
 export const getInquiryHealth = async (req, res) => {
   try {
     await sequelize.authenticate();
-    return res.status(200).json({ success: true, message: "Inquiry API is healthy", timestamp: new Date().toISOString() });
+    return res.status(200).json({
+      success: true,
+      message: "Inquiry API is healthy",
+      timestamp: new Date().toISOString(),
+    });
   } catch (err) {
-    return res.status(500).json({ success: false, error: "Database connection failed" });
+    return res
+      .status(500)
+      .json({ success: false, error: "Database connection failed" });
   }
 };
 
@@ -162,4 +244,3 @@ export default {
   postInquiryQuery,
   getInquiryHealth,
 };
-
