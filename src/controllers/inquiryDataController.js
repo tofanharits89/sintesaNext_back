@@ -42,6 +42,85 @@ function validateQuery(query) {
   return { isValid: true };
 }
 
+// Build RBAC condition based on user role/jurisdiction
+function getRbacCondition(user) {
+  try {
+    if (!user || !user.role) return null;
+    const role = String(user.role);
+    // Unrestricted roles
+    if (
+      role === "super_admin" ||
+      role === "co_admin" ||
+      role === "kantor_pusat"
+    ) {
+      return null;
+    }
+    // Kanwil restriction
+    if (role === "kanwil_djpb") {
+      const kd = user.kd_kanwil || user.kdkanwil || user.kdKanwil;
+      if (!kd) {
+        return { error: "Missing kd_kanwil for kanwil user" };
+      }
+      const safeVal = String(kd).replace(/'/g, "''");
+      return { clause: `main.kdkanwil = '${safeVal}'` };
+    }
+    // KPPN restriction
+    if (role === "kppn") {
+      const kd = user.kd_kppn || user.kdkppn || user.kdKppn;
+      if (!kd) {
+        return { error: "Missing kd_kppn for kppn user" };
+      }
+      const safeVal = String(kd).replace(/'/g, "''");
+      return { clause: `main.kdkppn = '${safeVal}'` };
+    }
+    // Other roles: currently no restriction
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Inject RBAC WHERE clause into the SQL just before GROUP BY/ORDER BY (or end)
+function applyRbacToQuery(rawSql, user) {
+  const cond = getRbacCondition(user);
+  if (!cond) return rawSql;
+  if (cond.error) {
+    const err = new Error(cond.error);
+    err.statusCode = 403;
+    throw err;
+  }
+  const clause = cond.clause;
+  if (!clause) return rawSql;
+
+  // Normalize SQL (strip trailing semicolons)
+  let sql = String(rawSql).replace(/;+\s*$/g, "");
+  const lower = sql.toLowerCase();
+
+  // Find keyword positions using regex (handles newlines/extra spaces)
+  const idxGroup = lower.search(/\bgroup\s+by\b/);
+  const idxOrder = lower.search(/\border\s+by\b/);
+  const idxLimit = lower.search(/\blimit\b/);
+  const idxHaving = lower.search(/\bhaving\b/);
+
+  // Determine insertion point (before GROUP BY / HAVING / ORDER BY / LIMIT if present)
+  let insertAt = sql.length;
+  const candidates = [idxGroup, idxHaving, idxOrder, idxLimit].filter(
+    (i) => i >= 0
+  );
+  if (candidates.length > 0) {
+    insertAt = Math.min(...candidates);
+  }
+
+  const idxWhere = lower.search(/\bwhere\b/);
+  const hasWhere = idxWhere >= 0 && idxWhere < insertAt;
+
+  const before = sql.slice(0, insertAt).trimEnd();
+  const after = sql.slice(insertAt);
+  const glue = hasWhere ? ` AND (${clause}) ` : ` WHERE (${clause}) `;
+
+  return `${before}${glue}${after}`;
+}
+
 function hasLimitClause(sql) {
   return /\blimit\b/i.test(sql);
 }
@@ -170,10 +249,20 @@ export const postInquiryQuery = async (req, res) => {
         .json({ success: false, error: "Encrypted query is required" });
     }
 
-    const rawSql = decryptQuery(encryptedQuery);
+    let rawSql = decryptQuery(encryptedQuery);
     const validation = validateQuery(rawSql);
     if (!validation.isValid) {
       return res.status(400).json({ success: false, error: validation.error });
+    }
+
+    // Enforce RBAC restriction server-side
+    try {
+      rawSql = applyRbacToQuery(rawSql, req.user);
+    } catch (rbacErr) {
+      const status = rbacErr.statusCode || 403;
+      return res
+        .status(status)
+        .json({ success: false, error: rbacErr.message || "Access denied" });
     }
 
     if (format === "csv") {
