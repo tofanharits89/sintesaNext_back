@@ -8,6 +8,7 @@ import NotificationRead from "./NotificationRead.js";
 import UserLoginHistory from "./UserLoginHistory.js";
 import MenuUsage from "./MenuUsage.js";
 import Carisatker from "./Carisatker.js";
+import SavedQuery from "./SavedQuery.js";
 
 // Define associations with proper cascade behavior and constraints
 
@@ -139,6 +140,18 @@ MenuUsage.belongsTo(User, {
   as: "user",
 });
 
+// User -> SavedQuery (One to Many)
+User.hasMany(SavedQuery, {
+  foreignKey: "user_id",
+  as: "savedQueries",
+  onDelete: "CASCADE",
+});
+SavedQuery.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user",
+  onDelete: "CASCADE",
+});
+
 // Additional database integrity and performance optimizations
 // These associations ensure proper data consistency and query performance
 
@@ -154,6 +167,7 @@ export {
   UserLoginHistory,
   MenuUsage,
   Carisatker,
+  SavedQuery,
 };
 
 // Export a function to sync all models with proper foreign key constraints
@@ -169,6 +183,7 @@ export const syncModels = async (options = {}) => {
     await NotificationRead.sync(options);
     await UserLoginHistory.sync(options);
     await Carisatker.sync(options);
+    await SavedQuery.sync(options);
 
     console.log("All models synced successfully with proper associations");
   } catch (error) {
