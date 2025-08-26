@@ -8,13 +8,16 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:unit": "npm test -- --testPathPattern=\"savedQuery(Model|Service|Controller|Middleware|Validator)\" --runInBand",
+    "test:integration": "npm test -- --testPathPattern=\"savedQueryIntegration\" --runInBand",
+    "test:e2e": "npm test -- --testPathPattern=\"savedQueryE2E\" --runInBand",
+    "test:saved-queries": "npm test -- --testPathPattern=\"savedQuery\" --runInBand",
+    "test:coverage": "npm test -- --testPathPattern=\"savedQuery\" --coverage --runInBand",
     "fetch-admin-data": "node scripts/fetch-indonesia-admin.js",
     "lint": "eslint src/",
-    "build-wilayah": "node scripts/transform-wilayah.js"
-  },
-  "jest": {
-    "transform": {},
-    "testEnvironment": "node"
+    "build-wilayah": "node scripts/transform-wilayah.js",
+    "migrate:saved-queries": "node scripts/run-saved-queries-migration.js",
+    "seed:saved-queries": "node scripts/seed-saved-queries.js"
   },
   "keywords": [
     "express",

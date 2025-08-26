@@ -26,6 +26,7 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 
 import carisatkerRoutes from "./routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
+import savedQueryRoutes from "./routes/savedQueryRoutes.js";
 
 import whatsappRoutes from "./routes/whatsappRoutes.js";
 
@@ -123,6 +124,7 @@ app.use(`${API_PREFIX}/users`, userRoutes);
 app.use(`${API_PREFIX}/notifications`, notificationRoutes);
 app.use(`${API_PREFIX}/carisatker`, carisatkerRoutes);
 app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
+app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
 // Alias for frontend compatibility
 app.use("/api/satker", carisatkerRoutes);
 app.use(`${API_PREFIX}/whatsapp`, whatsappRoutes);
