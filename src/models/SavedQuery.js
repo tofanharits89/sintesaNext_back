@@ -14,13 +14,13 @@ const SavedQuery = sequelize.define(
       allowNull: false,
       validate: {
         notEmpty: {
-          msg: "Query name cannot be empty"
+          msg: "Query name cannot be empty",
         },
         len: {
           args: [1, 255],
-          msg: "Query name must be between 1 and 255 characters"
-        }
-      }
+          msg: "Query name must be between 1 and 255 characters",
+        },
+      },
     },
     description: {
       type: DataTypes.TEXT,
@@ -28,30 +28,30 @@ const SavedQuery = sequelize.define(
       validate: {
         len: {
           args: [0, 1000],
-          msg: "Description must be less than 1000 characters"
-        }
-      }
+          msg: "Description must be less than 1000 characters",
+        },
+      },
     },
     report_params: {
       type: DataTypes.JSON,
       allowNull: false,
       validate: {
         notEmpty: {
-          msg: "Report parameters cannot be empty"
+          msg: "Report parameters cannot be empty",
         },
         isValidReportParams(value) {
-          if (!value || typeof value !== 'object') {
-            throw new Error('Report parameters must be a valid object');
+          if (!value || typeof value !== "object") {
+            throw new Error("Report parameters must be a valid object");
           }
           // Validate required fields
-          const requiredFields = ['tahun', 'tipeLaporan', 'pembulatan'];
+          const requiredFields = ["tahun", "tipeLaporan", "pembulatan"];
           for (const field of requiredFields) {
             if (!value[field]) {
               throw new Error(`Report parameters must include ${field}`);
             }
           }
-        }
-      }
+        },
+      },
     },
     active_filters: {
       type: DataTypes.JSON,
@@ -59,48 +59,59 @@ const SavedQuery = sequelize.define(
       validate: {
         isArray(value) {
           if (!Array.isArray(value)) {
-            throw new Error('Active filters must be an array');
+            throw new Error("Active filters must be an array");
           }
-        }
-      }
+        },
+      },
     },
     filter_values: {
       type: DataTypes.JSON,
       allowNull: false,
       validate: {
         isObject(value) {
-          if (!value || typeof value !== 'object' || Array.isArray(value)) {
-            throw new Error('Filter values must be a valid object');
+          if (!value || typeof value !== "object" || Array.isArray(value)) {
+            throw new Error("Filter values must be a valid object");
           }
-        }
-      }
+        },
+      },
     },
     user_id: {
       type: DataTypes.CHAR(36),
       allowNull: false,
       references: {
-        model: 'users',
-        key: 'id'
+        model: "users",
+        key: "id",
       },
-      onDelete: 'CASCADE'
-    }
+      onDelete: "CASCADE",
+    },
+    // Explicitly include timestamp columns so they are selected and serialized
+    created_at: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    updated_at: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
   },
   {
     indexes: [
       {
-        fields: ['user_id']
+        fields: ["user_id"],
       },
       {
-        fields: ['created_at']
+        fields: ["created_at"],
       },
       {
-        fields: ['name']
+        fields: ["name"],
       },
       {
         unique: true,
-        fields: ['user_id', 'name'],
-        name: 'unique_user_query_name'
-      }
+        fields: ["user_id", "name"],
+        name: "unique_user_query_name",
+      },
     ],
     validate: {
       // Custom validation to ensure unique query names per user
@@ -109,15 +120,17 @@ const SavedQuery = sequelize.define(
           where: {
             user_id: this.user_id,
             name: this.name,
-            id: { [sequelize.Sequelize.Op.ne]: this.id || null }
-          }
+            id: { [sequelize.Sequelize.Op.ne]: this.id || null },
+          },
         });
-        
+
         if (existingQuery) {
-          throw new Error('A query with this name already exists for this user');
+          throw new Error(
+            "A query with this name already exists for this user"
+          );
         }
-      }
-    }
+      },
+    },
   }
 );
 
@@ -133,7 +146,7 @@ SavedQuery.prototype.toJSON = function () {
     filterValues: values.filter_values,
     userId: values.user_id,
     createdAt: values.created_at,
-    updatedAt: values.updated_at
+    updatedAt: values.updated_at,
   };
 };
 
