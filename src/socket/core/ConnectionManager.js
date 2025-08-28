@@ -250,6 +250,16 @@ export class ConnectionManager {
   }
 
   /**
+   * Reset connection attempts for a user after successful authentication
+   */
+  resetConnectionAttempts(userId) {
+    if (this.connectionAttempts.has(userId)) {
+      this.connectionAttempts.delete(userId);
+      logger.debug(`Reset connection attempts for user ${userId}`);
+    }
+  }
+
+  /**
    * Rate limiting check
    */
   checkRateLimit(socketId, eventName) {
