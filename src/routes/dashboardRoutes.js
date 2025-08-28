@@ -1,5 +1,9 @@
 import express from "express";
-import { getQuickStats, getRealisasiPerJenisBelanja } from "../controllers/dashboardController.js";
+import {
+  getQuickStats,
+  getRealisasiPerJenisBelanja,
+  getRealisasiKLPaguTerbesar,
+} from "../controllers/dashboardController.js";
 import { authenticate } from "../middleware/auth.js";
 
 const router = express.Router();
@@ -20,6 +24,22 @@ router.get("/quick-stats", authenticate, getQuickStats);
  * @access Private (authenticated users)
  * @query kanwil - Optional kanwil filter
  */
-router.get("/realisasi-per-jenis-belanja", authenticate, getRealisasiPerJenisBelanja);
+router.get(
+  "/realisasi-per-jenis-belanja",
+  authenticate,
+  getRealisasiPerJenisBelanja
+);
+
+/**
+ * @route GET /api/dashboard/realisasi-kl-pagu-terbesar
+ * @desc Get Realisasi K/L dengan Pagu DIPA Terbesar data for bar chart
+ * @access Private (authenticated users)
+ * @query kanwil - Optional kanwil filter
+ */
+router.get(
+  "/realisasi-kl-pagu-terbesar",
+  authenticate,
+  getRealisasiKLPaguTerbesar
+);
 
 export default router;
