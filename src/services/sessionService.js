@@ -1,0 +1,382 @@
+/**
+ * Session Management Service
+ *
+ * Provides optimized session management with cleanup, caching, and performance improvements.
+ */
+
+import { Session, User } from "../models/index.js";
+import { Op } from "sequelize";
+import logger from "../config/logger.js";
+import NodeCache from "node-cache";
+
+// Session cache with 15-minute TTL
+const sessionCache = new NodeCache({
+  stdTTL: 900, // 15 minutes
+  checkperiod: 120, // Check for expired keys every 2 minutes
+  useClones: false, // Better performance for objects
+});
+
+// Cache statistics
+let cacheStats = {
+  hits: 0,
+  misses: 0,
+  sets: 0,
+  deletes: 0,
+};
+
+/**
+ * Session Service Class
+ */
+export class SessionService {
+  /**
+   * Get session by token with caching
+   */
+  static async getSessionByToken(token) {
+    try {
+      const cacheKey = `session:token:${token}`;
+
+      // Try cache first
+      let session = sessionCache.get(cacheKey);
+      if (session) {
+        cacheStats.hits++;
+        logger.debug(
+          `Session cache hit for token: ${token.substring(0, 20)}...`
+        );
+        return session;
+      }
+
+      cacheStats.misses++;
+
+      // Fetch from database
+      session = await Session.findOne({
+        where: {
+          token,
+          is_active: true,
+          expires_at: {
+            [Op.gt]: new Date(),
+          },
+        },
+        include: [
+          {
+            model: User,
+            as: "user",
+            attributes: [
+              "id",
+              "username",
+              "name",
+              "email",
+              "role",
+              "status",
+              // common location/limits used in UI mapping
+              "kd_kanwil",
+              "nm_kanwil",
+              "kd_kppn",
+              "nm_kppn",
+              "limit_kode_ba",
+            ],
+          },
+        ],
+      });
+
+      if (session) {
+        // Cache the session
+        sessionCache.set(cacheKey, session, 900); // 15 minutes
+        cacheStats.sets++;
+        logger.debug(`Session cached for token: ${token.substring(0, 20)}...`);
+      }
+
+      return session;
+    } catch (error) {
+      logger.error(`Error getting session by token: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Get session by refresh token with caching
+   */
+  static async getSessionByRefreshToken(refreshToken) {
+    try {
+      const cacheKey = `session:refresh:${refreshToken}`;
+
+      // Try cache first
+      let session = sessionCache.get(cacheKey);
+      if (session) {
+        cacheStats.hits++;
+        logger.debug(`Session cache hit for refresh token`);
+        return session;
+      }
+
+      cacheStats.misses++;
+
+      // Fetch from database
+      session = await Session.findOne({
+        where: {
+          refresh_token: refreshToken,
+          is_active: true,
+        },
+        include: [
+          {
+            model: User,
+            as: "user",
+            attributes: ["id", "username", "role", "status"],
+          },
+        ],
+      });
+
+      if (session) {
+        // Cache the session
+        sessionCache.set(cacheKey, session, 900); // 15 minutes
+        cacheStats.sets++;
+        logger.debug(`Session cached for refresh token`);
+      }
+
+      return session;
+    } catch (error) {
+      logger.error(`Error getting session by refresh token: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Update session with cache invalidation
+   */
+  static async updateSession(sessionId, updates) {
+    try {
+      const session = await Session.findByPk(sessionId);
+      if (!session) {
+        throw new Error("Session not found");
+      }
+
+      // Update session
+      await session.update(updates);
+
+      // Invalidate cache entries
+      this.invalidateSessionCache(session.token, session.refresh_token);
+
+      logger.debug(`Session updated and cache invalidated: ${sessionId}`);
+      return session;
+    } catch (error) {
+      logger.error(`Error updating session: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Invalidate session cache
+   */
+  static invalidateSessionCache(token, refreshToken) {
+    if (token) {
+      const tokenKey = `session:token:${token}`;
+      sessionCache.del(tokenKey);
+      cacheStats.deletes++;
+    }
+
+    if (refreshToken) {
+      const refreshKey = `session:refresh:${refreshToken}`;
+      sessionCache.del(refreshKey);
+      cacheStats.deletes++;
+    }
+  }
+
+  /**
+   * Deactivate session with cache cleanup
+   */
+  static async deactivateSession(sessionId) {
+    try {
+      const session = await Session.findByPk(sessionId);
+      if (!session) {
+        return false;
+      }
+
+      // Deactivate session
+      await session.update({ is_active: false });
+
+      // Clean up cache
+      this.invalidateSessionCache(session.token, session.refresh_token);
+
+      logger.info(`Session deactivated: ${sessionId}`);
+      return true;
+    } catch (error) {
+      logger.error(`Error deactivating session: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Clean up expired sessions
+   */
+  static async cleanupExpiredSessions() {
+    try {
+      const now = new Date();
+
+      // Find expired sessions
+      const expiredSessions = await Session.findAll({
+        where: {
+          [Op.or]: [
+            { expires_at: { [Op.lt]: now } },
+            {
+              is_active: true,
+              last_activity: {
+                [Op.lt]: new Date(now.getTime() - 24 * 60 * 60 * 1000), // 24 hours ago
+              },
+            },
+          ],
+        },
+        attributes: ["id", "token", "refresh_token"],
+      });
+
+      if (expiredSessions.length === 0) {
+        logger.debug("No expired sessions found");
+        return { cleaned: 0 };
+      }
+
+      // Clean up cache for expired sessions
+      expiredSessions.forEach((session) => {
+        this.invalidateSessionCache(session.token, session.refresh_token);
+      });
+
+      // Deactivate expired sessions
+      const cleanedCount = await Session.update(
+        { is_active: false },
+        {
+          where: {
+            id: {
+              [Op.in]: expiredSessions.map((s) => s.id),
+            },
+          },
+        }
+      );
+
+      logger.info(`Cleaned up ${cleanedCount[0]} expired sessions`);
+      return { cleaned: cleanedCount[0] };
+    } catch (error) {
+      logger.error(`Error cleaning up expired sessions: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Clean up old inactive sessions (hard delete)
+   */
+  static async cleanupOldSessions(daysOld = 30) {
+    try {
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - daysOld);
+
+      const deletedCount = await Session.destroy({
+        where: {
+          is_active: false,
+          updatedAt: {
+            [Op.lt]: cutoffDate,
+          },
+        },
+      });
+
+      logger.info(`Permanently deleted ${deletedCount} old inactive sessions`);
+      return { deleted: deletedCount };
+    } catch (error) {
+      logger.error(`Error cleaning up old sessions: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Get session statistics
+   */
+  static async getSessionStats() {
+    try {
+      const stats = await Session.findAll({
+        attributes: [
+          [Session.sequelize.fn("COUNT", Session.sequelize.col("id")), "total"],
+          [
+            Session.sequelize.fn(
+              "COUNT",
+              Session.sequelize.literal("CASE WHEN is_active = true THEN 1 END")
+            ),
+            "active",
+          ],
+          [
+            Session.sequelize.fn(
+              "COUNT",
+              Session.sequelize.literal(
+                "CASE WHEN expires_at > NOW() THEN 1 END"
+              )
+            ),
+            "valid",
+          ],
+        ],
+        raw: true,
+      });
+
+      return {
+        database: stats[0],
+        cache: {
+          keys: sessionCache.keys().length,
+          stats: cacheStats,
+        },
+      };
+    } catch (error) {
+      logger.error(`Error getting session stats: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Clear all session cache
+   */
+  static clearCache() {
+    sessionCache.flushAll();
+    cacheStats = { hits: 0, misses: 0, sets: 0, deletes: 0 };
+    logger.info("Session cache cleared");
+  }
+}
+
+/**
+ * Initialize session cleanup scheduler
+ */
+export const initSessionCleanup = () => {
+  // Clean up expired sessions every 30 minutes
+  setInterval(async () => {
+    try {
+      await SessionService.cleanupExpiredSessions();
+    } catch (error) {
+      logger.error(`Scheduled session cleanup failed: ${error.message}`);
+    }
+  }, 30 * 60 * 1000); // 30 minutes
+
+  // Clean up old sessions daily at 2 AM
+  const scheduleOldSessionCleanup = () => {
+    const now = new Date();
+    const tomorrow2AM = new Date(now);
+    tomorrow2AM.setDate(tomorrow2AM.getDate() + 1);
+    tomorrow2AM.setHours(2, 0, 0, 0);
+
+    const msUntil2AM = tomorrow2AM.getTime() - now.getTime();
+
+    setTimeout(async () => {
+      try {
+        await SessionService.cleanupOldSessions();
+      } catch (error) {
+        logger.error(`Scheduled old session cleanup failed: ${error.message}`);
+      }
+
+      // Schedule next cleanup in 24 hours
+      setInterval(async () => {
+        try {
+          await SessionService.cleanupOldSessions();
+        } catch (error) {
+          logger.error(
+            `Scheduled old session cleanup failed: ${error.message}`
+          );
+        }
+      }, 24 * 60 * 60 * 1000); // 24 hours
+    }, msUntil2AM);
+  };
+
+  scheduleOldSessionCleanup();
+
+  logger.info("Session cleanup scheduler initialized");
+};
+
+export default SessionService;

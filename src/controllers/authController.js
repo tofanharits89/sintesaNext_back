@@ -2,13 +2,14 @@ import {
   generateAccessToken,
   generateRefreshToken,
   verifyRefreshToken,
-} from "../utils/jwt.js";
+} from "../utils/jwt-optimized.js";
 import { comparePassword } from "../utils/password.js";
 import { User, Session } from "../models/index.js";
 import logger from "../config/logger.js";
 import { Op } from "sequelize";
 import { getSocketInstance } from "../socket/socketHandlers.js";
 import { LoginHistoryService } from "../services/loginHistoryService.js";
+import { SessionService } from "../services/sessionService.js";
 
 // Map DB snake_case fields to frontend camelCase fields
 const mapUserFieldsToFrontend = (user) => {
@@ -119,13 +120,17 @@ export const login = async (req, res) => {
 
     // Generate tokens
     const tokenPayload = {
+      id: user.id,
       userId: user.id,
       username: user.username,
       role: user.role,
     };
 
-    const accessToken = generateAccessToken(tokenPayload);
-    const refreshToken = generateRefreshToken(tokenPayload);
+    const accessTokenResult = await generateAccessToken(tokenPayload);
+    const refreshTokenResult = await generateRefreshToken(tokenPayload);
+    
+    const accessToken = accessTokenResult.token;
+    const refreshToken = refreshTokenResult.token;
 
     // Create session
     const expiresAt = new Date();
@@ -170,50 +175,27 @@ export const login = async (req, res) => {
       logger.info(`Login notification sent to admins for user: ${username}`);
     }
 
-    // Set HTTP-only cookies for socket authentication
+    // Set simplified cookies - only accessToken and refreshToken
     const isProduction = process.env.NODE_ENV === "production";
-    const cookieOptions = {
+    const accessCookieOptions = {
       httpOnly: true,
-      secure: isProduction, // Only use secure cookies in production (HTTPS)
-      sameSite: isProduction ? "strict" : "lax", // Strict in production, lax in development
-      maxAge: 8 * 60 * 60 * 1000, // 8 hours in milliseconds
+      secure: isProduction,
+      sameSite: isProduction ? "strict" : "lax",
+      maxAge: 8 * 60 * 60 * 1000, // 8 hours
       path: "/",
     };
 
     const refreshCookieOptions = {
-      ...cookieOptions,
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days for refresh token
-    };
-
-    // Set httpOnly cookies for actual authentication (secure)
-    res.cookie("accessToken", accessToken, cookieOptions);
-    res.cookie("access_token", accessToken, cookieOptions);
-    res.cookie("authToken", accessToken, cookieOptions);
-    res.cookie("auth_token", accessToken, cookieOptions);
-    res.cookie("token", accessToken, cookieOptions);
-
-    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
-    res.cookie("refresh_token", refreshToken, refreshCookieOptions);
-
-    // Set a non-httpOnly cookie for frontend authentication state checking
-    // This contains minimal info and is readable by JavaScript
-    const authStateCookieOptions = {
-      httpOnly: false, // Allow JavaScript access for auth state checking
+      httpOnly: true,
       secure: isProduction,
       sameSite: isProduction ? "strict" : "lax",
-      maxAge: 8 * 60 * 60 * 1000, // Same expiry as access token
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
       path: "/",
     };
 
-    // Create a minimal auth state token (just for checking if user is authenticated)
-    const authStatePayload = {
-      userId: user.id,
-      username: user.username,
-      role: user.role,
-    };
-
-    const authStateToken = generateAccessToken(authStatePayload);
-    res.cookie("authState", authStateToken, authStateCookieOptions);
+    // Set only the essential cookies
+    res.cookie("accessToken", accessToken, accessCookieOptions);
+    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
 
     logger.info(`Cookies set for user: ${username} (secure: ${isProduction})`);
 
@@ -245,7 +227,7 @@ export const logout = async (req, res) => {
 
     // Delete session if provided
     if (sessionId) {
-      await Session.update({ is_active: false }, { where: { id: sessionId } });
+      await SessionService.deactivateSession(sessionId);
     }
 
     // If user is authenticated, delete all their sessions
@@ -254,10 +236,12 @@ export const logout = async (req, res) => {
         { is_active: false },
         { where: { user_id: req.user.id } }
       );
+      // Clear cache for user sessions
+      SessionService.clearCache();
       logger.info(`User logged out: ${req.user.username}`);
     }
 
-    // Clear all authentication cookies
+    // Clear authentication cookies
     const cookieOptions = {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
@@ -265,24 +249,17 @@ export const logout = async (req, res) => {
       path: "/",
     };
 
-    const authStateCookieOptions = {
-      httpOnly: false,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-      path: "/",
-    };
-
-    // Clear httpOnly cookies with all naming conventions
+    // Clear only the essential cookies
     res.clearCookie("accessToken", cookieOptions);
+    res.clearCookie("refreshToken", cookieOptions);
+    
+    // Clear legacy cookies for backward compatibility (temporary)
     res.clearCookie("access_token", cookieOptions);
     res.clearCookie("authToken", cookieOptions);
     res.clearCookie("auth_token", cookieOptions);
     res.clearCookie("token", cookieOptions);
-    res.clearCookie("refreshToken", cookieOptions);
     res.clearCookie("refresh_token", cookieOptions);
-
-    // Clear the auth state cookie (non-httpOnly)
-    res.clearCookie("authState", authStateCookieOptions);
+    res.clearCookie("authState", { ...cookieOptions, httpOnly: false });
 
     logger.info("Authentication cookies cleared");
 
@@ -325,13 +302,8 @@ export const refreshToken = async (req, res) => {
       });
     }
 
-    // Check if refresh token exists in database
-    const session = await Session.findOne({
-      where: {
-        refresh_token: refreshToken,
-        is_active: true,
-      },
-    });
+    // Check if refresh token exists in database using cached service
+    const session = await SessionService.getSessionByRefreshToken(refreshToken);
 
     if (!session) {
       logger.warn(`Refresh token not found in database`);
@@ -352,22 +324,41 @@ export const refreshToken = async (req, res) => {
 
     // Generate new access token
     const tokenPayload = {
+      id: user.id,
       userId: user.id,
       username: user.username,
       role: user.role,
     };
 
-    const newAccessToken = generateAccessToken(tokenPayload);
+    const newAccessTokenResult = await generateAccessToken(tokenPayload);
+    const newRefreshTokenResult = await generateRefreshToken(tokenPayload);
+    
+    const newAccessToken = newAccessTokenResult.token;
+    const newRefreshToken = newRefreshTokenResult.token;
 
-    // Optionally generate new refresh token (token rotation)
-    const newRefreshToken = generateRefreshToken(tokenPayload);
-
-    // Update session with new tokens
-    await session.update({
+    // Update session with new tokens using service
+    await SessionService.updateSession(session.id, {
       token: newAccessToken,
       refresh_token: newRefreshToken,
       last_activity: new Date(),
     });
+
+    // Set new tokens as cookies for seamless frontend experience
+    const cookieOptions = {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+      path: "/",
+      maxAge: 24 * 60 * 60 * 1000, // 24 hours for access token
+    };
+
+    const refreshCookieOptions = {
+      ...cookieOptions,
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days for refresh token
+    };
+
+    res.cookie("accessToken", newAccessToken, cookieOptions);
+    res.cookie("refreshToken", newRefreshToken, refreshCookieOptions);
 
     logger.info(`Token refreshed for user: ${user.username}`);
 

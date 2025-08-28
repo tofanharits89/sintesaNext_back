@@ -15,10 +15,12 @@ import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
+import { initSessionCleanup } from "./services/sessionService.js";
 
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
 import authHealthRoutes from "./routes/auth-health.js";
+import healthRoutes from "./routes/health.js";
 import userRoutes from "./routes/userRoutes.js";
 import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
@@ -29,6 +31,7 @@ import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "./routes/savedQueryRoutes.js";
 
 import whatsappRoutes from "./routes/whatsappRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
 
 // Import Socket.IO handlers
 import { initializeSocket } from "./socket/socketHandlers.js";
@@ -118,6 +121,7 @@ app.get("/health", (req, res) => {
 });
 
 // API Routes
+app.use(`${API_PREFIX}/health`, healthRoutes);
 app.use(`${API_PREFIX}/auth`, authHealthRoutes);
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
@@ -131,6 +135,7 @@ app.use(`${API_PREFIX}/whatsapp`, whatsappRoutes);
 
 app.use(`${API_PREFIX}/messaging`, messagingRoutes);
 app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
+app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
 
 // Root endpoint
 app.get("/", (req, res) => {
@@ -213,6 +218,10 @@ const initializeApp = async () => {
 
     // Initialize test users
     await initializeTestUsers();
+
+    // Initialize session cleanup scheduler
+    initSessionCleanup();
+    logger.info("🧹 Session cleanup scheduler initialized");
 
     // Check if port is available, find alternative if needed
     let serverPort = PORT;

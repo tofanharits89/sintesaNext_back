@@ -1,3 +1,6 @@
-2025/08/27-13:46:41.011 86c0 Reusing MANIFEST D:\sin\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
-2025/08/27-13:46:41.029 86c0 Recovering log #13
-2025/08/27-13:46:41.030 86c0 Reusing old log D:\sin\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000013.log 
+2025/08/28-09:46:23.578 3888 Reusing MANIFEST D:\sin\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
+2025/08/28-09:46:23.579 3888 Recovering log #40
+2025/08/28-09:46:23.579 3888 Reusing old log D:\sin\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000040.log 
+2025/08/28-09:50:24.492 a6f8 Level-0 table #43: started
+2025/08/28-09:50:24.497 a6f8 Level-0 table #43: 13009 bytes OK
+2025/08/28-09:50:24.498 a6f8 Delete type=0 #40
