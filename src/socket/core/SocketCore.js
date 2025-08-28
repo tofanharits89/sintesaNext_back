@@ -196,6 +196,10 @@ export class SocketCore {
         logger.info(
           `Authentication successful for ${user.username} (${socketId}) in ${authDuration}ms`
         );
+
+        // Reset connection attempts on successful authentication
+        this.connectionManager.resetConnectionAttempts(user.id);
+
         next();
       } catch (error) {
         const authDuration = Date.now() - startTime;
