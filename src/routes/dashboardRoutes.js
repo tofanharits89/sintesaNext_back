@@ -5,6 +5,7 @@ import {
   getRealisasiKLPaguTerbesar,
   getRealisasiKLPaguProgramTerbesar,
   getTrenRealisasiBulananPerJenisBelanja,
+  getPersentaseRealisasiKL,
 } from "../controllers/dashboardController.js";
 import { authenticate } from "../middleware/auth.js";
 
@@ -67,5 +68,13 @@ router.get(
   authenticate,
   getTrenRealisasiBulananPerJenisBelanja
 );
+
+/**
+ * @route GET /api/dashboard/persentase-realisasi-kl
+ * @desc Get Persentase Realisasi K/L data for single bar chart
+ * @access Private (authenticated users)
+ * @query kanwil - Optional kanwil filter
+ */
+router.get("/persentase-realisasi-kl", authenticate, getPersentaseRealisasiKL);
 
 export default router;

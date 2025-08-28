@@ -56,36 +56,36 @@ export const getQuickStats = async (req, res) => {
 
     // Query for Jumlah DIPA (COUNT DISTINCT kdsatker)
     const jumlahDipaQuery = `
-      SELECT COUNT(DISTINCT kdsatker) as count 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 
+      SELECT COUNT(DISTINCT kdsatker) as count
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
       ${whereClause}
     `;
 
     // Query for Pagu APBN (SUM of pagu_apbn)
     const paguApbnQuery = `
-      SELECT COALESCE(SUM(pagu_apbn), 0) as total 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 
+      SELECT COALESCE(SUM(pagu_apbn), 0) as total
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
       ${whereClause}
     `;
 
     // Query for Pagu DIPA (SUM of pagu_dipa)
     const paguDipaQuery = `
-      SELECT COALESCE(SUM(pagu_dipa), 0) as total 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 
+      SELECT COALESCE(SUM(pagu_dipa), 0) as total
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
       ${whereClause}
     `;
 
     // Query for Realisasi (sum of real1 through real12)
     const realisasiQuery = `
-      SELECT COALESCE(SUM(real1 + real2 + real3 + real4 + real5 + real6 + real7 + real8 + real9 + real10 + real11 + real12), 0) as total 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 
+      SELECT COALESCE(SUM(real1 + real2 + real3 + real4 + real5 + real6 + real7 + real8 + real9 + real10 + real11 + real12), 0) as total
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
       ${whereClause}
     `;
 
     // Query for Blokir (SUM of blokir)
     const blokirQuery = `
-      SELECT COALESCE(SUM(blokir), 0) as total 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 
+      SELECT COALESCE(SUM(blokir), 0) as total
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
       ${whereClause}
     `;
 
@@ -216,13 +216,13 @@ export const getRealisasiPerJenisBelanja = async (req, res) => {
 
     // Query for Realisasi per Jenis Belanja
     const realisasiPerJenisBelanjaQuery = `
-      SELECT 
-        (LEFT(kdakun, 2)) AS jenis_belanja, 
-        sum(pagu_dipa) AS pagu_dipa, 
-        sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 
+      SELECT
+        (LEFT(kdakun, 2)) AS jenis_belanja,
+        sum(pagu_dipa) AS pagu_dipa,
+        sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
       ${whereClause}
-      GROUP BY (LEFT(kdakun, 2)) 
+      GROUP BY (LEFT(kdakun, 2))
       ORDER BY (LEFT(kdakun, 2)) ASC
     `;
 
@@ -385,16 +385,16 @@ export const getRealisasiKLPaguProgramTerbesar = async (req, res) => {
 
     // Query for K/L dengan Pagu Program Terbesar (using the provided SQL)
     const klPaguProgramTerbesarQuery = `
-      SELECT 
-        a.kdprogram AS kode_program, 
-        b.nmprogram AS nama_program, 
-        sum(pagu_dipa) AS pagu_dipa, 
-        sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a 
-      LEFT JOIN dbref.t_program_2025 b ON a.kddept=b.kddept AND a.kdunit=b.kdunit AND a.kdprogram = b.kdprogram 
+      SELECT
+        a.kdprogram AS kode_program,
+        b.nmprogram AS nama_program,
+        sum(pagu_dipa) AS pagu_dipa,
+        sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
+      LEFT JOIN dbref.t_program_2025 b ON a.kddept=b.kddept AND a.kdunit=b.kdunit AND a.kdprogram = b.kdprogram
       ${whereClause}
-      GROUP BY a.kdprogram 
-      ORDER BY sum(pagu_dipa) DESC 
+      GROUP BY a.kdprogram
+      ORDER BY sum(pagu_dipa) DESC
       LIMIT 5
     `;
 
@@ -406,8 +406,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req, res) => {
     // Transform data for the frontend
     const programData = results.map((item) => ({
       kode_program: item.kode_program,
-      nama_program:
-        item.nama_program || `Program ${item.kode_program}`,
+      nama_program: item.nama_program || `Program ${item.kode_program}`,
       pagu_dipa: parseInt(item.pagu_dipa) || 0,
       realisasi: parseInt(item.realisasi) || 0,
     }));
@@ -511,7 +510,8 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
     }
 
     // Build WHERE clause for kanwil filtering
-    let whereClause = "WHERE a.kddept <> 999 AND LEFT(kdakun, 2) IN ('51', '52', '53', '57')";
+    let whereClause =
+      "WHERE a.kddept <> 999 AND LEFT(kdakun, 2) IN ('51', '52', '53', '57')";
     if (kanwil && kanwil !== "all") {
       whereClause += ` AND a.kd_kanwil = '${kanwil}'`;
     }
@@ -526,23 +526,23 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
 
     // Query for Tren Realisasi Bulanan Per Jenis Belanja (using the provided SQL)
     const trenRealisasiBulananQuery = `
-      SELECT 
-        LEFT(kdakun, 2) as jenis_belanja, 
-        sum(real1) AS jan, 
-        sum(real2) AS feb, 
-        sum(real3) AS mar, 
-        sum(real4) AS apr, 
-        sum(real5) AS mei, 
-        sum(real6) AS jun, 
-        sum(real7) AS jul, 
-        sum(real8) AS agt, 
-        sum(real9) AS sep, 
-        sum(real10) AS okt, 
-        sum(real11) AS nov, 
-        sum(real12) AS des 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a 
+      SELECT
+        LEFT(kdakun, 2) as jenis_belanja,
+        sum(real1) AS jan,
+        sum(real2) AS feb,
+        sum(real3) AS mar,
+        sum(real4) AS apr,
+        sum(real5) AS mei,
+        sum(real6) AS jun,
+        sum(real7) AS jul,
+        sum(real8) AS agt,
+        sum(real9) AS sep,
+        sum(real10) AS okt,
+        sum(real11) AS nov,
+        sum(real12) AS des
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
       ${whereClause}
-      GROUP BY LEFT(kdakun, 2) 
+      GROUP BY LEFT(kdakun, 2)
       ORDER BY LEFT(kdakun, 2) ASC
     `;
 
@@ -562,7 +562,8 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
     // Transform data for line chart format
     const chartData = results.map((item) => ({
       jenis_belanja: item.jenis_belanja,
-      label: jenisBelanjaLabels[item.jenis_belanja] || `Jenis ${item.jenis_belanja}`,
+      label:
+        jenisBelanjaLabels[item.jenis_belanja] || `Jenis ${item.jenis_belanja}`,
       jan: parseFloat(item.jan) || 0,
       feb: parseFloat(item.feb) || 0,
       mar: parseFloat(item.mar) || 0,
@@ -579,12 +580,35 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
 
     // Format for line chart with series data
     const formattedData = {
-      categories: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"],
+      categories: [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "Mei",
+        "Jun",
+        "Jul",
+        "Agt",
+        "Sep",
+        "Okt",
+        "Nov",
+        "Des",
+      ],
       series: chartData.map((item) => ({
         name: item.label,
         data: [
-          item.jan, item.feb, item.mar, item.apr, item.mei, item.jun,
-          item.jul, item.agt, item.sep, item.okt, item.nov, item.des
+          item.jan,
+          item.feb,
+          item.mar,
+          item.apr,
+          item.mei,
+          item.jun,
+          item.jul,
+          item.agt,
+          item.sep,
+          item.okt,
+          item.nov,
+          item.des,
         ],
       })),
       raw: chartData,
@@ -612,53 +636,118 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
 
     // Return mock data as fallback
     const mockData = {
-      categories: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"],
+      categories: [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "Mei",
+        "Jun",
+        "Jul",
+        "Agt",
+        "Sep",
+        "Okt",
+        "Nov",
+        "Des",
+      ],
       series: [
         {
           name: "51 - Pegawai",
-          data: [25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000, 45000000000000, 48000000000000, 52000000000000, 55000000000000, 58000000000000, 62000000000000],
+          data: [
+            25000000000000, 28000000000000, 32000000000000, 35000000000000,
+            38000000000000, 42000000000000, 45000000000000, 48000000000000,
+            52000000000000, 55000000000000, 58000000000000, 62000000000000,
+          ],
         },
         {
           name: "52 - Barang",
-          data: [15000000000000, 18000000000000, 22000000000000, 25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000, 45000000000000, 48000000000000, 52000000000000],
+          data: [
+            15000000000000, 18000000000000, 22000000000000, 25000000000000,
+            28000000000000, 32000000000000, 35000000000000, 38000000000000,
+            42000000000000, 45000000000000, 48000000000000, 52000000000000,
+          ],
         },
         {
           name: "53 - Modal",
-          data: [12000000000000, 15000000000000, 18000000000000, 22000000000000, 25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000, 45000000000000, 48000000000000],
+          data: [
+            12000000000000, 15000000000000, 18000000000000, 22000000000000,
+            25000000000000, 28000000000000, 32000000000000, 35000000000000,
+            38000000000000, 42000000000000, 45000000000000, 48000000000000,
+          ],
         },
         {
           name: "57 - Bansos",
-          data: [8000000000000, 10000000000000, 12000000000000, 15000000000000, 18000000000000, 22000000000000, 25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000],
+          data: [
+            8000000000000, 10000000000000, 12000000000000, 15000000000000,
+            18000000000000, 22000000000000, 25000000000000, 28000000000000,
+            32000000000000, 35000000000000, 38000000000000, 42000000000000,
+          ],
         },
       ],
       raw: [
         {
           jenis_belanja: "51",
           label: "51 - Pegawai",
-          jan: 25000000000000, feb: 28000000000000, mar: 32000000000000, apr: 35000000000000,
-          mei: 38000000000000, jun: 42000000000000, jul: 45000000000000, agt: 48000000000000,
-          sep: 52000000000000, okt: 55000000000000, nov: 58000000000000, des: 62000000000000,
+          jan: 25000000000000,
+          feb: 28000000000000,
+          mar: 32000000000000,
+          apr: 35000000000000,
+          mei: 38000000000000,
+          jun: 42000000000000,
+          jul: 45000000000000,
+          agt: 48000000000000,
+          sep: 52000000000000,
+          okt: 55000000000000,
+          nov: 58000000000000,
+          des: 62000000000000,
         },
         {
           jenis_belanja: "52",
           label: "52 - Barang",
-          jan: 15000000000000, feb: 18000000000000, mar: 22000000000000, apr: 25000000000000,
-          mei: 28000000000000, jun: 32000000000000, jul: 35000000000000, agt: 38000000000000,
-          sep: 42000000000000, okt: 45000000000000, nov: 48000000000000, des: 52000000000000,
+          jan: 15000000000000,
+          feb: 18000000000000,
+          mar: 22000000000000,
+          apr: 25000000000000,
+          mei: 28000000000000,
+          jun: 32000000000000,
+          jul: 35000000000000,
+          agt: 38000000000000,
+          sep: 42000000000000,
+          okt: 45000000000000,
+          nov: 48000000000000,
+          des: 52000000000000,
         },
         {
           jenis_belanja: "53",
           label: "53 - Modal",
-          jan: 12000000000000, feb: 15000000000000, mar: 18000000000000, apr: 22000000000000,
-          mei: 25000000000000, jun: 28000000000000, jul: 32000000000000, agt: 35000000000000,
-          sep: 38000000000000, okt: 42000000000000, nov: 45000000000000, des: 48000000000000,
+          jan: 12000000000000,
+          feb: 15000000000000,
+          mar: 18000000000000,
+          apr: 22000000000000,
+          mei: 25000000000000,
+          jun: 28000000000000,
+          jul: 32000000000000,
+          agt: 35000000000000,
+          sep: 38000000000000,
+          okt: 42000000000000,
+          nov: 45000000000000,
+          des: 48000000000000,
         },
         {
           jenis_belanja: "57",
           label: "57 - Bansos",
-          jan: 8000000000000, feb: 10000000000000, mar: 12000000000000, apr: 15000000000000,
-          mei: 18000000000000, jun: 22000000000000, jul: 25000000000000, agt: 28000000000000,
-          sep: 32000000000000, okt: 35000000000000, nov: 38000000000000, des: 42000000000000,
+          jan: 8000000000000,
+          feb: 10000000000000,
+          mar: 12000000000000,
+          apr: 15000000000000,
+          mei: 18000000000000,
+          jun: 22000000000000,
+          jul: 25000000000000,
+          agt: 28000000000000,
+          sep: 32000000000000,
+          okt: 35000000000000,
+          nov: 38000000000000,
+          des: 42000000000000,
         },
       ],
     };
@@ -715,16 +804,16 @@ export const getRealisasiKLPaguTerbesar = async (req, res) => {
 
     // Query for K/L dengan Pagu DIPA Terbesar (using the provided SQL)
     const klPaguTerbesarQuery = `
-      SELECT 
-        a.kddept AS kode_kementerian, 
-        nmdept AS nama_kementerian, 
-        sum(pagu_dipa) AS pagu_dipa, 
-        sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a 
-      LEFT JOIN dbref.t_dept_2025 b ON a.kddept = b.kddept 
+      SELECT
+        a.kddept AS kode_kementerian,
+        nmdept AS nama_kementerian,
+        sum(pagu_dipa) AS pagu_dipa,
+        sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
+      LEFT JOIN dbref.t_dept_2025 b ON a.kddept = b.kddept
       ${whereClause}
-      GROUP BY a.kddept 
-      ORDER BY sum(pagu_dipa) DESC 
+      GROUP BY a.kddept
+      ORDER BY sum(pagu_dipa) DESC
       LIMIT 5
     `;
 
@@ -804,6 +893,87 @@ export const getRealisasiKLPaguTerbesar = async (req, res) => {
       success: true,
       data: mockData,
       warning: "Using mock data due to database connection issues",
+    });
+  }
+};
+
+/**
+ * Get Persentase Realisasi per K/L (Kementerian/Lembaga)
+ * Returns percentage of realization vs pagu for each K/L
+ */
+export const getPersentaseRealisasiKL = async (req, res) => {
+  try {
+    const { kanwil } = req.query;
+
+    logger.info(
+      `Fetching Persentase Realisasi K/L with kanwil filter: ${kanwil} for user ${req.user.id} (${req.user.username})`
+    );
+
+    // Generate cache key based on kanwil filter
+    const cacheKey = `persentaseRealisasiKL_${kanwil || "all"}`;
+
+    // Return cached
+    const cachedData = dashboardCache.get(cacheKey);
+    if (cachedData) {
+      logger.info(
+        `Returning cached Persentase Realisasi K/L data for kanwil: ${kanwil}`
+      );
+      return res.json({ success: true, data: cachedData, cached: true });
+    }
+
+    // WHERE clause
+    let whereClause =
+      "WHERE a.kddept <> 999 AND LEFT(a.kdakun, 2) IN ('51', '52', '53', '57')";
+    if (kanwil && kanwil !== "all") {
+      whereClause += ` AND a.kd_kanwil = '${kanwil}'`;
+    }
+
+    // DB connection
+    try {
+      await sequelize.authenticate();
+    } catch (dbError) {
+      logger.error(`Database connection failed: ${dbError.message}`);
+      throw new Error("Database connection failed");
+    }
+
+    // Query
+    const sql = `
+      SELECT
+        a.kddept AS kode_ba,
+        b.nmdept AS nama_ba,
+        (SUM(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) / SUM(pagu_dipa)) AS persentase
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
+      LEFT JOIN dbref.t_dept_2025 b ON a.kddept=b.kddept
+      ${whereClause}
+      GROUP BY a.kddept, b.nmdept
+      HAVING persentase IS NOT NULL
+      ORDER BY a.kddept ASC;
+    `;
+
+    const results = await sequelize.query(sql, { type: QueryTypes.SELECT });
+
+    const data = results.map((item) => ({
+      kode_ba: String(item.kode_ba),
+      nama_ba: item.nama_ba || `K/L ${item.kode_ba}`,
+      persentase:
+        Math.round((parseFloat(item.persentase) * 100 + Number.EPSILON) * 100) /
+        100,
+    }));
+
+    dashboardCache.set(cacheKey, data);
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    logger.error(`Error fetching Persentase Realisasi K/L: ${error.message}`);
+    const mockData = [
+      { kode_ba: "001", nama_ba: "Kementerian A", persentase: 72.5 },
+      { kode_ba: "002", nama_ba: "Kementerian B", persentase: 65.1 },
+      { kode_ba: "003", nama_ba: "Kementerian C", persentase: 80.3 },
+    ];
+    return res.json({
+      success: true,
+      data: mockData,
+      warning: "Using mock data due to database error",
     });
   }
 };
