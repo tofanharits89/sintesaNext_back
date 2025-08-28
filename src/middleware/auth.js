@@ -1,58 +1,79 @@
-import { verifyAccessToken } from "../utils/jwt.js";
+import { verifyAccessToken } from "../utils/jwt-optimized.js";
 import { User } from "../models/index.js";
+import { SessionService } from "../services/sessionService.js";
 import logger from "../config/logger.js";
+
+/**
+ * Extract token from request (Authorization header or cookies)
+ */
+const extractToken = (req) => {
+  // Try Authorization header first
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    return authHeader.substring(7);
+  }
+
+  // Fallback to cookies
+  return req.cookies?.accessToken || null;
+};
 
 /**
  * Authentication middleware - verifies JWT token
  */
 export const authenticate = async (req, res, next) => {
   try {
-    // Get token from Authorization header
-    const authHeader = req.headers.authorization;
+    const token = extractToken(req);
 
     logger.info(
       `[Auth Debug] Authentication attempt for ${req.method} ${req.originalUrl}`,
       {
-        hasAuthHeader: !!authHeader,
-        authHeaderType: authHeader ? authHeader.substring(0, 10) : "none",
+        hasToken: !!token,
+        tokenSource: req.headers.authorization ? "header" : "cookie",
         userAgent: req.headers["user-agent"],
       }
     );
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      logger.warn("[Auth Debug] No valid authorization header found", {
-        authHeader: authHeader
-          ? authHeader.substring(0, 20) + "..."
-          : "missing",
-        headers: Object.keys(req.headers),
-      });
+    if (!token) {
+      logger.warn("[Auth Debug] No token found in header or cookies");
       return res.status(401).json({
         success: false,
         message: "No token provided",
       });
     }
-
-    const token = authHeader.substring(7); // Remove 'Bearer ' prefix
     logger.info("[Auth Debug] Token extracted", {
       tokenLength: token.length,
       tokenPrefix: token.substring(0, 10) + "...",
     });
 
     try {
-      // Verify token
+      // Verify token and get session with caching
+      const session = await SessionService.getSessionByToken(token);
+      
+      if (!session) {
+        logger.warn("[Auth Debug] Session not found or expired", {
+          tokenPrefix: token.substring(0, 10) + "...",
+        });
+        return res.status(401).json({
+          success: false,
+          message: "Invalid or expired session",
+        });
+      }
+
+      // Verify JWT token structure
       const decoded = verifyAccessToken(token);
-      logger.info("[Auth Debug] Token verified successfully", {
+      logger.info("[Auth Debug] Token and session verified successfully", {
         userId: decoded.userId,
+        sessionId: session.id,
         exp: decoded.exp,
         currentTime: Math.floor(Date.now() / 1000),
       });
 
-      // Get user from database
-      const user = await User.findByPk(decoded.userId);
+      // Get user from session (already included via SessionService)
+      const user = session.user;
 
       if (!user) {
-        logger.warn("[Auth Debug] User not found in database", {
-          userId: decoded.userId,
+        logger.warn("[Auth Debug] User not found in session", {
+          sessionId: session.id,
         });
         return res.status(401).json({
           success: false,
@@ -62,7 +83,7 @@ export const authenticate = async (req, res, next) => {
 
       if (user.status !== "active") {
         logger.warn("[Auth Debug] User account is not active", {
-          userId: decoded.userId,
+          userId: user.id,
           status: user.status,
         });
         return res.status(401).json({
@@ -76,8 +97,9 @@ export const authenticate = async (req, res, next) => {
         username: user.username,
       });
 
-      // Attach user to request object (without password)
-      req.user = user.toJSON();
+      // Attach user to request object (without password) and session info
+      req.user = typeof user.toJSON === 'function' ? user.toJSON() : user;
+      req.session = { id: session.id, lastActivity: session.last_activity };
 
       next();
     } catch (error) {
@@ -111,14 +133,12 @@ export const authenticate = async (req, res, next) => {
  */
 export const optionalAuthenticate = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization;
+    const token = extractToken(req);
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    if (!token) {
       req.user = null;
       return next();
     }
-
-    const token = authHeader.substring(7);
 
     try {
       const decoded = verifyAccessToken(token);

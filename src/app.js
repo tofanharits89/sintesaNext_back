@@ -11,6 +11,7 @@ import logger from "./config/logger.js";
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
 import authHealthRoutes from "./routes/auth-health.js";
+import healthRoutes from "./routes/health.js";
 import userRoutes from "./routes/userRoutes.js";
 import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
@@ -18,6 +19,7 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import carisatkerRoutes from "./routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "./routes/savedQueryRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
 
 // Load environment variables
 dotenv.config();
@@ -87,12 +89,14 @@ app.get("/health", (req, res) => {
 });
 
 // API Routes
+app.use(`${API_PREFIX}/health`, healthRoutes);
 app.use(`${API_PREFIX}/auth`, authHealthRoutes);
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
 app.use(`${API_PREFIX}/notifications`, notificationRoutes);
 app.use(`${API_PREFIX}/messaging`, messagingRoutes);
 app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
+app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
 app.use(`${API_PREFIX}/carisatker`, carisatkerRoutes);
 app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
 app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
