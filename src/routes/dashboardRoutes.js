@@ -3,6 +3,8 @@ import {
   getQuickStats,
   getRealisasiPerJenisBelanja,
   getRealisasiKLPaguTerbesar,
+  getRealisasiKLPaguProgramTerbesar,
+  getTrenRealisasiBulananPerJenisBelanja,
 } from "../controllers/dashboardController.js";
 import { authenticate } from "../middleware/auth.js";
 
@@ -40,6 +42,30 @@ router.get(
   "/realisasi-kl-pagu-terbesar",
   authenticate,
   getRealisasiKLPaguTerbesar
+);
+
+/**
+ * @route GET /api/dashboard/realisasi-kl-pagu-program-terbesar
+ * @desc Get Realisasi K/L dengan Pagu Program Terbesar data for bar chart
+ * @access Private (authenticated users)
+ * @query kanwil - Optional kanwil filter
+ */
+router.get(
+  "/realisasi-kl-pagu-program-terbesar",
+  authenticate,
+  getRealisasiKLPaguProgramTerbesar
+);
+
+/**
+ * @route GET /api/dashboard/tren-realisasi-bulanan-per-jenis-belanja
+ * @desc Get Tren Realisasi Bulanan Per Jenis Belanja data for line chart
+ * @access Private (authenticated users)
+ * @query kanwil - Optional kanwil filter
+ */
+router.get(
+  "/tren-realisasi-bulanan-per-jenis-belanja",
+  authenticate,
+  getTrenRealisasiBulananPerJenisBelanja
 );
 
 export default router;
