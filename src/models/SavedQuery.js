@@ -75,6 +75,19 @@ const SavedQuery = sequelize.define(
         },
       },
     },
+    scope: {
+      type: DataTypes.STRING(32),
+      allowNull: false,
+      defaultValue: "general",
+      validate: {
+        notEmpty: { msg: "Scope is required" },
+        len: { args: [1, 32], msg: "Scope must be 1-32 characters" },
+        is: {
+          args: [/^[a-z0-9_-]+$/i],
+          msg: "Scope may only include letters, numbers, underscore, and hyphen",
+        },
+      },
+    },
     user_id: {
       type: DataTypes.CHAR(36),
       allowNull: false,
@@ -102,6 +115,9 @@ const SavedQuery = sequelize.define(
         fields: ["user_id"],
       },
       {
+        fields: ["scope"],
+      },
+      {
         fields: ["created_at"],
       },
       {
@@ -109,16 +125,17 @@ const SavedQuery = sequelize.define(
       },
       {
         unique: true,
-        fields: ["user_id", "name"],
-        name: "unique_user_query_name",
+        fields: ["user_id", "scope", "name"],
+        name: "unique_user_scope_query_name",
       },
     ],
     validate: {
-      // Custom validation to ensure unique query names per user
+      // Custom validation to ensure unique query names per user and scope
       async uniqueNamePerUser() {
         const existingQuery = await SavedQuery.findOne({
           where: {
             user_id: this.user_id,
+            scope: this.scope || "general",
             name: this.name,
             id: { [sequelize.Sequelize.Op.ne]: this.id || null },
           },
@@ -126,7 +143,7 @@ const SavedQuery = sequelize.define(
 
         if (existingQuery) {
           throw new Error(
-            "A query with this name already exists for this user"
+            "A query with this name already exists for this user in this scope"
           );
         }
       },
@@ -145,6 +162,7 @@ SavedQuery.prototype.toJSON = function () {
     activeFilters: values.active_filters,
     filterValues: values.filter_values,
     userId: values.user_id,
+    scope: values.scope || "general",
     createdAt: values.created_at,
     updatedAt: values.updated_at,
   };

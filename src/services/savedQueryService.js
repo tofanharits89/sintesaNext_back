@@ -23,10 +23,13 @@ export class SavedQueryService {
         report_params: queryData.reportParams,
         active_filters: queryData.activeFilters,
         filter_values: queryData.filterValues,
-        user_id: queryData.userId
+        user_id: queryData.userId,
+        scope: queryData.scope || "general",
       });
 
-      logger.info(`Saved query created: ${savedQuery.id} for user: ${queryData.userId}`);
+      logger.info(
+        `Saved query created: ${savedQuery.id} for user: ${queryData.userId}`
+      );
       return savedQuery;
     } catch (error) {
       logger.error("Error creating saved query:", error);
@@ -45,24 +48,28 @@ export class SavedQueryService {
    */
   static async getUserQueries(userId, options = {}) {
     try {
-      const { page = 1, limit = 20, search } = options;
+      const { page = 1, limit = 20, search, scope } = options;
       const offset = (page - 1) * limit;
 
       const whereClause = {
-        user_id: userId
+        user_id: userId,
       };
+
+      if (scope) {
+        whereClause.scope = scope;
+      }
 
       if (search) {
         whereClause.name = {
-          [Op.like]: `%${search}%`
+          [Op.like]: `%${search}%`,
         };
       }
 
       const { count, rows } = await SavedQuery.findAndCountAll({
         where: whereClause,
-        order: [['created_at', 'DESC']],
+        order: [["created_at", "DESC"]],
         limit: parseInt(limit),
-        offset: parseInt(offset)
+        offset: parseInt(offset),
       });
 
       return {
@@ -71,8 +78,8 @@ export class SavedQueryService {
           page: parseInt(page),
           limit: parseInt(limit),
           total: count,
-          totalPages: Math.ceil(count / limit)
-        }
+          totalPages: Math.ceil(count / limit),
+        },
       };
     } catch (error) {
       logger.error("Error getting user queries:", error);
@@ -91,8 +98,8 @@ export class SavedQueryService {
       const savedQuery = await SavedQuery.findOne({
         where: {
           id: queryId,
-          user_id: userId
-        }
+          user_id: userId,
+        },
       });
 
       return savedQuery;
@@ -116,8 +123,8 @@ export class SavedQueryService {
       const savedQuery = await SavedQuery.findOne({
         where: {
           id: queryId,
-          user_id: userId
-        }
+          user_id: userId,
+        },
       });
 
       if (!savedQuery) {
@@ -126,7 +133,7 @@ export class SavedQueryService {
 
       const updatedQuery = await savedQuery.update(updateData);
       logger.info(`Saved query updated: ${queryId} by user: ${userId}`);
-      
+
       return updatedQuery;
     } catch (error) {
       logger.error("Error updating saved query:", error);
@@ -145,8 +152,8 @@ export class SavedQueryService {
       const deletedCount = await SavedQuery.destroy({
         where: {
           id: queryId,
-          user_id: userId
-        }
+          user_id: userId,
+        },
       });
 
       if (deletedCount > 0) {
@@ -168,21 +175,22 @@ export class SavedQueryService {
    * @param {string} excludeId - Query ID to exclude from check (for updates)
    * @returns {Promise<boolean>} True if name exists, false otherwise
    */
-  static async isNameExists(userId, name, excludeId = null) {
+  static async isNameExists(userId, name, excludeId = null, scope = "general") {
     try {
       const whereClause = {
         user_id: userId,
-        name: name
+        name: name,
+        scope: scope || "general",
       };
 
       if (excludeId) {
         whereClause.id = {
-          [Op.ne]: excludeId
+          [Op.ne]: excludeId,
         };
       }
 
       const existingQuery = await SavedQuery.findOne({
-        where: whereClause
+        where: whereClause,
       });
 
       return !!existingQuery;
@@ -200,19 +208,19 @@ export class SavedQueryService {
   static async getUserQueryStats(userId) {
     try {
       const totalQueries = await SavedQuery.count({
-        where: { user_id: userId }
+        where: { user_id: userId },
       });
 
       const recentQueries = await SavedQuery.findAll({
         where: { user_id: userId },
-        order: [['created_at', 'DESC']],
+        order: [["created_at", "DESC"]],
         limit: 5,
-        attributes: ['id', 'name', 'created_at']
+        attributes: ["id", "name", "created_at"],
       });
 
       return {
         totalQueries,
-        recentQueries
+        recentQueries,
       };
     } catch (error) {
       logger.error("Error getting user query stats:", error);
@@ -231,13 +239,15 @@ export class SavedQueryService {
       const deletedCount = await SavedQuery.destroy({
         where: {
           id: {
-            [Op.in]: queryIds
+            [Op.in]: queryIds,
           },
-          user_id: userId
-        }
+          user_id: userId,
+        },
       });
 
-      logger.info(`Bulk deleted ${deletedCount} saved queries for user: ${userId}`);
+      logger.info(
+        `Bulk deleted ${deletedCount} saved queries for user: ${userId}`
+      );
       return deletedCount;
     } catch (error) {
       logger.error("Error bulk deleting saved queries:", error);

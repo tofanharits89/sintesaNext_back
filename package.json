@@ -17,6 +17,7 @@
     "lint": "eslint src/",
     "build-wilayah": "node scripts/transform-wilayah.js",
     "migrate:saved-queries": "node scripts/run-saved-queries-migration.js",
+    "migrate:saved-queries:scope": "node scripts/migrate-scope-005.js",
     "seed:saved-queries": "node scripts/seed-saved-queries.js"
   },
   "keywords": [
