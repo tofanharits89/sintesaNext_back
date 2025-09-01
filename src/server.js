@@ -32,6 +32,7 @@ import savedQueryRoutes from "./routes/savedQueryRoutes.js";
 
 import whatsappRoutes from "./routes/whatsappRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
+import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
 
 // Import Socket.IO handlers
 import { initializeSocket } from "./socket/socketHandlers.js";
@@ -136,6 +137,7 @@ app.use(`${API_PREFIX}/whatsapp`, whatsappRoutes);
 app.use(`${API_PREFIX}/messaging`, messagingRoutes);
 app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
 app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
+app.use(`${API_PREFIX}/transfer-daerah`, transferDaerahRoutes);
 
 // Root endpoint
 app.get("/", (req, res) => {
