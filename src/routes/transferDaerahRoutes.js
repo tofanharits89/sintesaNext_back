@@ -1,6 +1,10 @@
 import express from "express";
 import { authenticate } from "../middleware/auth.js";
-import { getKmkDauList } from "../controllers/transferDaerahController.js";
+import {
+  getKmkDauList,
+  getKmkPotonganList,
+  getKmkPemotonganList,
+} from "../controllers/transferDaerahController.js";
 
 const router = express.Router();
 
@@ -9,5 +13,11 @@ router.use(authenticate);
 
 // GET /api/v1/transfer-daerah/dau/kmk
 router.get("/dau/kmk", getKmkDauList);
+
+// GET /api/v1/transfer-daerah/dau/kmk/potongan?no_kmk=...&thang=...
+router.get("/dau/kmk/potongan", getKmkPotonganList);
+
+// GET /api/v1/transfer-daerah/dau/kmk/pemotongan?no_kmk=...
+router.get("/dau/kmk/pemotongan", getKmkPemotonganList);
 
 export default router;
