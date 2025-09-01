@@ -70,6 +70,140 @@ export const getKmkDauList = async (req, res) => {
 };
 
 /**
+ * GET KPPN options by no_kmk (for jenis=3 when selecting dasar penundaan)
+ * Query: no_kmk (required)
+ * Source: tkd25.ref_kmk_penundaan join tkd25.alokasi_bulanan
+ * Returns: kdkppn, nmkppn, no_kmk
+ */
+export const getKppnByNoKmk = async (req, res) => {
+  try {
+    const rawNoKmk = (req.query?.no_kmk || "").toString();
+    const no_kmk = rawNoKmk.trim();
+    if (!no_kmk) {
+      return res.status(400).json({ success: false, message: "no_kmk is required" });
+    }
+
+    const cacheKey = `kmk_kppn_by_${no_kmk}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT DISTINCT a.kdkppn AS kdkppn, c.nmkppn AS nmkppn, TRIM(a.no_kmk) AS no_kmk
+      FROM tkd25.ref_kmk_penundaan a
+      INNER JOIN tkd25.alokasi_bulanan c ON a.kdkppn = c.kdkppn
+      WHERE TRIM(a.no_kmk) = :no_kmk
+      ORDER BY a.kdkppn
+    `;
+
+    logger.info("Executing KPPN by no_kmk query", { no_kmk });
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { no_kmk },
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching KPPN by no_kmk: ${error.message}`, { stack: error.stack, no_kmk });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Kab/Kota options by no_kmk (and optional kppn)
+ * Query: no_kmk (required), kppn (optional)
+ * Source: tkd25.ref_kmk_penundaan join tkd25.m_dau_25
+ * Returns: kdkabkota (kdpemda), nmkabkota (nmpemda)
+ */
+export const getKabKotaByNoKmk = async (req, res) => {
+  try {
+    const kppn = (req.query?.kppn || "").toString().trim();
+
+    const cacheKey = `kmk_kabkota_by_${kppn || 'all'}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT DISTINCT a.kdpemda AS kdkabkota, b.nmpemda AS nmkabkota
+      FROM tkd25.ref_kmk_penundaan a
+      LEFT JOIN tkd25.m_dau_25 b ON a.kdkppn = b.kdkppn AND a.kdpemda = b.kdpemda
+      ${kppn ? "WHERE a.kdkppn = :kppn" : ""}
+      ORDER BY a.kdpemda
+    `;
+
+    logger.info("Executing Kab/Kota by KPPN query", { kppn: kppn || undefined });
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: kppn ? { kppn } : {},
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching Kab/Kota by KPPN: ${error.message}`, { stack: error.stack, kppn: kppn || undefined });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Distinct Dasar Pencabutan options (for jenis=3 modal)
+ * Source: tkd25.ref_kmk_cabut
+ * Returns: kmktunda, no_kmkcabut, tglcabut, uraiancabut, thangcabut
+ */
+export const getDasarPencabutanOptions = async (req, res) => {
+  try {
+    const cacheKey = "kmk_dasar_pencabutan_options";
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached, cached: true });
+    }
+
+    logger.info("Executing Dasar Pencabutan options query (attempt no_kmk column)");
+    let rows;
+    try {
+      const sqlNoKmk = `
+        SELECT
+          a.no_kmk AS kmktunda,
+          a.no_kmkcabut,
+          a.tglcabut,
+          a.uraiancabut,
+          a.thangcabut
+        FROM tkd25.ref_kmk_cabut a
+        WHERE a.no_kmkcabut IS NOT NULL AND TRIM(a.no_kmkcabut) <> ''
+        ORDER BY a.id DESC
+      `;
+      rows = await sequelizeTKD25.query(sqlNoKmk, { type: QueryTypes.SELECT });
+    } catch (err1) {
+      logger.warn("Dasar Pencabutan query failed with no_kmk column, retrying kmktunda", { error: err1?.message });
+      const sqlKmktunda = `
+        SELECT
+          a.kmktunda AS kmktunda,
+          a.no_kmkcabut,
+          a.tglcabut,
+          a.uraiancabut,
+          a.thangcabut
+        FROM tkd25.ref_kmk_cabut a
+        WHERE a.no_kmkcabut IS NOT NULL AND TRIM(a.no_kmkcabut) <> ''
+        ORDER BY a.id DESC
+      `;
+      rows = await sequelizeTKD25.query(sqlKmktunda, { type: QueryTypes.SELECT });
+    }
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching Dasar Pencabutan options: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * POST Create a new KMK Pencabutan (Penundaan) row
  * Body params (JSON):
  *  - kmktunda (string) -> Dasar Penundaan (no_kmk penundaan)
@@ -80,12 +214,12 @@ export const getKmkDauList = async (req, res) => {
  */
 export const createKmkCabut = async (req, res) => {
   try {
-    const { kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut } =
+    const { no_kmk, thangcabut, no_kmkcabut, tglcabut, uraiancabut, kdkppn, kdpemda, kriteria } =
       req.body || {};
 
     const errors = [];
-    if (!kmktunda || String(kmktunda).trim() === "")
-      errors.push("kmktunda is required");
+    if (!no_kmk || String(no_kmk).trim() === "")
+      errors.push("no_kmk is required");
     const thangNum = Number(thangcabut);
     if (!Number.isFinite(thangNum))
       errors.push("thangcabut (year) must be a number");
@@ -94,40 +228,94 @@ export const createKmkCabut = async (req, res) => {
     if (!tglcabut || String(tglcabut).trim() === "")
       errors.push("tglcabut is required (YYYY-MM-DD)");
 
+    // Enforce required kdkppn and kdpemda
+    if (!kdkppn || String(kdkppn).trim() === "") errors.push("kdkppn is required");
+    if (!kdpemda || String(kdpemda).trim() === "") errors.push("kdpemda is required");
+
+    // Optional: kriteria from payload; when provided, must be numeric
+    let kriteriaNum = null;
+    if (kriteria !== undefined && kriteria !== null && String(kriteria).trim() !== "") {
+      const n = Number(kriteria);
+      if (Number.isFinite(n)) {
+        kriteriaNum = n;
+      } else {
+        errors.push("kriteria must be a number when provided");
+      }
+    }
+
     if (errors.length) {
       return res
         .status(400)
         .json({ success: false, message: errors.join(", ") });
     }
 
-    const sql = `
-      INSERT INTO tkd25.ref_kmk_cabut (
-        kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut, createdAt, updatedAt
+    // Fetch uraian from dasar penundaan (ref_kmk_dau jenis='2') using provided no_kmk (dasar penundaan)
+    let uraianDasar = null;
+    try {
+      const rowsUraian = await sequelizeTKD25.query(
+        `
+        SELECT a.uraian
+        FROM tkd25.ref_kmk_dau a
+        WHERE a.jenis = '2' AND TRIM(a.no_kmk) = :no_kmk
+        ORDER BY a.id DESC
+        LIMIT 1
+        `,
+        { type: QueryTypes.SELECT, replacements: { no_kmk: String(no_kmk).trim() } }
+      );
+      uraianDasar = rowsUraian?.[0]?.uraian ?? null;
+    } catch (e) {
+      logger.warn("Failed to fetch uraian from dasar penundaan; proceeding with null", { error: e?.message });
+    }
+
+    // Insert pencabutan as a new KMK row in the main table ref_kmk_dau (jenis = '3')
+    // Correct mapping per request:
+    //  - no_kmk = no_kmk (dasar penundaan)
+    //  - no_kmkcabut = no_kmkcabut (nomor KMK pencabutan)
+    //  - uraian = uraian from dasar penundaan (jenis='2')
+    //  - uraiancabut = input uraiancabut
+    //  - include kdkppn, kdpemda
+    const sqlInsertRefKmkDau = `
+      INSERT INTO tkd25.ref_kmk_dau (
+        thang, no_kmk, tgl_kmk, uraian, uraiancabut, jenis, kriteria, no_kmkcabut, thangcabut, tglcabut, kdkppn, kdpemda, createdAt, updatedAt
       ) VALUES (
-        :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, NOW(), NOW()
+        :thangcabut, :no_kmk, :tglcabut, :uraian_dasar, :uraiancabut, '3', :kriteria_val, :no_kmkcabut, :thangcabut, :tglcabut, :kdkppn, :kdpemda, NOW(), NOW()
       )
     `;
 
-    logger.info("Inserting new KMK CABUT row", {
-      kmktunda: String(kmktunda).trim(),
-      thangcabut: thangNum,
+    logger.info("Inserting new KMK Penundaan (jenis=3) into ref_kmk_dau with corrected mapping", {
+      thang: thangNum,
+      no_kmk: String(no_kmk).trim(),
       no_kmkcabut: String(no_kmkcabut).trim(),
+      tgl_kmk: String(tglcabut).trim(),
+      uraian_dasar: uraianDasar,
+      uraiancabut: uraiancabut ? String(uraiancabut) : null,
+      kdkppn: String(kdkppn).trim(),
+      kdpemda: String(kdpemda).trim(),
+      kriteria: kriteriaNum,
     });
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeTKD25.query(sqlInsertRefKmkDau, {
       type: QueryTypes.INSERT,
       replacements: {
-        kmktunda: String(kmktunda).trim(),
         thangcabut: thangNum,
+        no_kmk: String(no_kmk).trim(),
         no_kmkcabut: String(no_kmkcabut).trim(),
         tglcabut: String(tglcabut).trim(),
+        uraian_dasar: uraianDasar,
         uraiancabut: uraiancabut ? String(uraiancabut) : null,
+        kdkppn: String(kdkppn).trim(),
+        kdpemda: String(kdpemda).trim(),
+        kriteria_val: kriteriaNum !== null ? kriteriaNum : 0,
       },
     });
 
-    // Invalidate list caches for penundaan list
+    // Invalidate related caches
     try {
       cache.del("kmk_penundaan_list");
+      const keys = cache.keys();
+      keys
+        .filter((k) => k.startsWith("kmk_dau_list_"))
+        .forEach((k) => cache.del(k));
     } catch {}
 
     return res
@@ -335,13 +523,18 @@ export const getDasarPenundaanOptions = async (req, res) => {
     }
 
     const sql = `
-      SELECT DISTINCT TRIM(a.no_kmk) AS no_kmk
-      FROM tkd25.ref_kmk_penundaan a
-      WHERE a.no_kmk IS NOT NULL AND TRIM(a.no_kmk) <> ''
-      ORDER BY a.no_kmk DESC
+      SELECT DISTINCT
+        TRIM(a.no_kmk) AS no_kmk,
+        a.jenis,
+        a.kriteria
+      FROM tkd25.ref_kmk_dau a
+      WHERE a.jenis = '2'
+        AND a.no_kmk IS NOT NULL
+        AND TRIM(a.no_kmk) <> ''
+      ORDER BY a.createdAt DESC, a.no_kmk DESC
     `;
 
-    logger.info("Executing Dasar Penundaan options query");
+    logger.info("Executing Dasar Penundaan options query (from ref_kmk_dau jenis='2')");
 
     const rows = await sequelizeTKD25.query(sql, {
       type: QueryTypes.SELECT,
