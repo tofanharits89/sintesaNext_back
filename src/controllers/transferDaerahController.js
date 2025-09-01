@@ -70,6 +70,218 @@ export const getKmkDauList = async (req, res) => {
 };
 
 /**
+ * POST Create a new KMK Pencabutan (Penundaan) row
+ * Body params (JSON):
+ *  - kmktunda (string) -> Dasar Penundaan (no_kmk penundaan)
+ *  - thangcabut (string|number) -> Tahun pencabutan
+ *  - no_kmkcabut (string) -> Nomor KMK pencabutan
+ *  - tglcabut (string: YYYY-MM-DD) -> Tanggal KMK pencabutan
+ *  - uraiancabut (string) -> Uraian KMK pencabutan
+ */
+export const createKmkCabut = async (req, res) => {
+  try {
+    const { kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut } =
+      req.body || {};
+
+    const errors = [];
+    if (!kmktunda || String(kmktunda).trim() === "")
+      errors.push("kmktunda is required");
+    const thangNum = Number(thangcabut);
+    if (!Number.isFinite(thangNum))
+      errors.push("thangcabut (year) must be a number");
+    if (!no_kmkcabut || String(no_kmkcabut).trim() === "")
+      errors.push("no_kmkcabut is required");
+    if (!tglcabut || String(tglcabut).trim() === "")
+      errors.push("tglcabut is required (YYYY-MM-DD)");
+
+    if (errors.length) {
+      return res
+        .status(400)
+        .json({ success: false, message: errors.join(", ") });
+    }
+
+    const sql = `
+      INSERT INTO tkd25.ref_kmk_cabut (
+        kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut, createdAt, updatedAt
+      ) VALUES (
+        :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, NOW(), NOW()
+      )
+    `;
+
+    logger.info("Inserting new KMK CABUT row", {
+      kmktunda: String(kmktunda).trim(),
+      thangcabut: thangNum,
+      no_kmkcabut: String(no_kmkcabut).trim(),
+    });
+
+    await sequelizeTKD25.query(sql, {
+      type: QueryTypes.INSERT,
+      replacements: {
+        kmktunda: String(kmktunda).trim(),
+        thangcabut: thangNum,
+        no_kmkcabut: String(no_kmkcabut).trim(),
+        tglcabut: String(tglcabut).trim(),
+        uraiancabut: uraiancabut ? String(uraiancabut) : null,
+      },
+    });
+
+    // Invalidate list caches for penundaan list
+    try {
+      cache.del("kmk_penundaan_list");
+    } catch {}
+
+    return res
+      .status(201)
+      .json({ success: true, message: "KMK pencabutan created" });
+  } catch (error) {
+    logger.error(`Error creating KMK pencabutan: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * DELETE a KMK DAU row by id
+ * Params:
+ *  - id: primary key of tkd25.ref_kmk_dau
+ */
+export const deleteKmkDau = async (req, res) => {
+  try {
+    const { id } = req.params || {};
+    const idNum = Number(id);
+    if (!Number.isFinite(idNum)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `DELETE FROM tkd25.ref_kmk_dau WHERE id = :id LIMIT 1`;
+    const result = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.DELETE,
+      replacements: { id: idNum },
+    });
+
+    // Invalidate list caches
+    try {
+      const keys = cache.keys();
+      keys
+        .filter((k) => k.startsWith("kmk_dau_list_"))
+        .forEach((k) => cache.del(k));
+    } catch {}
+
+    return res.json({ success: true, message: "KMK DAU deleted" });
+  } catch (error) {
+    logger.error(`Error deleting KMK DAU: ${error.message}`, { stack: error.stack });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * POST Create a new KMK DAU row
+ * Body params (JSON):
+ *  - jenis (string|number)
+ *  - kriteria (string|number)
+ *  - thang (string|number)
+ *  - tgl_kmk (string: YYYY-MM-DD)
+ *  - no_kmk (string)
+ *  - uraian (string)
+ *  - filekmk (string: directory/file path)
+ */
+export const createKmkDau = async (req, res) => {
+  try {
+    const {
+      jenis,
+      kriteria,
+      thang,
+      tgl_kmk,
+      no_kmk,
+      uraian,
+      filekmk,
+    } = req.body || {};
+
+    // Basic validation
+    const errors = [];
+    if (jenis === undefined || jenis === null || String(jenis).trim() === "")
+      errors.push("jenis is required");
+    if (
+      kriteria === undefined ||
+      kriteria === null ||
+      String(kriteria).trim() === ""
+    )
+      errors.push("kriteria is required");
+    const thangNum = Number(thang);
+    if (!Number.isFinite(thangNum)) errors.push("thang (year) must be a number");
+    if (!tgl_kmk || String(tgl_kmk).trim() === "")
+      errors.push("tgl_kmk is required (YYYY-MM-DD)");
+    if (!no_kmk || String(no_kmk).trim() === "")
+      errors.push("no_kmk is required");
+
+    if (errors.length) {
+      return res.status(400).json({ success: false, message: errors.join(", ") });
+    }
+
+    // Determine stored file path (public URL path for downloading later)
+    // If uploaded via multer, prefer that; otherwise fall back to body.filekmk
+    const uploaded = req.file;
+    const storedFilePath = uploaded
+      ? `/transfer-daerah/dau/kmk/file/${uploaded.filename}`
+      : filekmk
+      ? String(filekmk)
+      : null;
+
+    const sql = `
+      INSERT INTO tkd25.ref_kmk_dau (
+        thang, no_kmk, tgl_kmk, uraian, filekmk, jenis, kriteria, createdAt, updatedAt
+      ) VALUES (
+        :thang, :no_kmk, :tgl_kmk, :uraian, :filekmk, :jenis, :kriteria, NOW(), NOW()
+      )
+    `;
+
+    logger.info("Inserting new KMK DAU row", {
+      no_kmk,
+      thang: thangNum,
+      jenis: String(jenis),
+      kriteria: String(kriteria),
+    });
+
+    await sequelizeTKD25.query(sql, {
+      type: QueryTypes.INSERT,
+      replacements: {
+        thang: thangNum,
+        no_kmk: String(no_kmk).trim(),
+        tgl_kmk: String(tgl_kmk).trim(),
+        uraian: uraian ? String(uraian) : null,
+        filekmk: storedFilePath,
+        jenis: String(jenis).trim(),
+        kriteria: String(kriteria).trim(),
+      },
+    });
+
+    // Invalidate related caches (only the KMK DAU list ones)
+    try {
+      const keys = cache.keys();
+      keys
+        .filter((k) => k.startsWith("kmk_dau_list_"))
+        .forEach((k) => cache.del(k));
+    } catch (e) {
+      logger.warn("Failed to invalidate cache keys for KMK DAU list", {
+        error: e?.message,
+      });
+    }
+
+    return res.status(201).json({ success: true, message: "KMK DAU created" });
+  } catch (error) {
+    logger.error(`Error creating KMK DAU: ${error.message}`, { stack: error.stack });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * GET List KMK Penundaan (Pencabutan KMK modal)
  * Uses tkd25.ref_kmk_cabut. No query params.
  */
