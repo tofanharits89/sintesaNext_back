@@ -12,6 +12,7 @@ import {
   getKmkPemotonganList,
   getDasarPenundaanOptions,
   getDasarPencabutanOptions,
+  getKmkPencabutanByNoKmk,
   getKppnByNoKmk,
   getKabKotaByNoKmk,
   createKmkDau,
@@ -389,6 +390,9 @@ router.get("/dau/kmk/penundaan/dasar", getDasarPenundaanOptions);
 
 // GET /api/v1/transfer-daerah/dau/kmk/pencabutan/dasar (list dasar pencabutan)
 router.get("/dau/kmk/pencabutan/dasar", getDasarPencabutanOptions);
+
+// GET /api/v1/transfer-daerah/dau/kmk/pencabutan?no_kmk=... (data pencabutan by no_kmk)
+router.get("/dau/kmk/pencabutan", getKmkPencabutanByNoKmk);
 
 // GET /api/v1/transfer-daerah/dau/kmk/penundaan/kppn?no_kmk=... (KPPN options by no_kmk)
 router.get("/dau/kmk/penundaan/kppn", getKppnByNoKmk);

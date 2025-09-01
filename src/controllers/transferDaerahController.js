@@ -70,6 +70,77 @@ export const getKmkDauList = async (req, res) => {
 };
 
 /**
+ * GET Data Pencabutan by no_kmk (for Jenis=2 Penundaan rows)
+ * Query params:
+ *  - no_kmk | nokmk | noKmk: KMK number (required)
+ * Source: tkd25.ref_kmk_dau joined with tkd25.ref_kmk, tkd25.ref_kmk_dau_kriteria, tkd25.alokasi_bulanan
+ */
+export const getKmkPencabutanByNoKmk = async (req, res) => {
+  try {
+    const rawNoKmk = (
+      req.query?.no_kmk ??
+      req.query?.nokmk ??
+      req.query?.noKmk ??
+      req.query?.nomorKmk ??
+      ""
+    ).toString();
+    const no_kmk = rawNoKmk.trim();
+    if (!no_kmk) {
+      return res.status(400).json({ success: false, message: "no_kmk is required" });
+    }
+
+    const cacheKey = `kmk_pencabutan_data_${no_kmk}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    // Adapted from user-provided SQL, using tkd25 schema
+    const sql = `
+      SELECT 
+        a.no_kmk,
+        a.tgl_kmk,
+        a.no_kmkcabut,
+        a.tglcabut,
+        c.nm_kriteria AS nm_kriteria,
+        b.nmjenis AS nmjenis,
+        a.kdkppn,
+        a.kdpemda,
+        d.nmkppn,
+        d.nmpemda
+      FROM tkd25.ref_kmk_dau a
+      LEFT OUTER JOIN (
+        SELECT b.jenis, b.nmjenis FROM tkd25.ref_kmk b
+      ) b ON a.jenis = b.jenis
+      LEFT OUTER JOIN (
+        SELECT c.id_kriteria, c.nm_kriteria FROM tkd25.ref_kmk_dau_kriteria c
+      ) c ON a.kriteria = c.id_kriteria
+      LEFT OUTER JOIN (
+        SELECT d.kdkppn, d.kdpemda, d.nmkppn, d.nmpemda FROM tkd25.alokasi_bulanan d
+      ) d ON a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda
+      WHERE a.kdkppn IS NOT NULL AND TRIM(a.no_kmk) = :no_kmk
+      GROUP BY a.no_kmk, a.kdkppn, a.kdpemda
+      ORDER BY a.id DESC
+    `;
+
+    logger.info("Executing KMK Pencabutan data query", { no_kmk });
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { no_kmk },
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching KMK Pencabutan data: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * GET KPPN options by no_kmk (for jenis=3 when selecting dasar penundaan)
  * Query: no_kmk (required)
  * Source: tkd25.ref_kmk_penundaan join tkd25.alokasi_bulanan
