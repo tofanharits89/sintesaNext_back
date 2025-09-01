@@ -70,6 +70,84 @@ export const getKmkDauList = async (req, res) => {
 };
 
 /**
+ * GET List KMK Penundaan (Pencabutan KMK modal)
+ * Uses tkd25.ref_kmk_cabut. No query params.
+ */
+export const getKmkPenundaanList = async (req, res) => {
+  try {
+    const cacheKey = "kmk_penundaan_list";
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached, cached: true });
+    }
+
+    const sql = `
+      SELECT a.kmktunda,
+             a.thangcabut,
+             a.no_kmkcabut,
+             a.tglcabut,
+             a.uraiancabut
+      FROM tkd25.ref_kmk_cabut a
+      ORDER BY a.id DESC
+    `;
+
+    logger.info("Executing KMK Penundaan list query");
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching KMK Penundaan list: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Distinct Dasar Penundaan (no_kmk) options
+ * Source: tkd25.tableref_kmk_penundaan
+ * No query params.
+ */
+export const getDasarPenundaanOptions = async (req, res) => {
+  try {
+    const cacheKey = "kmk_dasar_penundaan_options";
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached, cached: true });
+    }
+
+    const sql = `
+      SELECT DISTINCT TRIM(a.no_kmk) AS no_kmk
+      FROM tkd25.ref_kmk_penundaan a
+      WHERE a.no_kmk IS NOT NULL AND TRIM(a.no_kmk) <> ''
+      ORDER BY a.no_kmk DESC
+    `;
+
+    logger.info("Executing Dasar Penundaan options query");
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching Dasar Penundaan options: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * GET Data Potongan for specific KMK and year (thang)
  * Query params:
  *  - no_kmk: KMK number (required)
