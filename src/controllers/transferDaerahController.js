@@ -1,6 +1,6 @@
 import { QueryTypes } from "sequelize";
 import logger from "../config/logger.js";
-import { sequelizeTKD25 } from "../config/sequelize.js";
+import sequelizeTKD25 from "../config/sequelizeTKD25.js";
 import NodeCache from "node-cache";
 
 // Cache: 5 minutes TTL
