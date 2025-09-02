@@ -29,6 +29,7 @@ export const getDauTransaksi = async (req, res) => {
 
     const whereClauses = [];
     const replacements = {};
+ 
     if (Number.isFinite(thang)) {
       whereClauses.push("A.THANG = :thang");
       replacements.thang = thang;
@@ -92,6 +93,122 @@ export const getDauTransaksi = async (req, res) => {
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching DAU Transaksi: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * POST Create a new DAU detail transaksi row
+ * Table: tkd25.DETAIL_KMK_DAU
+ * Body params (JSON):
+ *  - kdkppn (string)
+ *  - bulan (number 1-12)
+ *  - kdkabkota (string) -> KDPEMDA code
+ *  - jenis (string|number)
+ *  - kriteria (string|number)
+ *  - no_kmk (string) -> dasar pemotongan
+ *  - kdakun (string)
+ *  - nilai (number)
+ *  - kdsatker (string)
+ *  - kdlokasi (string)
+ */
+export const createDauDetailTransaksi = async (req, res) => {
+  try {
+    const {
+      kdkppn,
+      bulan,
+      thang,
+      kdkabkota,
+      jenis,
+      kriteria,
+      no_kmk,
+      kdakun,
+      nilai,
+      kdsatker,
+      kdlokasi,
+      nmbulan,
+    } = req.body || {};
+
+    const errors = [];
+    const bulanNum = Number(bulan);
+    const thangNum = Number(thang);
+    if (!kdkppn || String(kdkppn).trim() === "") errors.push("kdkppn is required");
+    if (!Number.isFinite(bulanNum) || bulanNum < 1 || bulanNum > 12)
+      errors.push("bulan must be a number between 1 and 12");
+    if (!Number.isFinite(thangNum)) errors.push("thang (year) must be a number");
+    if (!kdkabkota || String(kdkabkota).trim() === "") errors.push("kdkabkota is required");
+    const jenisNum = Number(jenis);
+    if (!Number.isFinite(jenisNum)) errors.push("jenis must be a number");
+    const kriteriaNum = Number(kriteria);
+    if (!Number.isFinite(kriteriaNum)) errors.push("kriteria must be a number");
+    if (!no_kmk || String(no_kmk).trim() === "") errors.push("no_kmk is required");
+    if (!kdakun || String(kdakun).trim() === "") errors.push("kdakun is required");
+    const nilaiNum = Number(nilai);
+    if (!Number.isFinite(nilaiNum)) errors.push("nilai must be a number");
+    if (kdsatker === undefined || kdsatker === null) errors.push("kdsatker is required");
+    if (kdlokasi === undefined || kdlokasi === null) errors.push("kdlokasi is required");
+    const nmbulanText = (nmbulan ?? "").toString().trim();
+    if (!nmbulanText) errors.push("nmbulan is required");
+
+    if (errors.length) {
+      return res.status(400).json({ success: false, message: errors.join(", ") });
+    }
+
+    const sql = `
+      INSERT INTO tkd25.DETAIL_KMK_DAU (
+        THANG, BULAN, JENIS_KMK, KRITERIA, NO_KMK, KDKPPN, KDKABKOTA, KDAKUN, KDSATKER, KDLOKASI, NILAI, UPDATE_DATA, NMBULAN, createdAt, updatedAt
+      ) VALUES (
+        :thang, :bulan, :jenis_kmk, :kriteria, :no_kmk, :kdkppn, :kdkabkota, :kdakun, :kdsatker, :kdlokasi, :nilai, NOW(), :nmbulan, NOW(), NOW()
+      )
+    `;
+
+    const bulanStr = String(bulanNum).padStart(2, "0");
+    const nmbulanUpper = nmbulanText.toUpperCase();
+
+    logger.info("Inserting DAU detail transaksi", {
+      thang: thangNum,
+      bulan: bulanStr,
+      jenis_kmk: jenisNum,
+      kriteria: kriteriaNum,
+      no_kmk: String(no_kmk).trim(),
+      kdkppn: String(kdkppn).trim(),
+      kdkabkota: String(kdkabkota).trim(),
+      kdakun: String(kdakun).trim(),
+      nilai: nilaiNum,
+      kdsatker: String(kdsatker ?? "").trim(),
+      kdlokasi: String(kdlokasi ?? "").trim(),
+      nmbulan: nmbulanUpper,
+    });
+
+    await sequelizeTKD25.query(sql, {
+      type: QueryTypes.INSERT,
+      replacements: {
+        thang: thangNum,
+        bulan: bulanStr,
+        jenis_kmk: jenisNum,
+        kriteria: kriteriaNum,
+        no_kmk: String(no_kmk).trim(),
+        kdkppn: String(kdkppn).trim(),
+        kdkabkota: String(kdkabkota).trim(),
+        kdakun: String(kdakun).trim(),
+        kdsatker: String(kdsatker ?? "").trim(),
+        kdlokasi: String(kdlokasi ?? "").trim(),
+        nilai: nilaiNum,
+        nmbulan: nmbulanUpper,
+      },
+    });
+
+    // Invalidate DAU transaksi caches
+    try {
+      const keys = cache.keys();
+      keys
+        .filter((k) => k.startsWith("dau_transaksi_"))
+        .forEach((k) => cache.del(k));
+    } catch {}
+
+    return res.status(201).json({ success: true, message: "Detail transaksi created" });
+  } catch (error) {
+    logger.error(`Error creating DAU detail transaksi: ${error.message}`, { stack: error.stack });
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
@@ -265,6 +382,124 @@ export const getDauRekapByPemda = async (req, res) => {
  * Optional query params:
  *  - year: filter by a.thang
  */
+// =====================
+// Reference Endpoints (DAU Rekam Data Transaksi modal)
+// =====================
+
+/**
+ * GET Jenis KMK options
+ * Source: tkd25.ref_kmk
+ */
+export const getRefJenisOptions = async (req, res) => {
+  try {
+    const cacheKey = "ref_jenis_options";
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT jenis, nmjenis
+      FROM tkd25.ref_kmk
+      ORDER BY jenis
+    `;
+    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT });
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching ref jenis options: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Kriteria options by Jenis (hierarchical)
+ * Query: jenis (required)
+ * Source: tkd25.ref_kmk_dau_kriteria
+ */
+export const getRefKriteriaByJenis = async (req, res) => {
+  try {
+    const jenis = (req.query?.jenis || "").toString().trim();
+    if (!jenis) return res.status(400).json({ success: false, message: "jenis is required" });
+
+    const cacheKey = `ref_kriteria_${jenis}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT id, id_kriteria, nm_kriteria
+      FROM tkd25.ref_kmk_dau_kriteria
+      WHERE id = :jenis
+      ORDER BY id_kriteria
+    `;
+    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements: { jenis } });
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching ref kriteria by jenis: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Dasar KMK Pemotongan by Kriteria
+ * Query: kriteria (required)
+ * Source: tkd25.ref_kmk_dau
+ */
+export const getRefDasarPemotonganByKriteria = async (req, res) => {
+  try {
+    const kriteria = (req.query?.kriteria || "").toString().trim();
+    if (!kriteria) return res.status(400).json({ success: false, message: "kriteria is required" });
+
+    const cacheKey = `ref_dasar_pemotongan_${kriteria}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT jenis, kriteria, no_kmk
+      FROM tkd25.ref_kmk_dau
+      WHERE kriteria = :kriteria
+      GROUP BY no_kmk
+      ORDER BY no_kmk DESC
+    `;
+    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements: { kriteria } });
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching dasar pemotongan by kriteria: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Kode Akun options
+ * Query: kriteria (required)
+ * Source: tkd25.ref_detail_potongan
+*/
+export const getRefKodeAkunOptions = async (req, res) => {
+  try {
+    const kriteria = (req.query?.kriteria || "").toString().trim();
+    if (!kriteria) {
+      return res.status(400).json({ success: false, message: "kriteria is required" });
+    }
+
+    const cacheKey = `ref_kode_akun_${kriteria}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT jenis_pmk, kriteria, kdakun AS akun, kdsatker, nmakun
+      FROM tkd25.ref_detail_potongan
+      WHERE kriteria = :kriteria
+      ORDER BY kdakun
+    `;
+    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements: { kriteria } });
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching kode akun options: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
 export const getKmkDauList = async (req, res) => {
   try {
     const { year } = req.query;

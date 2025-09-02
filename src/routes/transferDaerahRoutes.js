@@ -22,6 +22,11 @@ import {
   getDauRekapBulanan,
   getDauPenundaanCabutByPemda,
   getDauRekapByPemda,
+  getRefJenisOptions,
+  getRefKriteriaByJenis,
+  getRefDasarPemotonganByKriteria,
+  getRefKodeAkunOptions,
+  createDauDetailTransaksi,
 } from "../controllers/transferDaerahController.js";
 
 const router = express.Router();
@@ -335,6 +340,8 @@ router.use(authenticate);
 
 // GET /api/v1/transfer-daerah/dau/transaksi
 router.get("/dau/transaksi", getDauTransaksi);
+// POST /api/v1/transfer-daerah/dau/transaksi
+router.post("/dau/transaksi", createDauDetailTransaksi);
 
 // GET /api/v1/transfer-daerah/dau/rekap/bulanan?kdpemda=...&bulan=...
 router.get("/dau/rekap/bulanan", getDauRekapBulanan);
@@ -344,6 +351,16 @@ router.get("/dau/penundaan-cabut", getDauPenundaanCabutByPemda);
 
 // GET /api/v1/transfer-daerah/dau/rekap?kdpemda=...
 router.get("/dau/rekap", getDauRekapByPemda);
+
+// Reference dropdown endpoints for DAU Rekam Data Transaksi modal
+// GET /api/v1/transfer-daerah/dau/ref/jenis
+router.get("/dau/ref/jenis", getRefJenisOptions);
+// GET /api/v1/transfer-daerah/dau/ref/kriteria?jenis=...
+router.get("/dau/ref/kriteria", getRefKriteriaByJenis);
+// GET /api/v1/transfer-daerah/dau/ref/dasar-pemotongan?kriteria=...
+router.get("/dau/ref/dasar-pemotongan", getRefDasarPemotonganByKriteria);
+// GET /api/v1/transfer-daerah/dau/ref/kode-akun?jenis=...&kriteria=...&no_kmk=...
+router.get("/dau/ref/kode-akun", getRefKodeAkunOptions);
 
 // GET /api/v1/transfer-daerah/dau/kmk
 router.get("/dau/kmk", getKmkDauList);
