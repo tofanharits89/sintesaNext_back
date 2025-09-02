@@ -281,18 +281,18 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    // Validate recipient permissions for regular users
-    if (recipientId && req.user.role === "lainnya") {
-      const recipient = await User.findByPk(recipientId);
+    // Validate recipient existence when recipientId is provided
+    let recipient = null;
+    if (recipientId) {
+      recipient = await User.findByPk(recipientId);
       if (!recipient) {
         return res.status(400).json({
           success: false,
           error: "Recipient not found",
         });
       }
-
       // Regular users can only message admin users
-      if (!["super_admin", "co_admin"].includes(recipient.role)) {
+      if (req.user.role === "lainnya" && !["super_admin", "co_admin"].includes(recipient.role)) {
         return res.status(403).json({
           success: false,
           error: "You can only send messages to admin users",
@@ -326,26 +326,42 @@ export const sendMessage = async (req, res) => {
           existingParticipants[0].conversation_id
         );
       } else {
-        // Create new conversation
-        conversation = await Conversation.create({
-          id: uuidv4(),
-        });
+        // Create new conversation (support legacy schema with participant1_id/participant2_id)
+        const newId = uuidv4();
+        try {
+          // Try legacy schema first via raw SQL (model doesn't include legacy cols)
+          await sequelize.query(
+            `INSERT INTO conversations (id, participant1_id, participant2_id, created_at, updated_at)
+             VALUES (:id, :p1, :p2, NOW(), NOW())`
+            , { replacements: { id: newId, p1: senderId, p2: recipientId } }
+          );
+          conversation = await Conversation.findByPk(newId);
+        } catch (e) {
+          // Fallback to modern schema
+          conversation = await Conversation.create({ id: newId });
+        }
 
-        // Add participants
-        await ConversationParticipant.bulkCreate([
-          {
-            id: uuidv4(),
-            conversation_id: conversation.id,
-            user_id: senderId,
-            user_type: req.user.role === "admin" ? "admin" : "user",
-          },
-          {
-            id: uuidv4(),
-            conversation_id: conversation.id,
-            user_id: recipientId,
-            user_type: "user", // Assume recipient is user unless specified
-          },
-        ]);
+        // Add participants (modern schema). Wrap in try/catch in case table doesn't exist in legacy DB.
+        try {
+          const senderIsAdmin = ["super_admin", "co_admin"].includes(req.user.role);
+          const recipientRole = recipient?.role || "user";
+          await ConversationParticipant.bulkCreate([
+            {
+              id: uuidv4(),
+              conversation_id: conversation.id,
+              user_id: senderId,
+              user_type: senderIsAdmin ? "admin" : "user",
+            },
+            {
+              id: uuidv4(),
+              conversation_id: conversation.id,
+              user_id: recipientId,
+              user_type: ["super_admin", "co_admin"].includes(recipientRole)
+                ? "admin"
+                : "user",
+            },
+          ]);
+        } catch {}
       }
     }
 
@@ -379,7 +395,8 @@ export const sendMessage = async (req, res) => {
         ? "admin"
         : "user",
       content: content.trim(),
-      read_status: JSON.stringify({ [senderId]: new Date().toISOString() }),
+      // Store as object; model setter will stringify
+      read_status: { [senderId]: new Date().toISOString() },
     });
 
     // Update conversation timestamp
@@ -416,7 +433,7 @@ export const sendMessage = async (req, res) => {
     logger.error("Error sending message:", error);
     res.status(500).json({
       success: false,
-      error: "Failed to send message",
+      error: process.env.NODE_ENV === "production" ? "Failed to send message" : `Failed to send message: ${error.message}`,
     });
   }
 };
