@@ -18,6 +18,10 @@ import {
   createKmkDau,
   deleteKmkDau,
   createKmkCabut,
+  getDauTransaksi,
+  getDauRekapBulanan,
+  getDauPenundaanCabutByPemda,
+  getDauRekapByPemda,
 } from "../controllers/transferDaerahController.js";
 
 const router = express.Router();
@@ -328,6 +332,18 @@ router.get("/dau/kmk/file/:filename", (req, res) => {
 
 // Protect remaining routes
 router.use(authenticate);
+
+// GET /api/v1/transfer-daerah/dau/transaksi
+router.get("/dau/transaksi", getDauTransaksi);
+
+// GET /api/v1/transfer-daerah/dau/rekap/bulanan?kdpemda=...&bulan=...
+router.get("/dau/rekap/bulanan", getDauRekapBulanan);
+
+// GET /api/v1/transfer-daerah/dau/penundaan-cabut?kdpemda=...
+router.get("/dau/penundaan-cabut", getDauPenundaanCabutByPemda);
+
+// GET /api/v1/transfer-daerah/dau/rekap?kdpemda=...
+router.get("/dau/rekap", getDauRekapByPemda);
 
 // GET /api/v1/transfer-daerah/dau/kmk
 router.get("/dau/kmk", getKmkDauList);

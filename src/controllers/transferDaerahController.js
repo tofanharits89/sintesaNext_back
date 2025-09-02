@@ -7,6 +7,260 @@ import NodeCache from "node-cache";
 const cache = new NodeCache({ stdTTL: 300, checkperiod: 60 });
 
 /**
+ * GET DAU Transaksi main table
+ * Query params (all optional):
+ *  - thang | tahun: year filter -> maps to A.THANG
+ *  - kppn | kdkppn: KPPN code -> maps to A.KDKPPN
+ *  - kabkota | kdpemda: Pemda code -> maps to A.KDPEMDA
+ *  - bulan: month number (1-12) -> maps to A.BULAN
+ */
+export const getDauTransaksi = async (req, res) => {
+  try {
+    const thang = Number(req.query?.thang ?? req.query?.tahun);
+    const kppn = (req.query?.kppn ?? req.query?.kdkppn ?? "").toString().trim();
+    const kabkota = (req.query?.kabkota ?? req.query?.kdpemda ?? "").toString().trim();
+    const bulan = req.query?.bulan !== undefined ? Number(req.query?.bulan) : undefined;
+
+    const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : 'all'}_${kppn || 'all'}_${kabkota || 'all'}_${Number.isFinite(bulan) ? bulan : 'all'}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached, cached: true });
+    }
+
+    const whereClauses = [];
+    const replacements = {};
+    if (Number.isFinite(thang)) {
+      whereClauses.push("A.THANG = :thang");
+      replacements.thang = thang;
+    }
+    if (kppn) {
+      whereClauses.push("A.KDKPPN = :kppn");
+      replacements.kppn = kppn;
+    }
+    if (kabkota) {
+      whereClauses.push("A.KDPEMDA = :kabkota");
+      replacements.kabkota = kabkota;
+    }
+    if (Number.isFinite(bulan)) {
+      whereClauses.push("A.BULAN = :bulan");
+      replacements.bulan = bulan;
+    }
+
+    const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+    const sql = `
+      SELECT
+        A.ID,
+        A.BULAN,
+        A.THANG,
+        A.NMBULAN,
+        A.KDKPPN,
+        D.NMKPPN,
+        A.KDPEMDA,
+        D.NMPEMDA,
+        D.ALOKASI AS ALOKASI,
+        SUM(B.NILAI) AS NILAI
+      FROM
+        tkd25.M_TRANSAKSI A
+      LEFT JOIN
+        tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN
+        AND A.BULAN = D.BULAN
+        AND A.KDPEMDA = D.KDPEMDA
+      LEFT JOIN
+        tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN
+        AND A.BULAN = B.BULAN
+        AND A.KDPEMDA = B.KDKABKOTA
+      ${whereSql}
+      GROUP BY
+        A.BULAN,
+        A.KDKPPN,
+        A.KDPEMDA
+      ORDER BY
+        A.BULAN,
+        A.KDKPPN,
+        A.KDPEMDA
+    `;
+
+    logger.info("Executing DAU Transaksi query", { thang: Number.isFinite(thang) ? thang : undefined, kppn: kppn || undefined, kabkota: kabkota || undefined, bulan: Number.isFinite(bulan) ? bulan : undefined });
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching DAU Transaksi: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Rekap penyaluran DAU per bulan untuk 1 pemda
+ * Query params: kdpemda (required), bulan (required: 1-12)
+ * SQL source: tkd25.rekap
+ */
+export const getDauRekapBulanan = async (req, res) => {
+  try {
+    const kdpemda = (req.query?.kdpemda || "").toString().trim();
+    const bulan = Number(req.query?.bulan);
+
+    if (!kdpemda || !Number.isFinite(bulan)) {
+      return res.status(400).json({ success: false, message: "kdpemda and bulan are required" });
+    }
+
+    const cacheKey = `dau_rekap_bulanan_${kdpemda}_${bulan}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT thang,
+             kdpemda,
+             nmpemda,
+             pagu,
+             alokasi_bulan,
+             UPPER(nmbulan) AS nmbulan,
+             bulan,
+             tunda,
+             cabut,
+             potongan,
+             salur
+      FROM tkd25.rekap
+      WHERE kdpemda = :kdpemda AND bulan = :bulan
+    `;
+
+    logger.info("Executing DAU Rekap Bulanan query", { kdpemda, bulan });
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdpemda, bulan },
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching DAU Rekap Bulanan: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Penundaan dan Pencabutan DAU by pemda
+ * Query params: kdpemda (required)
+ */
+export const getDauPenundaanCabutByPemda = async (req, res) => {
+  try {
+    const kdpemda = (req.query?.kdpemda || "").toString().trim();
+    if (!kdpemda) {
+      return res.status(400).json({ success: false, message: "kdpemda is required" });
+    }
+
+    const cacheKey = `dau_penundaan_cabut_${kdpemda}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT a.jenis,
+             b.nmjenis,
+             a.kriteria,
+             c.nm_kriteria,
+             a.no_kmk,
+             d.kmk_cabut,
+             a.kdkppn,
+             a.kdpemda,
+             a.jan,
+             a.peb,
+             a.mar,
+             a.apr,
+             a.mei,
+             a.jun,
+             a.jul,
+             a.ags,
+             a.sep,
+             a.okt,
+             a.nov,
+             a.des,
+             a.update_data,
+             a.status_cabut
+      FROM tkd25.ref_kmk_penundaan a
+      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM tkd25.ref_kmk b) b ON a.jenis = b.jenis
+      LEFT OUTER JOIN (SELECT c.id, c.id_kriteria, c.nm_kriteria FROM tkd25.ref_kmk_dau_kriteria c) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
+      LEFT OUTER JOIN (
+        SELECT d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
+        FROM tkd25.ref_kmk_pencabutan d
+        GROUP BY d.jenis, d.kriteria, d.kdkppn, d.kdpemda, d.kmk_tunda
+      ) d ON a.jenis = d.jenis AND a.kriteria = d.kriteria AND a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda AND a.no_kmk = d.kmk_tunda
+      WHERE a.kdpemda = :kdpemda
+      ORDER BY a.no_kmk
+    `;
+
+    logger.info("Executing Penundaan & Pencabutan by pemda query", { kdpemda });
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdpemda },
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching Penundaan & Pencabutan DAU: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * GET Rekapitulasi penyaluran DAU (semua bulan) untuk 1 pemda
+ * Query params: kdpemda (required)
+ */
+export const getDauRekapByPemda = async (req, res) => {
+  try {
+    const kdpemda = (req.query?.kdpemda || "").toString().trim();
+    if (!kdpemda) {
+      return res.status(400).json({ success: false, message: "kdpemda is required" });
+    }
+
+    const cacheKey = `dau_rekap_${kdpemda}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json({ success: true, data: cached, cached: true });
+
+    const sql = `
+      SELECT thang,
+             bulan,
+             kdkppn,
+             nmkppn,
+             kdpemda,
+             nmpemda,
+             nmbulan,
+             pagu,
+             alokasi_bulan,
+             tunda,
+             cabut,
+             potongan,
+             salur,
+             kdkanwil
+      FROM tkd25.rekap
+      WHERE kdpemda = :kdpemda
+      ORDER BY thang, bulan
+    `;
+
+    logger.info("Executing DAU Rekap by pemda query", { kdpemda });
+
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdpemda },
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    logger.error(`Error fetching DAU Rekap by pemda: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * GET KMK DAU main table
  * Optional query params:
  *  - year: filter by a.thang
