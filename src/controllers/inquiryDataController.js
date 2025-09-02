@@ -1,4 +1,4 @@
-import sequelize from "../config/sequelize.js";
+import sequelizeMonev2025 from "../config/sequelizeMonev2025.js";
 import logger from "../config/logger.js";
 
 const MAX_JSON_PAGE_SIZE = 100;
@@ -177,12 +177,12 @@ async function runPaged(rawSql, page, pageSize) {
   )}) AS t`;
 
   const start = Date.now();
-  const [countRows] = await sequelize.query(countSql, { raw: true });
+  const [countRows] = await sequelizeMonev2025.query(countSql, { raw: true });
   const totalCount = Number(countRows?.[0]?.cnt || 0);
 
   // Data page
   const dataSql = `SELECT * FROM (${rawSql}) AS t LIMIT ${safePageSize} OFFSET ${offset}`;
-  const [rows, metadata] = await sequelize.query(dataSql, { raw: true });
+  const [rows, metadata] = await sequelizeMonev2025.query(dataSql, { raw: true });
   const executionTime = Date.now() - start;
 
   const data = Array.isArray(rows) ? rows : [];
@@ -201,7 +201,7 @@ async function runGrandTotals(rawSql, columns) {
   const totalsSql = `SELECT ${selects} FROM (${stripTrailingOrderBy(
     rawSql
   )}) AS t`;
-  const [rows] = await sequelize.query(totalsSql, { raw: true });
+  const [rows] = await sequelizeMonev2025.query(totalsSql, { raw: true });
   const row = Array.isArray(rows) && rows.length ? rows[0] : {};
   const totals = {};
   for (const key of cols) {
@@ -215,7 +215,7 @@ async function runGrandTotals(rawSql, columns) {
 async function runWithCap(rawSql, cap) {
   const finalSql = hasLimitClause(rawSql) ? rawSql : `${rawSql} LIMIT ${cap}`;
   const start = Date.now();
-  const [rows] = await sequelize.query(finalSql, { raw: true });
+  const [rows] = await sequelizeMonev2025.query(finalSql, { raw: true });
   const executionTime = Date.now() - start;
   const data = Array.isArray(rows) ? rows : [];
   const columns = data.length ? Object.keys(data[0]) : [];
@@ -316,7 +316,7 @@ export const postInquiryQuery = async (req, res) => {
 
 export const getInquiryHealth = async (req, res) => {
   try {
-    await sequelize.authenticate();
+    await sequelizeMonev2025.authenticate();
     return res.status(200).json({
       success: true,
       message: "Inquiry API is healthy",
