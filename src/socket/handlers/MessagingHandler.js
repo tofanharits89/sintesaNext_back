@@ -25,11 +25,8 @@ export class MessagingHandler {
   }
 
   setupEventHandlers() {
-    // Debug: Check if MESSAGE_OPENED is available
-    console.log(
-      `[MessagingHandler] 🚨 DEBUG: MESSAGE_OPENED event = "${SOCKET_EVENTS.MESSAGE_OPENED}"`
-    );
-    console.log(`[MessagingHandler] 🚨 DEBUG: All MESSAGE events:`, {
+    // Debug: Available message events
+    logger.debug(`[MessagingHandler] Available message events`, {
       MESSAGE_SEND: SOCKET_EVENTS.MESSAGE_SEND,
       MESSAGE_READ: SOCKET_EVENTS.MESSAGE_READ,
       MESSAGE_OPENED: SOCKET_EVENTS.MESSAGE_OPENED,
@@ -87,14 +84,11 @@ export class MessagingHandler {
    */
   async handleJoinConversation(data, callback) {
     try {
-      console.log(
-        `[MessagingHandler] 🚨 DEBUG: handleJoinConversation called with:`,
-        data
-      );
+      logger.debug(`handleJoinConversation called`);
       const { conversationId } = data;
 
       if (!conversationId) {
-        console.log(`[MessagingHandler] 🚨 DEBUG: Missing conversationId`);
+        logger.debug(`Missing conversationId`);
         return this.sendError(callback, "conversationId is required");
       }
 
@@ -111,13 +105,11 @@ export class MessagingHandler {
       }
 
       // Join the conversation room
-      console.log(
-        `[MessagingHandler] 🚨 DEBUG: Joining room: conversation:${conversationId}`
-      );
+      logger.debug(`Joining room`, { room: `conversation:${conversationId}` });
       await this.socket.join(`conversation:${conversationId}`);
-      console.log(
-        `[MessagingHandler] 🚨 DEBUG: Successfully joined room: conversation:${conversationId}`
-      );
+      logger.debug(`Successfully joined room`, {
+        room: `conversation:${conversationId}`,
+      });
 
       // Mark undelivered messages as delivered when user joins
       await this.markMessagesAsDelivered(conversationId, this.user.id);
@@ -207,10 +199,16 @@ export class MessagingHandler {
       let conversation;
 
       if (conversationId) {
-        // Use existing conversation
+        // Use existing conversation and verify participant
         conversation = await Conversation.findByPk(conversationId);
         if (!conversation) {
           return this.sendError(callback, "Conversation not found");
+        }
+        const isParticipant = await ConversationParticipant.findOne({
+          where: { conversation_id: conversationId, user_id: this.user.id },
+        });
+        if (!isParticipant) {
+          return this.sendError(callback, "Access denied to this conversation");
         }
       } else {
         // Find or create conversation
@@ -278,9 +276,7 @@ export class MessagingHandler {
           ? "admin"
           : "user",
         content: content.trim(),
-        read_status: JSON.stringify({
-          [this.user.id]: new Date().toISOString(),
-        }),
+        read_status: { [this.user.id]: new Date().toISOString() },
       });
 
       // Update conversation timestamp
@@ -344,9 +340,9 @@ export class MessagingHandler {
     try {
       const { conversationId, messageIds } = data;
 
-      console.log(`[MessagingHandler] 🚨 DEBUG: handleMarkAsOpened called!`, {
+      logger.debug(`handleMarkAsOpened called`, {
         conversationId,
-        messageIds,
+        messageIdsCount: Array.isArray(messageIds) ? messageIds.length : 0,
         userId: this.user.id,
       });
 
@@ -378,19 +374,17 @@ export class MessagingHandler {
       });
 
       for (const message of messages) {
-        console.log(
-          `[MessagingHandler] Processing message ${message.id} for opened status update`
-        );
+        logger.debug(`Processing message for opened status update`, {
+          messageId: message.id,
+        });
 
         // Ensure opened_status is properly parsed as an object
         let openedStatus;
         try {
           const rawOpenedStatus = message.getDataValue("opened_status");
-          console.log(
-            `[MessagingHandler] Raw opened_status:`,
-            rawOpenedStatus,
-            typeof rawOpenedStatus
-          );
+          logger.debug(`Raw opened_status type`, {
+            type: typeof rawOpenedStatus,
+          });
 
           if (typeof rawOpenedStatus === "string") {
             openedStatus = JSON.parse(rawOpenedStatus);
@@ -403,27 +397,22 @@ export class MessagingHandler {
             openedStatus = {};
           }
 
-          console.log(`[MessagingHandler] Parsed opened_status:`, openedStatus);
+          logger.debug(`Parsed opened_status`);
         } catch (e) {
-          console.warn("Failed to parse opened_status, using empty object:", e);
+          logger.warn("Failed to parse opened_status, using empty object", {
+            error: e?.message,
+          });
           openedStatus = {};
         }
 
         const timestamp = new Date().toISOString();
         openedStatus[this.user.id] = timestamp;
-        console.log(`[MessagingHandler] Updated opened_status:`, openedStatus);
-
+        logger.debug(`Updated opened_status for message`, {
+          messageId: message.id,
+        });
         await message.update({ opened_status: openedStatus });
-        console.log(
-          `[MessagingHandler] Successfully updated message ${message.id} with timestamp ${timestamp}`
-        );
-
         // Verify the update
         await message.reload();
-        console.log(
-          `[MessagingHandler] Verified opened_status after update:`,
-          message.opened_status
-        );
       }
 
       // Notify all participants (including sender) about opened status
@@ -435,13 +424,10 @@ export class MessagingHandler {
         openedAt,
       };
 
-      console.log(
-        `[MessagingHandler] Emitting message:opened event:`,
-        eventData
-      );
+      logger.debug(`Emitting message:opened event`);
       this.io
         .to(`conversation:${conversationId}`)
-        .emit("message:opened", eventData);
+        .emit(SOCKET_EVENTS.MESSAGE_OPENED, eventData);
 
       this.sendSuccess(callback, { updatedCount: messages.length });
 
@@ -459,9 +445,7 @@ export class MessagingHandler {
    */
   async markMessagesAsDelivered(conversationId, userId) {
     try {
-      console.log(
-        `[MessagingHandler] Marking messages as delivered for user ${userId} in conversation ${conversationId}`
-      );
+      logger.debug(`Marking messages as delivered`, { userId, conversationId });
 
       // Find all messages in this conversation that are not yet delivered to this user
       const messages = await Message.findAll({
@@ -506,9 +490,9 @@ export class MessagingHandler {
           .to(`conversation:${conversationId}`)
           .emit("message:delivered", eventData);
 
-        console.log(
-          `[MessagingHandler] Marked ${updatedMessages.length} messages as delivered`
-        );
+        logger.debug(`Marked messages as delivered`, {
+          count: updatedMessages.length,
+        });
       }
     } catch (error) {
       console.error(
@@ -561,11 +545,7 @@ export class MessagingHandler {
         let readStatus;
         try {
           const rawReadStatus = message.getDataValue("read_status");
-          console.log(
-            `[MessagingHandler] Raw read_status:`,
-            rawReadStatus,
-            typeof rawReadStatus
-          );
+          logger.debug(`Raw read_status type`, { type: typeof rawReadStatus });
 
           if (typeof rawReadStatus === "string") {
             readStatus = JSON.parse(rawReadStatus);
@@ -578,9 +558,11 @@ export class MessagingHandler {
             readStatus = {};
           }
 
-          console.log(`[MessagingHandler] Parsed read_status:`, readStatus);
+          logger.debug(`Parsed read_status`);
         } catch (e) {
-          console.warn("Failed to parse read_status, using empty object:", e);
+          logger.warn("Failed to parse read_status, using empty object", {
+            error: e?.message,
+          });
           readStatus = {};
         }
 

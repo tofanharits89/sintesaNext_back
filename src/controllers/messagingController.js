@@ -8,6 +8,13 @@ import {
   User,
 } from "../models/index.js";
 import logger from "../config/logger.js";
+import {
+  sanitizeMessageContent,
+  sanitizeUserId,
+  sanitizeConversationId,
+  sanitizeMessageIds,
+  sanitizePaginationParams,
+} from "../utils/inputSanitization.js";
 
 /**
  * Get all conversations for the authenticated user
@@ -82,9 +89,9 @@ export const getConversations = async (req, res) => {
         raw: true,
       });
     } catch (error) {
-      console.warn(
+      logger.warn(
         "opened_status column not found, falling back to read_status:",
-        error.message
+        { error: error.message }
       );
       // Fallback to read_status if opened_status column doesn't exist
       unreadCounts = await Message.findAll({
@@ -180,8 +187,10 @@ export const getMessages = async (req, res) => {
   try {
     const { conversationId } = req.params;
     const userId = req.user.id;
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 50;
+    const { page, limit } = sanitizePaginationParams(
+      req.query.page,
+      req.query.limit
+    );
     const offset = (page - 1) * limit;
 
     // Verify user is participant in conversation
@@ -208,20 +217,20 @@ export const getMessages = async (req, res) => {
           attributes: ["id", "username", "name", "role"],
         },
       ],
-      order: [["created_at", "DESC"]],
+      order: [["created_at", "ASC"]],
       limit,
       offset,
     });
 
     const formattedMessages = messages.rows.map((message) => {
-      // For opened status: if user is sender, check if recipient opened it
-      // If user is recipient, check if they opened it
+      // Determine perspective and whose status to check
       const isSender = message.sender_id === userId;
       const otherUserId = isSender ? message.recipient_id : message.sender_id;
 
-      // For sender: check if recipient opened the message (for double checkmarks)
-      // For recipient: check if they opened it themselves
+      // For sender: check recipient's flags; for recipient: check their own
+      const readCheckUserId = isSender ? otherUserId : userId;
       const openedCheckUserId = isSender ? otherUserId : userId;
+      const deliveredCheckUserId = isSender ? otherUserId : userId;
 
       return {
         id: message.id,
@@ -229,19 +238,19 @@ export const getMessages = async (req, res) => {
         timestamp: message.timestamp || message.created_at,
         sender: message.sender,
         senderType: message.sender_type,
-        isRead: message.read_status[userId] ? true : false,
-        readAt: message.read_status[userId] || null,
-        isOpened: message.opened_status[openedCheckUserId] ? true : false,
+        isRead: !!message.read_status[readCheckUserId],
+        readAt: message.read_status[readCheckUserId] || null,
+        isOpened: !!message.opened_status[openedCheckUserId],
         openedAt: message.opened_status[openedCheckUserId] || null,
-        isDelivered: message.delivered_status[userId] ? true : false,
-        deliveredAt: message.delivered_status[userId] || null,
+        isDelivered: !!message.delivered_status[deliveredCheckUserId],
+        deliveredAt: message.delivered_status[deliveredCheckUserId] || null,
       };
     });
 
     res.json({
       success: true,
       data: {
-        messages: formattedMessages.reverse(), // Show oldest first
+        messages: formattedMessages,
         pagination: {
           page,
           limit,
@@ -264,8 +273,24 @@ export const getMessages = async (req, res) => {
  */
 export const sendMessage = async (req, res) => {
   try {
-    const { recipientId, content, conversationId } = req.body;
+    const {
+      recipientId: rawRecipientId,
+      content: rawContent,
+      conversationId: rawConversationId,
+    } = req.body;
     const senderId = req.user.id;
+
+    // Sanitize/validate inputs
+    let content, recipientId, conversationId;
+    try {
+      content = sanitizeMessageContent(rawContent);
+      recipientId = rawRecipientId ? sanitizeUserId(rawRecipientId) : null;
+      conversationId = rawConversationId
+        ? sanitizeConversationId(rawConversationId)
+        : null;
+    } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
 
     if (!content || content.trim().length === 0) {
       return res.status(400).json({
@@ -292,7 +317,10 @@ export const sendMessage = async (req, res) => {
         });
       }
       // Regular users can only message admin users
-      if (req.user.role === "lainnya" && !["super_admin", "co_admin"].includes(recipient.role)) {
+      if (
+        req.user.role === "lainnya" &&
+        !["super_admin", "co_admin"].includes(recipient.role)
+      ) {
         return res.status(403).json({
           success: false,
           error: "You can only send messages to admin users",
@@ -303,12 +331,21 @@ export const sendMessage = async (req, res) => {
     let conversation;
 
     if (conversationId) {
-      // Use existing conversation
+      // Use existing conversation and verify participant
       conversation = await Conversation.findByPk(conversationId);
       if (!conversation) {
         return res.status(404).json({
           success: false,
           error: "Conversation not found",
+        });
+      }
+      const isParticipant = await ConversationParticipant.findOne({
+        where: { conversation_id: conversationId, user_id: senderId },
+      });
+      if (!isParticipant) {
+        return res.status(403).json({
+          success: false,
+          error: "Access denied to this conversation",
         });
       }
     } else {
@@ -332,8 +369,8 @@ export const sendMessage = async (req, res) => {
           // Try legacy schema first via raw SQL (model doesn't include legacy cols)
           await sequelize.query(
             `INSERT INTO conversations (id, participant1_id, participant2_id, created_at, updated_at)
-             VALUES (:id, :p1, :p2, NOW(), NOW())`
-            , { replacements: { id: newId, p1: senderId, p2: recipientId } }
+             VALUES (:id, :p1, :p2, NOW(), NOW())`,
+            { replacements: { id: newId, p1: senderId, p2: recipientId } }
           );
           conversation = await Conversation.findByPk(newId);
         } catch (e) {
@@ -343,7 +380,9 @@ export const sendMessage = async (req, res) => {
 
         // Add participants (modern schema). Wrap in try/catch in case table doesn't exist in legacy DB.
         try {
-          const senderIsAdmin = ["super_admin", "co_admin"].includes(req.user.role);
+          const senderIsAdmin = ["super_admin", "co_admin"].includes(
+            req.user.role
+          );
           const recipientRole = recipient?.role || "user";
           await ConversationParticipant.bulkCreate([
             {
@@ -433,7 +472,10 @@ export const sendMessage = async (req, res) => {
     logger.error("Error sending message:", error);
     res.status(500).json({
       success: false,
-      error: process.env.NODE_ENV === "production" ? "Failed to send message" : `Failed to send message: ${error.message}`,
+      error:
+        process.env.NODE_ENV === "production"
+          ? "Failed to send message"
+          : `Failed to send message: ${error.message}`,
     });
   }
 };
@@ -443,13 +485,21 @@ export const sendMessage = async (req, res) => {
  */
 export const markAsOpened = async (req, res) => {
   try {
-    const { conversationId } = req.params;
-    const { messageIds } = req.body;
+    const { conversationId: rawConversationId } = req.params;
+    const { messageIds: rawMessageIds } = req.body;
     const userId = req.user.id;
 
-    console.log(`[markAsOpened] 🚨 DEBUG: markAsOpened endpoint called!`, {
+    let conversationId, messageIds;
+    try {
+      conversationId = sanitizeConversationId(rawConversationId);
+      messageIds = sanitizeMessageIds(rawMessageIds);
+    } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
+
+    logger.debug(`[markAsOpened] markAsOpened endpoint called`, {
       conversationId,
-      messageIds,
+      messageIdsCount: Array.isArray(messageIds) ? messageIds.length : 0,
       userId,
     });
 
@@ -484,19 +534,15 @@ export const markAsOpened = async (req, res) => {
     });
 
     for (const message of messages) {
-      console.log(
-        `[messagingController] Processing message ${message.id} for opened status update`
-      );
+      logger.debug(`Processing message ${message.id} for opened status update`);
 
       // Ensure opened_status is properly parsed as an object
       let openedStatus;
       try {
         const rawOpenedStatus = message.getDataValue("opened_status");
-        console.log(
-          `[messagingController] Raw opened_status:`,
-          rawOpenedStatus,
-          typeof rawOpenedStatus
-        );
+        logger.debug(`Raw opened_status type`, {
+          type: typeof rawOpenedStatus,
+        });
 
         if (typeof rawOpenedStatus === "string") {
           openedStatus = JSON.parse(rawOpenedStatus);
@@ -509,22 +555,19 @@ export const markAsOpened = async (req, res) => {
           openedStatus = {};
         }
 
-        console.log(
-          `[messagingController] Parsed opened_status:`,
-          openedStatus
-        );
+        logger.debug(`Parsed opened_status`);
       } catch (e) {
-        console.warn("Failed to parse opened_status, using empty object:", e);
+        logger.warn("Failed to parse opened_status, using empty object", {
+          error: e?.message,
+        });
         openedStatus = {};
       }
 
       openedStatus[userId] = new Date().toISOString();
-      console.log(`[messagingController] Updated opened_status:`, openedStatus);
-
+      logger.debug(`Updated opened_status for message`, {
+        messageId: message.id,
+      });
       await message.update({ opened_status: openedStatus });
-      console.log(
-        `[messagingController] Successfully updated message ${message.id}`
-      );
     }
 
     res.json({
@@ -545,9 +588,17 @@ export const markAsOpened = async (req, res) => {
  */
 export const markAsRead = async (req, res) => {
   try {
-    const { conversationId } = req.params;
-    const { messageIds } = req.body;
+    const { conversationId: rawConversationId } = req.params;
+    const { messageIds: rawMessageIds } = req.body;
     const userId = req.user.id;
+
+    let conversationId, messageIds;
+    try {
+      conversationId = sanitizeConversationId(rawConversationId);
+      messageIds = sanitizeMessageIds(rawMessageIds);
+    } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
 
     if (!messageIds || !Array.isArray(messageIds)) {
       return res.status(400).json({
@@ -580,19 +631,13 @@ export const markAsRead = async (req, res) => {
     });
 
     for (const message of messages) {
-      console.log(
-        `[messagingController] Processing message ${message.id} for read status update`
-      );
+      logger.debug(`Processing message ${message.id} for read status update`);
 
       // Ensure read_status is properly parsed as an object
       let readStatus;
       try {
         const rawReadStatus = message.getDataValue("read_status");
-        console.log(
-          `[messagingController] Raw read_status:`,
-          rawReadStatus,
-          typeof rawReadStatus
-        );
+        logger.debug(`Raw read_status type`, { type: typeof rawReadStatus });
 
         if (typeof rawReadStatus === "string") {
           readStatus = JSON.parse(rawReadStatus);
@@ -605,19 +650,19 @@ export const markAsRead = async (req, res) => {
           readStatus = {};
         }
 
-        console.log(`[messagingController] Parsed read_status:`, readStatus);
+        logger.debug(`Parsed read_status`);
       } catch (e) {
-        console.warn("Failed to parse read_status, using empty object:", e);
+        logger.warn("Failed to parse read_status, using empty object", {
+          error: e?.message,
+        });
         readStatus = {};
       }
 
       readStatus[userId] = new Date().toISOString();
-      console.log(`[messagingController] Updated read_status:`, readStatus);
-
+      logger.debug(`Updated read_status for message`, {
+        messageId: message.id,
+      });
       await message.update({ read_status: readStatus });
-      console.log(
-        `[messagingController] Successfully updated message ${message.id}`
-      );
     }
 
     res.json({

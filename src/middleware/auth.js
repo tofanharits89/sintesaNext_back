@@ -24,7 +24,7 @@ export const authenticate = async (req, res, next) => {
   try {
     const token = extractToken(req);
 
-    logger.info(
+    logger.debug(
       `[Auth Debug] Authentication attempt for ${req.method} ${req.originalUrl}`,
       {
         hasToken: !!token,
@@ -40,7 +40,7 @@ export const authenticate = async (req, res, next) => {
         message: "No token provided",
       });
     }
-    logger.info("[Auth Debug] Token extracted", {
+    logger.debug("[Auth Debug] Token extracted", {
       tokenLength: token.length,
       tokenPrefix: token.substring(0, 10) + "...",
     });
@@ -48,7 +48,7 @@ export const authenticate = async (req, res, next) => {
     try {
       // Verify token and get session with caching
       const session = await SessionService.getSessionByToken(token);
-      
+
       if (!session) {
         logger.warn("[Auth Debug] Session not found or expired", {
           tokenPrefix: token.substring(0, 10) + "...",
@@ -60,11 +60,11 @@ export const authenticate = async (req, res, next) => {
       }
 
       // Verify JWT token structure
-      const decoded = verifyAccessToken(token);
-      logger.info("[Auth Debug] Token and session verified successfully", {
-        userId: decoded.userId,
+      const { payload } = await verifyAccessToken(token);
+      logger.debug("[Auth Debug] Token and session verified successfully", {
+        userId: payload.userId,
         sessionId: session.id,
-        exp: decoded.exp,
+        exp: payload.exp,
         currentTime: Math.floor(Date.now() / 1000),
       });
 
@@ -98,7 +98,7 @@ export const authenticate = async (req, res, next) => {
       });
 
       // Attach user to request object (without password) and session info
-      req.user = typeof user.toJSON === 'function' ? user.toJSON() : user;
+      req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
       req.session = { id: session.id, lastActivity: session.last_activity };
 
       next();
@@ -141,8 +141,8 @@ export const optionalAuthenticate = async (req, res, next) => {
     }
 
     try {
-      const decoded = verifyAccessToken(token);
-      const user = await User.findByPk(decoded.userId);
+      const { payload } = await verifyAccessToken(token);
+      const user = await User.findByPk(payload.userId);
 
       if (user && user.status === "active") {
         req.user = user.toJSON();
