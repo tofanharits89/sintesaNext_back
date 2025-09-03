@@ -1,26 +1,26 @@
-import { Sequelize } from 'sequelize';
-import dotenv from 'dotenv';
-import logger from './logger.js';
+import { Sequelize } from "sequelize";
+import dotenv from "dotenv";
+import logger from "./logger.js";
 
 dotenv.config();
 
 // Create Sequelize instance with MySQL configuration
 const sequelize = new Sequelize(
-  process.env.DB_NAME || 'v3_next',
-  process.env.DB_USER || 'root',
-  process.env.DB_PASSWORD || 'pdpsipa2025',
+  process.env.DB_NAME || "v3_next",
+  process.env.DB_USER || "root",
+  process.env.DB_PASSWORD || "pdpsipa2025",
   {
-    host: process.env.DB_HOST || 'localhost',
+    host: process.env.DB_HOST || "localhost",
     port: parseInt(process.env.DB_PORT) || 3399,
-    dialect: process.env.DB_DIALECT || 'mysql',
+    dialect: process.env.DB_DIALECT || "mysql",
     logging: (msg) => logger.debug(msg),
     pool: {
-      max: 5,
-      min: 0,
+      max: parseInt(process.env.DB_POOL_MAX || "15"),
+      min: parseInt(process.env.DB_POOL_MIN || "0"),
       acquire: 30000,
       idle: 10000,
     },
-    timezone: '+07:00', // Jakarta timezone
+    timezone: "+07:00", // Jakarta timezone
     define: {
       timestamps: true,
       underscored: true, // Use snake_case for database columns
@@ -33,11 +33,13 @@ const sequelize = new Sequelize(
 export const testConnection = async () => {
   try {
     await sequelize.authenticate();
-    logger.info('✅ Database connection has been established successfully.');
-    logger.info(`📊 Connected to MySQL database: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`);
+    logger.info("✅ Database connection has been established successfully.");
+    logger.info(
+      `📊 Connected to MySQL database: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`
+    );
     return true;
   } catch (error) {
-    logger.error('❌ Unable to connect to the database:', error);
+    logger.error("❌ Unable to connect to the database:", error);
     return false;
   }
 };
@@ -46,13 +48,17 @@ export const testConnection = async () => {
 export const syncDatabase = async (force = false) => {
   try {
     // Import models to ensure they are registered with Sequelize
-    await import('../models/index.js');
-    
+    await import("../models/index.js");
+
     await sequelize.sync({ force });
-    logger.info(force ? '🔄 Database synced (tables recreated)' : '✅ Database synced successfully');
+    logger.info(
+      force
+        ? "🔄 Database synced (tables recreated)"
+        : "✅ Database synced successfully"
+    );
     return true;
   } catch (error) {
-    logger.error('❌ Error syncing database:', error);
+    logger.error("❌ Error syncing database:", error);
     return false;
   }
 };

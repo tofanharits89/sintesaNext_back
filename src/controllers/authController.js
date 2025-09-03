@@ -128,7 +128,7 @@ export const login = async (req, res) => {
 
     const accessTokenResult = await generateAccessToken(tokenPayload);
     const refreshTokenResult = await generateRefreshToken(tokenPayload);
-    
+
     const accessToken = accessTokenResult.token;
     const refreshToken = refreshTokenResult.token;
 
@@ -252,7 +252,7 @@ export const logout = async (req, res) => {
     // Clear only the essential cookies
     res.clearCookie("accessToken", cookieOptions);
     res.clearCookie("refreshToken", cookieOptions);
-    
+
     // Clear legacy cookies for backward compatibility (temporary)
     res.clearCookie("access_token", cookieOptions);
     res.clearCookie("authToken", cookieOptions);
@@ -293,7 +293,7 @@ export const refreshToken = async (req, res) => {
     // Verify refresh token
     let decoded;
     try {
-      decoded = verifyRefreshToken(refreshToken);
+      decoded = await verifyRefreshToken(refreshToken);
     } catch (error) {
       logger.warn(`Invalid refresh token attempt`);
       return res.status(401).json({
@@ -332,7 +332,7 @@ export const refreshToken = async (req, res) => {
 
     const newAccessTokenResult = await generateAccessToken(tokenPayload);
     const newRefreshTokenResult = await generateRefreshToken(tokenPayload);
-    
+
     const newAccessToken = newAccessTokenResult.token;
     const newRefreshToken = newRefreshTokenResult.token;
 
