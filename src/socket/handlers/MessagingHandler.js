@@ -309,6 +309,21 @@ export class MessagingHandler {
       this.io
         .to(`conversation:${conversation.id}`)
         .emit("message:new", messageData);
+
+      // Check if recipient is currently in the conversation room for instant double checkmark
+      const recipientSocketId = this.getRecipientSocketInRoom(
+        conversation.id,
+        actualRecipientId
+      );
+      if (recipientSocketId) {
+        // Recipient is actively in the chat room, mark message as opened immediately
+        await this.markNewMessageAsOpened(
+          fullMessage.id,
+          conversation.id,
+          actualRecipientId
+        );
+      }
+
       // If this was a new conversation initiated via recipientId, optionally emit a mapping
       if (!conversationId && tempId) {
         // Echo a conversation mapping so client can reconcile temp conversation id
@@ -441,11 +456,14 @@ export class MessagingHandler {
   }
 
   /**
-   * Mark messages as delivered when user joins conversation
+   * Mark messages as delivered and opened when user joins conversation
    */
   async markMessagesAsDelivered(conversationId, userId) {
     try {
-      logger.debug(`Marking messages as delivered`, { userId, conversationId });
+      logger.debug(`Marking messages as delivered and opened`, {
+        userId,
+        conversationId,
+      });
 
       // Find all messages in this conversation that are not yet delivered to this user
       const messages = await Message.findAll({
@@ -457,17 +475,19 @@ export class MessagingHandler {
 
       const timestamp = new Date().toISOString();
       const updatedMessages = [];
+      const openedMessages = [];
 
       for (const message of messages) {
         const currentDeliveredStatus = message.delivered_status || {};
+        const currentOpenedStatus = message.opened_status || {};
+        let messageUpdated = false;
+        const updateData = {};
 
-        // Only update if not already delivered to this user
+        // Mark as delivered if not already delivered
         if (!currentDeliveredStatus[userId]) {
           currentDeliveredStatus[userId] = timestamp;
-
-          await message.update({
-            delivered_status: currentDeliveredStatus,
-          });
+          updateData.delivered_status = currentDeliveredStatus;
+          messageUpdated = true;
 
           updatedMessages.push({
             id: message.id,
@@ -475,11 +495,29 @@ export class MessagingHandler {
             deliveredTo: userId,
           });
         }
+
+        // Also mark as opened since user is actively opening the chat window
+        if (!currentOpenedStatus[userId]) {
+          currentOpenedStatus[userId] = timestamp;
+          updateData.opened_status = currentOpenedStatus;
+          messageUpdated = true;
+
+          openedMessages.push({
+            id: message.id,
+            openedAt: timestamp,
+            openedBy: userId,
+          });
+        }
+
+        // Update the message if any status changed
+        if (messageUpdated) {
+          await message.update(updateData);
+        }
       }
 
+      // Emit delivery status events
       if (updatedMessages.length > 0) {
-        // Emit delivery status to message senders
-        const eventData = {
+        const deliveryEventData = {
           conversationId,
           deliveredTo: userId,
           deliveredAt: timestamp,
@@ -488,17 +526,96 @@ export class MessagingHandler {
 
         this.io
           .to(`conversation:${conversationId}`)
-          .emit("message:delivered", eventData);
+          .emit("message:delivered", deliveryEventData);
 
         logger.debug(`Marked messages as delivered`, {
           count: updatedMessages.length,
         });
       }
+
+      // Emit opened status events for real-time double checkmark
+      if (openedMessages.length > 0) {
+        const openedEventData = {
+          userId: userId,
+          messageIds: openedMessages.map((m) => m.id),
+          conversationId,
+          openedAt: timestamp,
+        };
+
+        this.io
+          .to(`conversation:${conversationId}`)
+          .emit(SOCKET_EVENTS.MESSAGE_OPENED, openedEventData);
+
+        logger.debug(`Marked messages as opened`, {
+          count: openedMessages.length,
+        });
+      }
     } catch (error) {
       console.error(
-        "[MessagingHandler] Error marking messages as delivered:",
+        "[MessagingHandler] Error marking messages as delivered and opened:",
         error
       );
+    }
+  }
+
+  /**
+   * Helper method to check if recipient is currently in the conversation room
+   */
+  getRecipientSocketInRoom(conversationId, recipientId) {
+    try {
+      const roomName = `conversation:${conversationId}`;
+      const room = this.io.sockets.adapter.rooms.get(roomName);
+
+      if (!room) return null;
+
+      // Check each socket in the room to see if it belongs to the recipient
+      for (const socketId of room) {
+        const socket = this.io.sockets.sockets.get(socketId);
+        if (socket && socket.user && socket.user.id === recipientId) {
+          return socketId;
+        }
+      }
+      return null;
+    } catch (error) {
+      logger.error("Error checking recipient in room:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Helper method to mark a new message as opened immediately
+   */
+  async markNewMessageAsOpened(messageId, conversationId, recipientId) {
+    try {
+      const message = await Message.findByPk(messageId);
+      if (!message) return;
+
+      const timestamp = new Date().toISOString();
+      const currentOpenedStatus = message.opened_status || {};
+
+      // Mark as opened for the recipient
+      currentOpenedStatus[recipientId] = timestamp;
+      await message.update({ opened_status: currentOpenedStatus });
+
+      // Emit opened status event for real-time double checkmark
+      const openedEventData = {
+        userId: recipientId,
+        messageIds: [messageId],
+        conversationId,
+        openedAt: timestamp,
+      };
+
+      this.io
+        .to(`conversation:${conversationId}`)
+        .emit(SOCKET_EVENTS.MESSAGE_OPENED, openedEventData);
+
+      logger.debug(`Marked new message as opened immediately`, {
+        messageId,
+        recipientId,
+        conversationId,
+      });
+    } catch (error) {
+      logger.error("Error marking new message as opened:", error);
     }
   }
 

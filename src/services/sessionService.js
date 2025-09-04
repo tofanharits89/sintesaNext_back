@@ -8,6 +8,7 @@ import { Session, User } from "../models/index.js";
 import { Op } from "sequelize";
 import logger from "../config/logger.js";
 import NodeCache from "node-cache";
+import { getSocketInstance } from "../socket/socketHandlers.js";
 
 // Session cache with 15-minute TTL
 const sessionCache = new NodeCache({
@@ -23,6 +24,50 @@ let cacheStats = {
   sets: 0,
   deletes: 0,
 };
+
+// Helper: disconnect all sockets for a user
+async function disconnectUserSocketsImpl(userId, reason = "SESSION_REVOKED") {
+  try {
+    const io = getSocketInstance?.();
+    if (!io) {
+      logger.warn("Socket.IO not initialized; cannot disconnect user sockets");
+      return false;
+    }
+
+    const allSockets = Array.from(io.sockets.sockets.values());
+    const userSockets = allSockets.filter((s) => s?.user?.id === userId);
+
+    if (userSockets.length === 0) {
+      logger.debug(`No active sockets to disconnect for user ${userId}`);
+      return true;
+    }
+
+    for (const socket of userSockets) {
+      try {
+        socket.emit("error", {
+          success: false,
+          error: { code: reason, message: "Session revoked" },
+        });
+        socket.disconnect(true);
+      } catch (e) {
+        logger.warn(
+          `Failed to disconnect socket ${socket.id} for user ${userId}: ${e.message}`
+        );
+      }
+    }
+
+    logger.info(
+      `Disconnected ${userSockets.length} socket(s) for user ${userId} due to ${reason}`
+    );
+    return true;
+  } catch (error) {
+    logger.error(
+      `disconnectUserSockets error for user ${userId}: ${error.message}`
+    );
+    return false;
+  }
+}
+
 
 /**
  * Session Service Class
@@ -195,6 +240,18 @@ export class SessionService {
       // Clean up cache
       this.invalidateSessionCache(session.token, session.refresh_token);
 
+      // Proactively disconnect any active sockets for this user
+      try {
+        await SessionService.disconnectUserSockets(
+          session.user_id,
+          "SESSION_REVOKED"
+        );
+      } catch (e) {
+        logger.warn(
+          `Failed to disconnect sockets for user ${session.user_id}: ${e.message}`
+        );
+      }
+
       logger.info(`Session deactivated: ${sessionId}`);
       return true;
     } catch (error) {
@@ -204,6 +261,13 @@ export class SessionService {
   }
 
   /**
+   * Disconnect all sockets for a user (e.g., after session revocation/logout)
+   */
+  static async disconnectUserSockets(userId, reason = "SESSION_REVOKED") {
+    return disconnectUserSocketsImpl(userId, reason);
+  }
+
+/**
    * Clean up expired sessions
    */
   static async cleanupExpiredSessions() {
@@ -223,7 +287,7 @@ export class SessionService {
             },
           ],
         },
-        attributes: ["id", "token", "refresh_token"],
+        attributes: ["id", "user_id", "token", "refresh_token"],
       });
 
       if (expiredSessions.length === 0) {
@@ -247,6 +311,18 @@ export class SessionService {
           },
         }
       );
+
+      // Proactively disconnect sockets for users with expired sessions
+      try {
+        const userIds = Array.from(
+          new Set(expiredSessions.map((s) => s.user_id).filter(Boolean))
+        );
+        for (const uid of userIds) {
+          await SessionService.disconnectUserSockets(uid, "SESSION_EXPIRED");
+        }
+      } catch (e) {
+        logger.warn(`Failed to disconnect sockets for expired sessions: ${e.message}`);
+      }
 
       logger.info(`Cleaned up ${cleanedCount[0]} expired sessions`);
       return { cleaned: cleanedCount[0] };

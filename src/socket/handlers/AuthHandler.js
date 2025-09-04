@@ -1,5 +1,6 @@
-import { verifyAccessToken } from "../../utils/jwt.js";
+import { verifyAccessToken } from "../../utils/jwt-optimized.js";
 import { User } from "../../models/index.js";
+import { SessionService } from "../../services/sessionService.js";
 import {
   authRecoveryManager,
   authErrorReporter,
@@ -403,7 +404,8 @@ export class AuthHandler {
 
     try {
       this.logDebug("Attempting JWT verification...");
-      decoded = verifyAccessToken(token);
+      const { payload } = await verifyAccessToken(token);
+      decoded = payload;
 
       this.logDebug("JWT verification successful", {
         userId: decoded.userId,
@@ -417,11 +419,17 @@ export class AuthHandler {
           : "not set",
       });
 
-      this.logDebug("Looking up user in database...");
-      user = await User.findByPk(decoded.userId);
+      // Validate active session for this token
+      const session = await SessionService.getSessionByToken(token);
+      if (!session) {
+        throw new Error("Session not found or inactive");
+      }
+
+      // Prefer user from session include, fallback to DB
+      user = session.user || (await User.findByPk(decoded.userId));
 
       if (user) {
-        this.logDebug("User found in database", {
+        this.logDebug("User resolved for token", {
           id: user.id,
           username: user.username,
           name: user.name,
@@ -491,9 +499,13 @@ export class AuthHandler {
             socket.handshake.auth.token = recoveryResult.tokens.accessToken;
           }
 
-          // Continue with recovered user
+          // Continue with recovered user and validate session
           decoded = recoveryResult.user;
-          user = await User.findByPk(recoveryResult.user.id);
+          const session = await SessionService.getSessionByToken(token);
+          if (!session) {
+            throw new Error("Session not found or inactive");
+          }
+          user = session.user || (await User.findByPk(recoveryResult.user.id));
 
           if (!user) {
             throw new Error("Recovered user not found in database");

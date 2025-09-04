@@ -238,6 +238,14 @@ export const logout = async (req, res) => {
       );
       // Clear cache for user sessions
       SessionService.clearCache();
+      // Proactively disconnect sockets for this user
+      try {
+        await SessionService.disconnectUserSockets(req.user.id, "USER_LOGOUT");
+      } catch (e) {
+        logger.warn(
+          `Failed to disconnect sockets on logout for user ${req.user.id}: ${e.message}`
+        );
+      }
       logger.info(`User logged out: ${req.user.username}`);
     }
 
