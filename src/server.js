@@ -58,6 +58,7 @@ const corsOptions = {
     const allowedOrigins = [
       "http://localhost:3000",
       "http://localhost:3001",
+      "https://7qjnphnv-3000.asse.devtunnels.ms",
       process.env.FRONTEND_URL,
       process.env.FRONTEND_URL_ALT,
     ].filter(Boolean);

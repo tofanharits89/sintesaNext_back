@@ -1,44 +1,60 @@
 /**
  * Authentication Fallback Mechanisms
- * 
+ *
  * Provides fallback authentication strategies and detailed error reporting
  * for robust authentication handling in various scenarios.
  */
 
-import { validateToken, extractAndValidateToken, TOKEN_ERROR_TYPES } from './token-validator.js';
-import { generateAccessToken } from './jwt.js';
+import {
+  validateToken,
+  extractAndValidateToken,
+  TOKEN_ERROR_TYPES,
+} from "./token-validator.js";
+import { generateAccessToken } from "./jwt-optimized.js";
 
 /**
  * Enhanced logging for authentication fallback
  */
 const authLog = {
   info: (msg, data) => {
-    if (process.env.NODE_ENV === 'development') {
-      console.log(`🔐 [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : '');
+    if (process.env.NODE_ENV === "development") {
+      console.log(
+        `🔐 [AUTH-FALLBACK] ${msg}`,
+        data ? JSON.stringify(data, null, 2) : ""
+      );
     }
   },
   warn: (msg, data) => {
-    console.log(`⚠️  [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : '');
+    console.log(
+      `⚠️  [AUTH-FALLBACK] ${msg}`,
+      data ? JSON.stringify(data, null, 2) : ""
+    );
   },
   error: (msg, data) => {
-    console.log(`❌ [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : '');
+    console.log(
+      `❌ [AUTH-FALLBACK] ${msg}`,
+      data ? JSON.stringify(data, null, 2) : ""
+    );
   },
   success: (msg, data) => {
-    if (process.env.NODE_ENV === 'development') {
-      console.log(`✅ [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : '');
+    if (process.env.NODE_ENV === "development") {
+      console.log(
+        `✅ [AUTH-FALLBACK] ${msg}`,
+        data ? JSON.stringify(data, null, 2) : ""
+      );
     }
-  }
+  },
 };
 
 /**
  * Authentication error categories for detailed reporting
  */
 export const AUTH_ERROR_CATEGORIES = {
-  TOKEN_ISSUES: 'TOKEN_ISSUES',
-  NETWORK_ISSUES: 'NETWORK_ISSUES',
-  SERVER_ISSUES: 'SERVER_ISSUES',
-  USER_ISSUES: 'USER_ISSUES',
-  CONFIGURATION_ISSUES: 'CONFIGURATION_ISSUES'
+  TOKEN_ISSUES: "TOKEN_ISSUES",
+  NETWORK_ISSUES: "NETWORK_ISSUES",
+  SERVER_ISSUES: "SERVER_ISSUES",
+  USER_ISSUES: "USER_ISSUES",
+  CONFIGURATION_ISSUES: "CONFIGURATION_ISSUES",
 };
 
 /**
@@ -47,7 +63,7 @@ export const AUTH_ERROR_CATEGORIES = {
 export class AuthenticationError extends Error {
   constructor(category, type, message, details = {}) {
     super(message);
-    this.name = 'AuthenticationError';
+    this.name = "AuthenticationError";
     this.category = category;
     this.type = type;
     this.details = details;
@@ -60,23 +76,34 @@ export class AuthenticationError extends Error {
     const recoverableTypes = [
       TOKEN_ERROR_TYPES.EXPIRED,
       TOKEN_ERROR_TYPES.MISSING_TOKEN,
-      'NETWORK_TIMEOUT',
-      'TEMPORARY_SERVER_ERROR'
+      "NETWORK_TIMEOUT",
+      "TEMPORARY_SERVER_ERROR",
     ];
     return recoverableTypes.includes(this.type);
   }
 
   getSuggestions() {
     const suggestions = {
-      [TOKEN_ERROR_TYPES.EXPIRED]: ['Refresh the token', 'Re-authenticate the user'],
-      [TOKEN_ERROR_TYPES.MISSING_TOKEN]: ['Check token storage', 'Redirect to login'],
-      [TOKEN_ERROR_TYPES.INVALID_SIGNATURE]: ['Check JWT secret configuration', 'Re-authenticate'],
-      [TOKEN_ERROR_TYPES.INVALID_ISSUER]: ['Verify JWT issuer configuration'],
-      [TOKEN_ERROR_TYPES.INVALID_AUDIENCE]: ['Verify JWT audience configuration'],
-      'NETWORK_TIMEOUT': ['Retry the request', 'Check network connectivity'],
-      'TEMPORARY_SERVER_ERROR': ['Retry after delay', 'Check server status']
+      [TOKEN_ERROR_TYPES.EXPIRED]: [
+        "Refresh the token",
+        "Re-authenticate the user",
+      ],
+      [TOKEN_ERROR_TYPES.MISSING_TOKEN]: [
+        "Check token storage",
+        "Redirect to login",
+      ],
+      [TOKEN_ERROR_TYPES.INVALID_SIGNATURE]: [
+        "Check JWT secret configuration",
+        "Re-authenticate",
+      ],
+      [TOKEN_ERROR_TYPES.INVALID_ISSUER]: ["Verify JWT issuer configuration"],
+      [TOKEN_ERROR_TYPES.INVALID_AUDIENCE]: [
+        "Verify JWT audience configuration",
+      ],
+      NETWORK_TIMEOUT: ["Retry the request", "Check network connectivity"],
+      TEMPORARY_SERVER_ERROR: ["Retry after delay", "Check server status"],
     };
-    return suggestions[this.type] || ['Contact support', 'Try again later'];
+    return suggestions[this.type] || ["Contact support", "Try again later"];
   }
 }
 
@@ -90,7 +117,7 @@ class AuthStrategy {
   }
 
   async authenticate(request, context = {}) {
-    throw new Error('authenticate method must be implemented');
+    throw new Error("authenticate method must be implemented");
   }
 
   canHandle(request, context = {}) {
@@ -103,30 +130,34 @@ class AuthStrategy {
  */
 class JWTAuthStrategy extends AuthStrategy {
   constructor() {
-    super('JWT', 100); // Highest priority
+    super("JWT", 100); // Highest priority
   }
 
   canHandle(request, context = {}) {
-    return !!(request.headers?.authorization || request.cookies?.accessToken || request.query?.token);
+    return !!(
+      request.headers?.authorization ||
+      request.cookies?.accessToken ||
+      request.query?.token
+    );
   }
 
   async authenticate(request, context = {}) {
-    authLog.info('Attempting JWT authentication', {
+    authLog.info("Attempting JWT authentication", {
       hasAuthHeader: !!request.headers?.authorization,
       hasCookie: !!request.cookies?.accessToken,
-      hasQueryToken: !!request.query?.token
+      hasQueryToken: !!request.query?.token,
     });
 
     try {
       const result = await extractAndValidateToken(request, {
-        requiredClaims: context.requiredClaims || ['userId', 'username']
+        requiredClaims: context.requiredClaims || ["userId", "username"],
       });
 
       if (result.valid) {
-        authLog.success('JWT authentication successful', {
+        authLog.success("JWT authentication successful", {
           userId: result.user.id,
           username: result.user.username,
-          source: result.source
+          source: result.source,
         });
 
         return {
@@ -134,7 +165,7 @@ class JWTAuthStrategy extends AuthStrategy {
           user: result.user,
           token: result.token,
           source: result.source,
-          strategy: this.name
+          strategy: this.name,
         };
       } else {
         throw new AuthenticationError(
@@ -148,7 +179,7 @@ class JWTAuthStrategy extends AuthStrategy {
       if (error instanceof AuthenticationError) {
         throw error;
       }
-      
+
       throw new AuthenticationError(
         AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
         TOKEN_ERROR_TYPES.VERIFICATION_FAILED,
@@ -164,7 +195,7 @@ class JWTAuthStrategy extends AuthStrategy {
  */
 class GuestAuthStrategy extends AuthStrategy {
   constructor() {
-    super('Guest', 10); // Low priority
+    super("Guest", 10); // Low priority
   }
 
   canHandle(request, context = {}) {
@@ -172,21 +203,21 @@ class GuestAuthStrategy extends AuthStrategy {
   }
 
   async authenticate(request, context = {}) {
-    authLog.info('Using guest authentication');
+    authLog.info("Using guest authentication");
 
     const guestUser = {
-      id: 'guest',
-      username: 'guest',
-      role: 'guest',
-      permissions: context.guestPermissions || ['read']
+      id: "guest",
+      username: "guest",
+      role: "guest",
+      permissions: context.guestPermissions || ["read"],
     };
 
     return {
       success: true,
       user: guestUser,
       token: null,
-      source: 'guest',
-      strategy: this.name
+      source: "guest",
+      strategy: this.name,
     };
   }
 }
@@ -196,46 +227,47 @@ class GuestAuthStrategy extends AuthStrategy {
  */
 class ApiKeyAuthStrategy extends AuthStrategy {
   constructor() {
-    super('ApiKey', 50); // Medium priority
+    super("ApiKey", 50); // Medium priority
   }
 
   canHandle(request, context = {}) {
-    return !!(request.headers?.['x-api-key'] && context.allowApiKey);
+    return !!(request.headers?.["x-api-key"] && context.allowApiKey);
   }
 
   async authenticate(request, context = {}) {
-    const apiKey = request.headers['x-api-key'];
-    const validApiKeys = context.validApiKeys || process.env.VALID_API_KEYS?.split(',') || [];
+    const apiKey = request.headers["x-api-key"];
+    const validApiKeys =
+      context.validApiKeys || process.env.VALID_API_KEYS?.split(",") || [];
 
-    authLog.info('Attempting API key authentication', {
+    authLog.info("Attempting API key authentication", {
       hasApiKey: !!apiKey,
-      validKeysCount: validApiKeys.length
+      validKeysCount: validApiKeys.length,
     });
 
     if (!validApiKeys.includes(apiKey)) {
       throw new AuthenticationError(
         AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
-        'INVALID_API_KEY',
-        'Invalid or missing API key',
-        { providedKey: apiKey ? 'present' : 'missing' }
+        "INVALID_API_KEY",
+        "Invalid or missing API key",
+        { providedKey: apiKey ? "present" : "missing" }
       );
     }
 
     const serviceUser = {
-      id: 'service',
-      username: 'service',
-      role: 'service',
-      permissions: context.servicePermissions || ['read', 'write']
+      id: "service",
+      username: "service",
+      role: "service",
+      permissions: context.servicePermissions || ["read", "write"],
     };
 
-    authLog.success('API key authentication successful');
+    authLog.success("API key authentication successful");
 
     return {
       success: true,
       user: serviceUser,
       token: apiKey,
-      source: 'api-key',
-      strategy: this.name
+      source: "api-key",
+      strategy: this.name,
     };
   }
 }
@@ -248,9 +280,9 @@ export class AuthenticationManager {
     this.strategies = [
       new JWTAuthStrategy(),
       new ApiKeyAuthStrategy(),
-      new GuestAuthStrategy()
+      new GuestAuthStrategy(),
     ];
-    
+
     // Sort strategies by priority (highest first)
     this.strategies.sort((a, b) => b.priority - a.priority);
   }
@@ -261,20 +293,20 @@ export class AuthenticationManager {
   }
 
   removeStrategy(name) {
-    this.strategies = this.strategies.filter(s => s.name !== name);
+    this.strategies = this.strategies.filter((s) => s.name !== name);
   }
 
   async authenticate(request, context = {}) {
     const startTime = Date.now();
     const errors = [];
 
-    authLog.info('Starting authentication with fallback strategies', {
+    authLog.info("Starting authentication with fallback strategies", {
       strategiesCount: this.strategies.length,
       context: {
         allowGuest: context.allowGuest,
         allowApiKey: context.allowApiKey,
-        requiredClaims: context.requiredClaims
-      }
+        requiredClaims: context.requiredClaims,
+      },
     });
 
     for (const strategy of this.strategies) {
@@ -286,27 +318,27 @@ export class AuthenticationManager {
       try {
         authLog.info(`Trying authentication strategy: ${strategy.name}`);
         const result = await strategy.authenticate(request, context);
-        
+
         if (result.success) {
           const duration = Date.now() - startTime;
-          authLog.success('Authentication successful', {
+          authLog.success("Authentication successful", {
             strategy: strategy.name,
             userId: result.user.id,
-            duration: `${duration}ms`
+            duration: `${duration}ms`,
           });
 
           return {
             ...result,
             duration,
             attemptedStrategies: errors.length + 1,
-            errors: errors.length > 0 ? errors : undefined
+            errors: errors.length > 0 ? errors : undefined,
           };
         }
       } catch (error) {
         authLog.warn(`Strategy ${strategy.name} failed`, {
           error: error.message,
           type: error.type,
-          category: error.category
+          category: error.category,
         });
 
         errors.push({
@@ -315,72 +347,75 @@ export class AuthenticationManager {
           type: error.type,
           category: error.category,
           recoverable: error.recoverable,
-          suggestions: error.suggestions
+          suggestions: error.suggestions,
         });
       }
     }
 
     // All strategies failed
     const duration = Date.now() - startTime;
-    authLog.error('All authentication strategies failed', {
+    authLog.error("All authentication strategies failed", {
       attemptedStrategies: errors.length,
       duration: `${duration}ms`,
-      errors
+      errors,
     });
 
     throw new AuthenticationError(
       AUTH_ERROR_CATEGORIES.USER_ISSUES,
-      'AUTHENTICATION_FAILED',
-      'Authentication failed with all available strategies',
+      "AUTHENTICATION_FAILED",
+      "Authentication failed with all available strategies",
       {
         attemptedStrategies: errors.length,
         duration,
         errors,
-        suggestions: this.getFailureSuggestions(errors)
+        suggestions: this.getFailureSuggestions(errors),
       }
     );
   }
 
   getFailureSuggestions(errors) {
     const suggestions = new Set();
-    
+
     for (const error of errors) {
       if (error.suggestions) {
-        error.suggestions.forEach(s => suggestions.add(s));
+        error.suggestions.forEach((s) => suggestions.add(s));
       }
     }
 
     // Add general suggestions
-    suggestions.add('Check authentication configuration');
-    suggestions.add('Verify request headers and cookies');
-    
+    suggestions.add("Check authentication configuration");
+    suggestions.add("Verify request headers and cookies");
+
     return Array.from(suggestions);
   }
 
   async authenticateWithRetry(request, context = {}, maxRetries = 2) {
     let lastError;
-    
+
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
       try {
         authLog.info(`Authentication attempt ${attempt}/${maxRetries + 1}`);
         return await this.authenticate(request, context);
       } catch (error) {
         lastError = error;
-        
+
         if (attempt <= maxRetries && error.recoverable) {
           const delay = Math.min(1000 * Math.pow(2, attempt - 1), 5000); // Exponential backoff
-          authLog.warn(`Authentication attempt ${attempt} failed, retrying in ${delay}ms`, {
-            error: error.message,
-            recoverable: error.recoverable
-          });
-          
-          await new Promise(resolve => setTimeout(resolve, delay));
+          authLog.warn(
+            `Authentication attempt ${attempt} failed, retrying in ${delay}ms`,
+            {
+              error: error.message,
+              recoverable: error.recoverable,
+            }
+          );
+
+          await new Promise((resolve) => setTimeout(resolve, delay));
         } else {
           break;
         }
       }
     }
-    
+
     throw lastError;
   }
 }
@@ -390,7 +425,7 @@ export class AuthenticationManager {
  */
 export function createAuthMiddleware(options = {}) {
   const authManager = new AuthenticationManager();
-  
+
   return async (req, res, next) => {
     try {
       const result = await authManager.authenticate(req, {
@@ -399,32 +434,33 @@ export function createAuthMiddleware(options = {}) {
         requiredClaims: options.requiredClaims,
         guestPermissions: options.guestPermissions,
         servicePermissions: options.servicePermissions,
-        validApiKeys: options.validApiKeys
+        validApiKeys: options.validApiKeys,
       });
-      
+
       // Attach authentication result to request
       req.auth = result;
       req.user = result.user;
-      
+
       next();
     } catch (error) {
-      authLog.error('Authentication middleware failed', {
+      authLog.error("Authentication middleware failed", {
         path: req.path,
         method: req.method,
         error: error.message,
         category: error.category,
-        type: error.type
+        type: error.type,
       });
-      
+
       // Send detailed error response
       res.status(401).json({
-        error: 'Authentication failed',
+        error: "Authentication failed",
         message: error.message,
         category: error.category,
         type: error.type,
         suggestions: error.suggestions,
-        details: process.env.NODE_ENV === 'development' ? error.details : undefined,
-        timestamp: error.timestamp
+        details:
+          process.env.NODE_ENV === "development" ? error.details : undefined,
+        timestamp: error.timestamp,
       });
     }
   };
@@ -435,41 +471,41 @@ export function createAuthMiddleware(options = {}) {
  */
 export function createSocketAuthMiddleware(options = {}) {
   const authManager = new AuthenticationManager();
-  
+
   return async (socket, next) => {
     try {
       // Convert socket handshake to request-like object
       const request = {
         headers: socket.handshake.headers,
         cookies: socket.handshake.auth.cookies || {},
-        query: socket.handshake.query
+        query: socket.handshake.query,
       };
-      
+
       const result = await authManager.authenticate(request, {
         allowGuest: options.allowGuest,
         allowApiKey: options.allowApiKey,
-        requiredClaims: options.requiredClaims
+        requiredClaims: options.requiredClaims,
       });
-      
+
       // Attach authentication result to socket
       socket.auth = result;
       socket.user = result.user;
-      
-      authLog.success('Socket authentication successful', {
+
+      authLog.success("Socket authentication successful", {
         socketId: socket.id,
         userId: result.user.id,
-        strategy: result.strategy
+        strategy: result.strategy,
       });
-      
+
       next();
     } catch (error) {
-      authLog.error('Socket authentication failed', {
+      authLog.error("Socket authentication failed", {
         socketId: socket.id,
         error: error.message,
         category: error.category,
-        type: error.type
+        type: error.type,
       });
-      
+
       next(new Error(`Authentication failed: ${error.message}`));
     }
   };
@@ -481,5 +517,5 @@ export default {
   AuthenticationError,
   AUTH_ERROR_CATEGORIES,
   createAuthMiddleware,
-  createSocketAuthMiddleware
+  createSocketAuthMiddleware,
 };

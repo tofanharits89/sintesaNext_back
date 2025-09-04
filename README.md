@@ -242,7 +242,7 @@ backend/
 │   │   └── socketHandlers.js
 │   ├── utils/           # Utility functions
 │   │   ├── initDatabase.js
-│   │   ├── jwt.js
+│   │   ├── jwt-optimized.js
 │   │   ├── password.js
 │   │   └── rbac.js
 │   └── server.js        # Main server file

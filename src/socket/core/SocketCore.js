@@ -1,6 +1,7 @@
 import { Server } from "socket.io";
-import { verifyAccessToken } from "../../utils/jwt.js";
+import { verifyAccessToken } from "../../utils/jwt-optimized.js";
 import { User } from "../../models/index.js";
+import { SessionService } from "../../services/sessionService.js";
 import {
   authRecoveryManager,
   authErrorReporter,
@@ -288,12 +289,19 @@ export class SocketCore {
     let decoded, user;
 
     try {
-      // Verify JWT token
-      decoded = verifyAccessToken(token);
+      // Verify JWT token using optimized util
+      const { payload } = await verifyAccessToken(token);
+      decoded = payload;
       logger.debug(`JWT verification successful for socket ${socketId}`);
 
-      // Get user from database
-      user = await User.findByPk(decoded.userId);
+      // Validate active session for this token
+      const session = await SessionService.getSessionByToken(token);
+      if (!session) {
+        throw new Error("Session not found or inactive");
+      }
+
+      // Get user from database (or from session if available)
+      user = session.user || (await User.findByPk(decoded.userId));
       if (!user) {
         throw new Error("User not found in database");
       }
@@ -342,7 +350,12 @@ export class SocketCore {
             `Authentication recovery successful for socket ${socketId}`
           );
           decoded = recoveryResult.user;
-          user = await User.findByPk(recoveryResult.user.id);
+          // Validate active session for the provided token as well
+          const session = await SessionService.getSessionByToken(token);
+          if (!session) {
+            throw new Error("Session not found or inactive");
+          }
+          user = session.user || (await User.findByPk(recoveryResult.user.id));
 
           if (!user) {
             throw new Error("Recovered user not found in database");
