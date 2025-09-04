@@ -16,6 +16,59 @@ import {
   sanitizePaginationParams,
 } from "../utils/inputSanitization.js";
 
+// Safely parse a JSON-like field that may be stored as an object, JSON string,
+// or double-encoded JSON string (e.g., '"{\"key\":\"value\"}"').
+function parseStatusField(raw) {
+  try {
+    if (raw == null) return {};
+    if (typeof raw === "object") return raw;
+    if (typeof raw === "string") {
+      // First parse
+      let parsed = JSON.parse(raw);
+      // If it is still a string (double-encoded), parse again
+      if (typeof parsed === "string") {
+        try {
+          parsed = JSON.parse(parsed);
+        } catch {}
+      }
+      return typeof parsed === "object" && parsed !== null ? parsed : {};
+    }
+    return {};
+  } catch (e) {
+    logger.warn("Failed to parse status field, using empty object", {
+      error: e?.message,
+      sample: typeof raw === "string" ? raw.slice(0, 200) : typeof raw,
+    });
+    return {};
+  }
+}
+
+// Check if a user participates in a conversation, supporting both modern and legacy schemas
+async function isUserParticipant(conversationId, userId) {
+  // 1) Modern schema: ConversationParticipant
+  const participant = await ConversationParticipant.findOne({
+    where: { conversation_id: conversationId, user_id: userId },
+  });
+  if (participant) return true;
+
+  // 2) Legacy schema: conversations.participant1_id / participant2_id
+  try {
+    const conv = await Conversation.findByPk(conversationId, {
+      attributes: ["id", "participant1_id", "participant2_id"],
+      raw: true,
+    });
+    if (conv) {
+      if (conv.participant1_id === userId || conv.participant2_id === userId) {
+        return true;
+      }
+    }
+  } catch (e) {
+    // ignore, table may not have legacy columns
+  }
+
+  return false;
+}
+
 /**
  * Get all conversations for the authenticated user
  */
@@ -193,15 +246,9 @@ export const getMessages = async (req, res) => {
     );
     const offset = (page - 1) * limit;
 
-    // Verify user is participant in conversation
-    const participant = await ConversationParticipant.findOne({
-      where: {
-        conversation_id: conversationId,
-        user_id: userId,
-      },
-    });
-
-    if (!participant) {
+    // Verify user is participant in conversation (supports legacy schema)
+    const participates = await isUserParticipant(conversationId, userId);
+    if (!participates) {
       return res.status(403).json({
         success: false,
         error: "Access denied to this conversation",
@@ -510,15 +557,9 @@ export const markAsOpened = async (req, res) => {
       });
     }
 
-    // Verify user is participant
-    const participant = await ConversationParticipant.findOne({
-      where: {
-        conversation_id: conversationId,
-        user_id: userId,
-      },
-    });
-
-    if (!participant) {
+    // Verify user is participant (supports legacy schema)
+    const participates = await isUserParticipant(conversationId, userId);
+    if (!participates) {
       return res.status(403).json({
         success: false,
         error: "Access denied to this conversation",
@@ -536,32 +577,10 @@ export const markAsOpened = async (req, res) => {
     for (const message of messages) {
       logger.debug(`Processing message ${message.id} for opened status update`);
 
-      // Ensure opened_status is properly parsed as an object
-      let openedStatus;
-      try {
-        const rawOpenedStatus = message.getDataValue("opened_status");
-        logger.debug(`Raw opened_status type`, {
-          type: typeof rawOpenedStatus,
-        });
-
-        if (typeof rawOpenedStatus === "string") {
-          openedStatus = JSON.parse(rawOpenedStatus);
-        } else if (
-          typeof rawOpenedStatus === "object" &&
-          rawOpenedStatus !== null
-        ) {
-          openedStatus = rawOpenedStatus;
-        } else {
-          openedStatus = {};
-        }
-
-        logger.debug(`Parsed opened_status`);
-      } catch (e) {
-        logger.warn("Failed to parse opened_status, using empty object", {
-          error: e?.message,
-        });
-        openedStatus = {};
-      }
+      // Ensure opened_status is properly parsed as an object (handle double-encoding)
+      const rawOpenedStatus = message.getDataValue("opened_status");
+      logger.debug(`Raw opened_status type`, { type: typeof rawOpenedStatus });
+      const openedStatus = parseStatusField(rawOpenedStatus);
 
       openedStatus[userId] = new Date().toISOString();
       logger.debug(`Updated opened_status for message`, {
@@ -607,15 +626,9 @@ export const markAsRead = async (req, res) => {
       });
     }
 
-    // Verify user is participant
-    const participant = await ConversationParticipant.findOne({
-      where: {
-        conversation_id: conversationId,
-        user_id: userId,
-      },
-    });
-
-    if (!participant) {
+    // Verify user is participant (supports legacy schema)
+    const participates = await isUserParticipant(conversationId, userId);
+    if (!participates) {
       return res.status(403).json({
         success: false,
         error: "Access denied to this conversation",
@@ -633,30 +646,10 @@ export const markAsRead = async (req, res) => {
     for (const message of messages) {
       logger.debug(`Processing message ${message.id} for read status update`);
 
-      // Ensure read_status is properly parsed as an object
-      let readStatus;
-      try {
-        const rawReadStatus = message.getDataValue("read_status");
-        logger.debug(`Raw read_status type`, { type: typeof rawReadStatus });
-
-        if (typeof rawReadStatus === "string") {
-          readStatus = JSON.parse(rawReadStatus);
-        } else if (
-          typeof rawReadStatus === "object" &&
-          rawReadStatus !== null
-        ) {
-          readStatus = rawReadStatus;
-        } else {
-          readStatus = {};
-        }
-
-        logger.debug(`Parsed read_status`);
-      } catch (e) {
-        logger.warn("Failed to parse read_status, using empty object", {
-          error: e?.message,
-        });
-        readStatus = {};
-      }
+      // Ensure read_status is properly parsed as an object (handle double-encoding)
+      const rawReadStatus = message.getDataValue("read_status");
+      logger.debug(`Raw read_status type`, { type: typeof rawReadStatus });
+      const readStatus = parseStatusField(rawReadStatus);
 
       readStatus[userId] = new Date().toISOString();
       logger.debug(`Updated read_status for message`, {
