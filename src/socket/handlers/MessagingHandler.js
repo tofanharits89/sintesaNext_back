@@ -227,8 +227,12 @@ export class MessagingHandler {
           );
         } else {
           // Create new conversation
+          // Include participant1_id/participant2_id for legacy schema compatibility.
+          // Sequelize will ignore unknown attributes if the model doesn't define them (modern schema).
           conversation = await Conversation.create({
             id: uuidv4(),
+            participant1_id: this.user.id,
+            participant2_id: recipientId,
           });
 
           // Add participants
@@ -305,39 +309,84 @@ export class MessagingHandler {
         tempId, // echo client temp id for optimistic reconciliation
       };
 
-      // Emit to conversation room
-      this.io
-        .to(`conversation:${conversation.id}`)
-        .emit("message:new", messageData);
-
-      // Check if recipient is currently in the conversation room for instant double checkmark
-      const recipientSocketId = this.getRecipientSocketInRoom(
-        conversation.id,
-        actualRecipientId
-      );
-      if (recipientSocketId) {
-        // Recipient is actively in the chat room, mark message as opened immediately
-        await this.markNewMessageAsOpened(
-          fullMessage.id,
-          conversation.id,
-          actualRecipientId
-        );
-      }
-
-      // If this was a new conversation initiated via recipientId, optionally emit a mapping
-      if (!conversationId && tempId) {
-        // Echo a conversation mapping so client can reconcile temp conversation id
-        this.socket.emit("conversation:created", {
-          tempId,
-          conversationId: conversation.id,
-        });
-      }
-
-      // Send success response
+      // Send success response immediately after persistence
       this.sendSuccess(callback, {
         message: messageData,
         conversationId: conversation.id,
       });
+
+      // Best-effort: emit to conversation room
+      try {
+        this.io
+          .to(`conversation:${conversation.id}`)
+          .emit("message:new", messageData);
+      } catch (emitErr) {
+        logger.warn("[MessagingHandler] Failed to emit message:new", {
+          error: emitErr?.message,
+        });
+      }
+
+      // Best-effort: check if recipient is currently in the conversation room and mark opened
+      try {
+        const recipientSocketId = this.getRecipientSocketInRoom(
+          conversation.id,
+          actualRecipientId
+        );
+        if (recipientSocketId) {
+          await this.markNewMessageAsOpened(
+            fullMessage.id,
+            conversation.id,
+            actualRecipientId
+          );
+        }
+      } catch (openedErr) {
+        logger.warn("[MessagingHandler] Failed during opened-status handling", {
+          error: openedErr?.message,
+        });
+      }
+
+      // Best-effort: emit conversation mapping for temp -> real reconciliation
+      try {
+        if (!conversationId && tempId) {
+          // Load participants with user details to send to frontend for immediate reconciliation
+          let participantsWithUsers = [];
+          try {
+            const parts = await ConversationParticipant.findAll({
+              where: { conversation_id: conversation.id },
+              include: [
+                {
+                  model: User,
+                  as: "user",
+                  attributes: ["id", "username", "name", "role"],
+                },
+              ],
+            });
+            participantsWithUsers = parts
+              .map((p) => p.user)
+              .filter(Boolean);
+          } catch (loadErr) {
+            logger.warn(
+              "[MessagingHandler] Failed loading participants for conversation:created",
+              { error: loadErr?.message }
+            );
+          }
+
+          const otherParticipant = participantsWithUsers.find(
+            (u) => u && u.id !== this.user.id
+          );
+
+          this.socket.emit("conversation:created", {
+            tempId,
+            conversationId: conversation.id,
+            participants: participantsWithUsers,
+            otherParticipant,
+          });
+        }
+      } catch (mapErr) {
+        logger.warn("[MessagingHandler] Failed to emit conversation:created", {
+          error: mapErr?.message,
+        });
+      }
 
       logger.debug(
         `Message sent by user ${this.user.id} in conversation ${conversation.id}`

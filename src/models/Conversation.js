@@ -7,6 +7,15 @@ const Conversation = sequelize.define('conversations', {
     defaultValue: DataTypes.UUIDV4,
     primaryKey: true,
   },
+  // Legacy schema support: participant columns
+  participant1_id: {
+    type: DataTypes.UUID,
+    allowNull: false,
+  },
+  participant2_id: {
+    type: DataTypes.UUID,
+    allowNull: false,
+  },
   last_message_at: {
     type: DataTypes.DATE,
     allowNull: true,
