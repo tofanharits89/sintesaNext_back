@@ -1,4 +1,5 @@
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { 
   login, 
   logout, 
@@ -10,9 +11,34 @@ import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
 
 const router = express.Router();
 
+// Rate limiters for auth endpoints
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10, // limit each IP to 10 login attempts per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many login attempts, please try again later',
+    error: { code: 'RATE_LIMIT_EXCEEDED' }
+  }
+});
+
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 60, // limit refresh attempts
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many token refresh attempts, please slow down',
+    error: { code: 'RATE_LIMIT_EXCEEDED' }
+  }
+});
+
 // Public routes
-router.post('/login', login);
-router.post('/refresh-token', refreshToken);
+router.post('/login', loginLimiter, login);
+router.post('/refresh-token', refreshLimiter, refreshToken);
 
 // Optional auth routes
 router.post('/logout', optionalAuthenticate, logout);

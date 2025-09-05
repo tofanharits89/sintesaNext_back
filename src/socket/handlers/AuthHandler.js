@@ -1,4 +1,5 @@
 import { verifyAccessToken } from "../../utils/jwt-optimized.js";
+import { extractSocketToken } from "../../utils/tokenExtractor.js";
 import { User } from "../../models/index.js";
 import { SessionService } from "../../services/sessionService.js";
 import {
@@ -340,59 +341,18 @@ export class AuthHandler {
    * Extract authentication token from socket handshake
    */
   extractToken(socket) {
-    // Try auth object first
-    let token = socket.handshake.auth?.token;
-
-    // If no token in auth object, try cookies
-    if (!token) {
-      const cookies = socket.handshake.headers.cookie;
-      if (cookies) {
-        this.logDebug(
-          "No auth token provided, checking cookies for authentication"
-        );
-
-        // Parse cookies
-        const cookieObj = {};
-        cookies.split(";").forEach((cookie) => {
-          const [name, value] = cookie.trim().split("=");
-          if (name && value) {
-            cookieObj[name] = decodeURIComponent(value);
-          }
-        });
-
-        // Try multiple possible cookie names for the auth token
-        const possibleTokenNames = [
-          "authState",
-          "accessToken",
-          "access_token",
-          "authToken",
-          "auth_token",
-          "token",
-        ];
-
-        for (const tokenName of possibleTokenNames) {
-          if (cookieObj[tokenName]) {
-            token = cookieObj[tokenName];
-            this.logDebug(
-              `Found authentication token in cookie '${tokenName}'`,
-              {
-                tokenLength: token.length,
-              }
-            );
-            break;
-          }
-        }
-
-        if (!token) {
-          this.logDebug("Cookie analysis", {
-            availableCookies: Object.keys(cookieObj),
-            searchedFor: possibleTokenNames,
-            cookieCount: Object.keys(cookieObj).length,
-          });
-        }
-      }
+    const { token, source } = extractSocketToken(socket);
+    if (token) {
+      this.logDebug(`Token extracted from ${source}`, {
+        tokenLength: token.length,
+      });
+    } else {
+      this.logDebug("No token found in socket handshake", {
+        hasAuth: !!socket.handshake?.auth,
+        hasCookies: !!socket.handshake?.headers?.cookie,
+        hasQuery: !!socket.handshake?.query,
+      });
     }
-
     return token;
   }
 

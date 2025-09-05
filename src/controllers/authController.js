@@ -3,6 +3,7 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from "../utils/jwt-optimized.js";
+import crypto from "crypto";
 import { comparePassword } from "../utils/password.js";
 import { User, Session } from "../models/index.js";
 import logger from "../config/logger.js";
@@ -118,12 +119,27 @@ export const login = async (req, res) => {
       // Don't fail the login if history recording fails
     }
 
+    // Compute device fingerprint (IP + User-Agent)
+    const xffHeaderLogin = req.headers["x-forwarded-for"];
+    const fpIp = Array.isArray(xffHeaderLogin)
+      ? xffHeaderLogin[0]
+      : typeof xffHeaderLogin === "string"
+      ? xffHeaderLogin.split(",")[0].trim()
+      : req.ip;
+    const fpUa = req.headers["user-agent"] || "";
+    const fingerprint = crypto
+      .createHash("sha256")
+      .update(`${fpIp}|${fpUa}`)
+      .digest("hex")
+      .slice(0, 32);
+
     // Generate tokens
     const tokenPayload = {
       id: user.id,
       userId: user.id,
       username: user.username,
       role: user.role,
+      fingerprint,
     };
 
     const accessTokenResult = await generateAccessToken(tokenPayload);
@@ -289,7 +305,11 @@ export const logout = async (req, res) => {
  */
 export const refreshToken = async (req, res) => {
   try {
-    const { refreshToken } = req.body;
+    // Accept refresh token from request body (new clients)
+    // or fall back to httpOnly cookies (frontend auto-refresh flow)
+    const bodyToken = req?.body?.refreshToken;
+    const cookieToken = req?.cookies?.refreshToken || req?.cookies?.refresh_token;
+    const refreshToken = bodyToken || cookieToken;
 
     if (!refreshToken) {
       return res.status(400).json({
@@ -308,6 +328,34 @@ export const refreshToken = async (req, res) => {
         success: false,
         message: "Invalid or expired refresh token",
       });
+    }
+
+    // Validate fingerprint (bind refresh token to device)
+    try {
+      const xffHeader = req.headers["x-forwarded-for"];
+      const fpIp = Array.isArray(xffHeader)
+        ? xffHeader[0]
+        : typeof xffHeader === "string"
+        ? xffHeader.split(",")[0].trim()
+        : req.ip;
+      const fpUa = req.headers["user-agent"] || "";
+      const currentFp = crypto
+        .createHash("sha256")
+        .update(`${fpIp}|${fpUa}`)
+        .digest("hex")
+        .slice(0, 32);
+
+      const tokenFp = decoded?.payload?.fpr;
+      if (tokenFp && tokenFp !== currentFp) {
+        logger.warn("Refresh token fingerprint mismatch");
+        return res.status(401).json({
+          success: false,
+          message: "Invalid device fingerprint",
+        });
+      }
+    } catch (e) {
+      // If fingerprint computation fails, continue without blocking
+      logger.warn(`Fingerprint validation skipped: ${e.message}`);
     }
 
     // Check if refresh token exists in database using cached service
@@ -330,12 +378,13 @@ export const refreshToken = async (req, res) => {
       });
     }
 
-    // Generate new access token
+    // Generate new tokens with original device fingerprint if present
     const tokenPayload = {
       id: user.id,
       userId: user.id,
       username: user.username,
       role: user.role,
+      fingerprint: decoded?.payload?.fpr,
     };
 
     const newAccessTokenResult = await generateAccessToken(tokenPayload);

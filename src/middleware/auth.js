@@ -1,34 +1,28 @@
-import { verifyAccessToken } from "../utils/jwt-optimized.js";
+import {
+  verifyAccessToken,
+  verifyRefreshToken,
+  generateAccessToken,
+  generateRefreshToken,
+} from "../utils/jwt-optimized.js";
+import crypto from "crypto";
 import { User } from "../models/index.js";
 import { SessionService } from "../services/sessionService.js";
 import logger from "../config/logger.js";
-
-/**
- * Extract token from request (Authorization header or cookies)
- */
-const extractToken = (req) => {
-  // Try Authorization header first
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    return authHeader.substring(7);
-  }
-
-  // Fallback to cookies
-  return req.cookies?.accessToken || null;
-};
+import { extractHttpToken } from "../utils/tokenExtractor.js";
 
 /**
  * Authentication middleware - verifies JWT token
  */
 export const authenticate = async (req, res, next) => {
   try {
-    const token = extractToken(req);
+    const extracted = extractHttpToken(req);
+    let token = extracted.token;
 
     logger.debug(
       `[Auth Debug] Authentication attempt for ${req.method} ${req.originalUrl}`,
       {
         hasToken: !!token,
-        tokenSource: req.headers.authorization ? "header" : "cookie",
+        tokenSource: extracted.source,
         userAgent: req.headers["user-agent"],
       }
     );
@@ -59,8 +53,120 @@ export const authenticate = async (req, res, next) => {
         });
       }
 
-      // Verify JWT token structure
-      const { payload } = await verifyAccessToken(token);
+      let payload;
+      try {
+        // Verify JWT token structure
+        const validation = await verifyAccessToken(token);
+        payload = validation.payload;
+      } catch (err) {
+        // Attempt automatic refresh if token expired
+        const isExpired = err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
+        if (isExpired) {
+          try {
+            const refreshToken = req.cookies?.refreshToken;
+            if (!refreshToken) {
+              throw new Error("Missing refresh token");
+            }
+
+            const decodedRefresh = await verifyRefreshToken(refreshToken);
+            // Validate refresh session
+            const refreshSession = await SessionService.getSessionByRefreshToken(refreshToken);
+            if (!refreshSession) {
+              throw new Error("Refresh session not found");
+            }
+
+            // Validate fingerprint (bind refresh token to device)
+            try {
+              const xffHeader = req.headers["x-forwarded-for"];
+              const fpIp = Array.isArray(xffHeader)
+                ? xffHeader[0]
+                : typeof xffHeader === "string"
+                ? xffHeader.split(",")[0].trim()
+                : req.ip;
+              const fpUa = req.headers["user-agent"] || "";
+              const currentFp = crypto
+                .createHash("sha256")
+                .update(`${fpIp}|${fpUa}`)
+                .digest("hex")
+                .slice(0, 32);
+
+              const tokenFp = decodedRefresh?.payload?.fpr;
+              if (tokenFp && tokenFp !== currentFp) {
+                throw new Error("Device fingerprint mismatch");
+              }
+            } catch (fpErr) {
+              // If fingerprint mismatch or computation issue, abort refresh
+              throw fpErr;
+            }
+
+            // Get user
+            const userForRefresh = await User.findByPk(decodedRefresh.userId);
+            if (!userForRefresh || userForRefresh.status !== "active") {
+              throw new Error("User not found or disabled");
+            }
+
+            // Generate new tokens
+            const tokenPayload = {
+              id: userForRefresh.id,
+              userId: userForRefresh.id,
+              username: userForRefresh.username,
+              role: userForRefresh.role,
+              fingerprint: decodedRefresh?.payload?.fpr,
+            };
+            const [newAccess, newRefresh] = await Promise.all([
+              generateAccessToken(tokenPayload),
+              generateRefreshToken(tokenPayload),
+            ]);
+
+            const newAccessToken = newAccess.token;
+            const newRefreshToken = newRefresh.token;
+
+            // Update session tokens
+            await SessionService.updateSession(refreshSession.id, {
+              token: newAccessToken,
+              refresh_token: newRefreshToken,
+              last_activity: new Date(),
+            });
+
+            // Set cookies
+            const isProduction = process.env.NODE_ENV === "production";
+            const accessCookieOptions = {
+              httpOnly: true,
+              secure: isProduction,
+              sameSite: isProduction ? "strict" : "lax",
+              maxAge: 8 * 60 * 60 * 1000,
+              path: "/",
+            };
+            const refreshCookieOptions = {
+              httpOnly: true,
+              secure: isProduction,
+              sameSite: isProduction ? "strict" : "lax",
+              maxAge: 7 * 24 * 60 * 60 * 1000,
+              path: "/",
+            };
+            res.cookie("accessToken", newAccessToken, accessCookieOptions);
+            res.cookie("refreshToken", newRefreshToken, refreshCookieOptions);
+
+            // Update local token and verify again
+            token = newAccessToken;
+            const validation = await verifyAccessToken(token);
+            payload = validation.payload;
+
+            logger.info("[Auth Debug] Access token auto-refreshed");
+          } catch (refreshErr) {
+            logger.warn(
+              `[Auth Debug] Auto-refresh failed: ${refreshErr.message}`
+            );
+            return res.status(401).json({
+              success: false,
+              message: "Invalid or expired token",
+            });
+          }
+        } else {
+          throw err;
+        }
+      }
+
       logger.debug("[Auth Debug] Token and session verified successfully", {
         userId: payload.userId,
         sessionId: session.id,
@@ -133,7 +239,8 @@ export const authenticate = async (req, res, next) => {
  */
 export const optionalAuthenticate = async (req, res, next) => {
   try {
-    const token = extractToken(req);
+    const extracted = extractHttpToken(req);
+    const token = extracted.token;
 
     if (!token) {
       req.user = null;
