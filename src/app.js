@@ -21,8 +21,8 @@ import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "./routes/savedQueryRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 
-// Load environment variables
-dotenv.config();
+// Load environment variables (quiet to suppress console tips)
+dotenv.config({ quiet: true });
 
 // Create Express app
 const app = express();

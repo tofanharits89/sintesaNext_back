@@ -37,8 +37,8 @@ import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
 // Import Socket.IO handlers
 import { initializeSocket } from "./socket/socketHandlers.js";
 
-// Load environment variables
-dotenv.config();
+// Load environment variables (quiet to suppress console tips)
+dotenv.config({ quiet: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
