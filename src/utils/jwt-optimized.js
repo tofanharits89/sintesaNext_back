@@ -52,7 +52,8 @@ export const generateAccessToken = async (user) => {
     const payload = {
       userId: user.id,
       username: user.username,
-      role: user.role || 'user'
+      role: user.role || 'user',
+      ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {})
     };
 
     const options = {
@@ -80,7 +81,8 @@ export const generateRefreshToken = async (user) => {
   try {
     const payload = {
       userId: user.id,
-      type: 'refresh'
+      type: 'refresh',
+      ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {})
     };
 
     const options = {

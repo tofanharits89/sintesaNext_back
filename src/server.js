@@ -4,6 +4,8 @@ import helmet from "helmet";
 import morgan from "morgan";
 import dotenv from "dotenv";
 import rateLimit from "express-rate-limit";
+import cookieParser from "cookie-parser";
+import csrf from "csurf";
 import { createServer } from "http";
 import { createServer as createNetServer } from "net";
 import { fileURLToPath } from "url";
@@ -83,7 +85,14 @@ const corsOptions = {
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-CSRF-Token",
+    "x-csrf-token",
+    "X-XSRF-TOKEN",
+    "x-xsrf-token",
+  ],
   exposedHeaders: ["X-Total-Count"],
 };
 
@@ -103,6 +112,8 @@ app.use(
   })
 );
 app.use(cors(corsOptions));
+// Parse cookies before CSRF middleware
+app.use(cookieParser());
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
@@ -111,6 +122,55 @@ app.use(morgan("combined", { stream: logger.stream }));
 
 // Apply rate limiting to API routes
 app.use(API_PREFIX, limiter);
+
+// CSRF Protection - use cookie-based tokens
+const csrfProtection = csrf({
+  cookie: {
+    key: "_csrf", // secret storage cookie (httpOnly)
+    httpOnly: true,
+    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+    secure: process.env.NODE_ENV === "production",
+  },
+});
+
+// Expose a route to fetch CSRF token for the frontend
+app.get(`${API_PREFIX}/csrf-token`, csrfProtection, (req, res) => {
+  try {
+    const token = req.csrfToken?.();
+    if (token) {
+      res.cookie("XSRF-TOKEN", token, {
+        httpOnly: false,
+        sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+        secure: process.env.NODE_ENV === "production",
+      });
+    }
+    res.status(200).json({ success: true, token });
+  } catch (e) {
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to generate CSRF token" });
+  }
+});
+
+// Apply CSRF protection to API routes after basic middlewares
+app.use(csrfProtection);
+
+// Middleware to ensure CSRF token cookie is set for each request
+app.use((req, res, next) => {
+  try {
+    const token = req.csrfToken?.();
+    if (token) {
+      res.cookie("XSRF-TOKEN", token, {
+        httpOnly: false,
+        sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+        secure: process.env.NODE_ENV === "production",
+      });
+    }
+  } catch (e) {
+    // ignore if token cannot be generated
+  }
+  next();
+});
 
 // Health check endpoint
 app.get("/health", (req, res) => {
@@ -161,6 +221,15 @@ app.use((req, res) => {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
+  // Handle CSRF errors explicitly so frontend can detect and retry
+  if (err.code === "EBADCSRFTOKEN") {
+    return res.status(403).json({
+      success: false,
+      message: "Invalid CSRF token",
+      error: { code: "EBADCSRFTOKEN" },
+    });
+  }
+
   logger.error(`Error: ${err.message}`, {
     stack: err.stack,
     path: req.path,
