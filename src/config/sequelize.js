@@ -2,7 +2,7 @@ import { Sequelize } from "sequelize";
 import dotenv from "dotenv";
 import logger from "./logger.js";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 // Create Sequelize instance with MySQL configuration
 const sequelize = new Sequelize(

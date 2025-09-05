@@ -2,7 +2,7 @@ import { Sequelize } from 'sequelize';
 import dotenv from 'dotenv';
 import logger from './logger.js';
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 // Dedicated Sequelize instance for tkd25 database
 const sequelizeTKD25 = new Sequelize(

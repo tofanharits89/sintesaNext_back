@@ -1,7 +1,7 @@
 import { authenticate } from "./auth.js";
 import { SavedQuery } from "../models/index.js";
 import logger from "../config/logger.js";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 /**
  * Rate limiter for saved query operations
@@ -20,8 +20,8 @@ export const savedQueryRateLimit = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
-    // Use user ID for rate limiting if available, otherwise IP
-    return req.user?.id || req.ip;
+    // Use user ID for rate limiting if available, otherwise use IPv6-safe helper
+    return req.user?.id ?? ipKeyGenerator(req);
   },
   skip: (req) => {
     // Skip rate limiting for admin users
