@@ -6,11 +6,10 @@
  */
 
 import {
-  validateToken,
-  extractAndValidateToken,
-  TOKEN_ERROR_TYPES,
-} from "./token-validator.js";
-import { generateAccessToken } from "./jwt-optimized.js";
+  verifyAccessToken as validateToken,
+  JWT_ERROR_TYPES as TOKEN_ERROR_TYPES,
+} from "./jwt.js";
+import { generateAccessToken } from "./jwt.js";
 
 /**
  * Enhanced logging for authentication fallback
@@ -149,22 +148,25 @@ class JWTAuthStrategy extends AuthStrategy {
     });
 
     try {
-      const result = await extractAndValidateToken(request, {
-        requiredClaims: context.requiredClaims || ["userId", "username"],
-      });
+      const authHeader = request.headers?.authorization;
+      const cookieToken = request.cookies?.accessToken;
+      const token = authHeader?.startsWith("Bearer ")
+        ? authHeader.substring(7)
+        : cookieToken;
+      const result = await validateToken(token);
 
       if (result.valid) {
         authLog.success("JWT authentication successful", {
           userId: result.user.id,
           username: result.user.username,
-          source: result.source,
+          source: authHeader ? "header" : cookieToken ? "cookie" : null,
         });
 
         return {
           success: true,
           user: result.user,
-          token: result.token,
-          source: result.source,
+          token: token,
+          source: authHeader ? "header" : cookieToken ? "cookie" : null,
           strategy: this.name,
         };
       } else {

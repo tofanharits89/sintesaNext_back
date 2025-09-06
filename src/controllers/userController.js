@@ -1,16 +1,16 @@
-import { hashPassword } from '../utils/password.js';
-import { User } from '../models/index.js';
-import logger from '../config/logger.js';
-import { Op } from 'sequelize';
+import { validatePasswordStrength } from "../utils/password.js";
+import { User } from "../models/index.js";
+import logger from "../config/logger.js";
+import { Op } from "sequelize";
 
 /**
  * Convert snake_case database fields to camelCase for frontend
  */
 export const mapUserFieldsToFrontend = (userData) => {
   if (!userData) return userData;
-  
+
   const mapped = { ...userData };
-  
+
   // Map snake_case to camelCase
   if (mapped.kd_kanwil !== undefined) {
     mapped.kdkanwil = mapped.kd_kanwil;
@@ -52,7 +52,7 @@ export const mapUserFieldsToFrontend = (userData) => {
     mapped.updatedAt = mapped.updated_at;
     delete mapped.updated_at;
   }
-  
+
   return mapped;
 };
 
@@ -63,24 +63,26 @@ export const getAllUsers = async (req, res) => {
   try {
     // Build query based on user's role
     let where = {};
-    
+
     // If user is kanwil_djpb, only show users from same kanwil
-    if (req.user.role === 'kanwil_djpb' && req.user.kd_kanwil) {
+    if (req.user.role === "kanwil_djpb" && req.user.kd_kanwil) {
       where.kd_kanwil = req.user.kd_kanwil;
     }
-    
+
     // If user is kppn, only show users from same kppn
-    if (req.user.role === 'kppn' && req.user.kd_kppn) {
+    if (req.user.role === "kppn" && req.user.kd_kppn) {
       where.kd_kppn = req.user.kd_kppn;
     }
 
     const users = await User.findAll({
       where,
-      order: [['created_at', 'DESC']],
+      order: [["created_at", "DESC"]],
     });
-    
+
     // Convert to JSON (automatically removes passwords) and map fields to frontend format
-    const userData = users.map(user => mapUserFieldsToFrontend(user.toJSON()));
+    const userData = users.map((user) =>
+      mapUserFieldsToFrontend(user.toJSON())
+    );
 
     return res.status(200).json({
       success: true,
@@ -90,7 +92,7 @@ export const getAllUsers = async (req, res) => {
     logger.error(`Get all users error: ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };
@@ -102,21 +104,21 @@ export const getAdminUsers = async (req, res) => {
   try {
     const users = await User.findAll({
       where: {
-        role: ['super_admin', 'co_admin'],
-        status: 'active'
+        role: ["super_admin", "co_admin"],
+        status: "active",
       },
-      order: [['name', 'ASC']],
+      order: [["name", "ASC"]],
     });
-    
+
     // Convert to JSON and map fields to frontend format
-    const userData = users.map(user => {
+    const userData = users.map((user) => {
       const mappedUser = mapUserFieldsToFrontend(user.toJSON());
       return {
         id: mappedUser.id,
         name: mappedUser.name,
         username: mappedUser.username,
         role: mappedUser.role,
-        email: mappedUser.email
+        email: mappedUser.email,
       };
     });
 
@@ -128,7 +130,7 @@ export const getAdminUsers = async (req, res) => {
     logger.error(`Get admin users error: ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };
@@ -140,11 +142,11 @@ export const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
     const user = await User.findByPk(id);
-    
+
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: 'User not found',
+        message: "User not found",
       });
     }
 
@@ -159,7 +161,7 @@ export const getUserById = async (req, res) => {
     logger.error(`Get user by ID error: ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };
@@ -169,25 +171,36 @@ export const getUserById = async (req, res) => {
  */
 export const createUser = async (req, res) => {
   try {
-    const { 
-      name, 
-      username, 
-      email, 
-      password, 
-      role, 
+    const {
+      name,
+      username,
+      email,
+      password,
+      role,
       limitKodeBA,
       kdkanwil,
       nmkanwil,
       kdkppn,
       nmkppn,
-      status = 'active' 
+      status = "active",
     } = req.body;
 
     // Validate required fields
     if (!name || !username || !email || !password || !role) {
       return res.status(400).json({
         success: false,
-        message: 'Name, username, email, password, and role are required',
+        message: "Name, username, email, password, and role are required",
+      });
+    }
+
+    // Enforce password policy
+    const pwd = password || "";
+    const { isValid, errors: pwdErrors } = validatePasswordStrength(pwd);
+    if (!isValid) {
+      return res.status(400).json({
+        success: false,
+        message: "Password does not meet complexity requirements",
+        errors: pwdErrors,
       });
     }
 
@@ -196,7 +209,7 @@ export const createUser = async (req, res) => {
     if (existingUser) {
       return res.status(400).json({
         success: false,
-        message: 'Username already exists',
+        message: "Username already exists",
       });
     }
 
@@ -205,7 +218,7 @@ export const createUser = async (req, res) => {
     if (existingEmail) {
       return res.status(400).json({
         success: false,
-        message: 'Email already exists',
+        message: "Email already exists",
       });
     }
 
@@ -236,14 +249,14 @@ export const createUser = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: 'User created successfully',
+      message: "User created successfully",
       data: userWithoutPassword,
     });
   } catch (error) {
     logger.error(`Create user error: ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };
@@ -261,7 +274,7 @@ export const updateUser = async (req, res) => {
     if (!existingUser) {
       return res.status(404).json({
         success: false,
-        message: 'User not found',
+        message: "User not found",
       });
     }
 
@@ -295,32 +308,46 @@ export const updateUser = async (req, res) => {
 
     // If updating username, check if it's already taken
     if (dbUpdates.username && dbUpdates.username !== existingUser.username) {
-      const usernameExists = await User.findOne({ 
-        where: { 
+      const usernameExists = await User.findOne({
+        where: {
           username: dbUpdates.username,
-          id: { [Op.ne]: id }
-        } 
+          id: { [Op.ne]: id },
+        },
       });
       if (usernameExists) {
         return res.status(400).json({
           success: false,
-          message: 'Username already exists',
+          message: "Username already exists",
         });
       }
     }
 
     // If updating email, check if it's already taken
     if (dbUpdates.email && dbUpdates.email !== existingUser.email) {
-      const emailExists = await User.findOne({ 
-        where: { 
+      const emailExists = await User.findOne({
+        where: {
           email: dbUpdates.email,
-          id: { [Op.ne]: id }
-        } 
+          id: { [Op.ne]: id },
+        },
       });
       if (emailExists) {
         return res.status(400).json({
           success: false,
-          message: 'Email already exists',
+          message: "Email already exists",
+        });
+      }
+    }
+
+    // Enforce password policy on update if password provided
+    if (dbUpdates.password !== undefined) {
+      const { isValid, errors: pwdErrors } = validatePasswordStrength(
+        dbUpdates.password
+      );
+      if (!isValid) {
+        return res.status(400).json({
+          success: false,
+          message: "Password does not meet complexity requirements",
+          errors: pwdErrors,
         });
       }
     }
@@ -331,18 +358,20 @@ export const updateUser = async (req, res) => {
     // Get updated user data without password
     const userWithoutPassword = mapUserFieldsToFrontend(existingUser.toJSON());
 
-    logger.info(`User updated: ${existingUser.username} by ${req.user.username}`);
+    logger.info(
+      `User updated: ${existingUser.username} by ${req.user.username}`
+    );
 
     return res.status(200).json({
       success: true,
-      message: 'User updated successfully',
+      message: "User updated successfully",
       data: userWithoutPassword,
     });
   } catch (error) {
     logger.error(`Update user error: ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };
@@ -359,15 +388,15 @@ export const deleteUser = async (req, res) => {
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: 'User not found',
+        message: "User not found",
       });
     }
 
     // Don't allow deleting super admin
-    if (user.role === 'super_admin' && req.user.role !== 'super_admin') {
+    if (user.role === "super_admin" && req.user.role !== "super_admin") {
       return res.status(403).json({
         success: false,
-        message: 'Cannot delete super admin user',
+        message: "Cannot delete super admin user",
       });
     }
 
@@ -375,7 +404,7 @@ export const deleteUser = async (req, res) => {
     if (user.id === req.user.id) {
       return res.status(400).json({
         success: false,
-        message: 'Cannot delete your own account',
+        message: "Cannot delete your own account",
       });
     }
 
@@ -386,13 +415,13 @@ export const deleteUser = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: 'User deleted successfully',
+      message: "User deleted successfully",
     });
   } catch (error) {
     logger.error(`Delete user error: ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };
@@ -406,16 +435,22 @@ export const updateProfile = async (req, res) => {
     const updates = req.body;
 
     // Only allow updating certain fields for own profile
-    const allowedFields = ['name', 'email', 'password'];
-    
+    const allowedFields = ["name", "email", "password"];
+
     // If user has permission, allow updating more fields
-    if (req.user.role === 'super_admin' || req.user.role === 'co_admin') {
-      allowedFields.push('limitKodeBA', 'kdkanwil', 'nmkanwil', 'kdkppn', 'nmkppn');
+    if (req.user.role === "super_admin" || req.user.role === "co_admin") {
+      allowedFields.push(
+        "limitKodeBA",
+        "kdkanwil",
+        "nmkanwil",
+        "kdkppn",
+        "nmkppn"
+      );
     }
 
     // Filter out non-allowed fields
     const filteredUpdates = {};
-    allowedFields.forEach(field => {
+    allowedFields.forEach((field) => {
       if (updates[field] !== undefined) {
         filteredUpdates[field] = updates[field];
       }
@@ -449,22 +484,36 @@ export const updateProfile = async (req, res) => {
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: 'User not found',
+        message: "User not found",
       });
     }
 
     // If updating email, check if it's already taken
     if (dbUpdates.email && dbUpdates.email !== user.email) {
-      const emailExists = await User.findOne({ 
-        where: { 
+      const emailExists = await User.findOne({
+        where: {
           email: dbUpdates.email,
-          id: { [Op.ne]: userId }
-        } 
+          id: { [Op.ne]: userId },
+        },
       });
       if (emailExists) {
         return res.status(400).json({
           success: false,
-          message: 'Email already exists',
+          message: "Email already exists",
+        });
+      }
+    }
+
+    // Enforce password policy on profile update if password provided
+    if (dbUpdates.password !== undefined) {
+      const { isValid, errors: pwdErrors } = validatePasswordStrength(
+        dbUpdates.password
+      );
+      if (!isValid) {
+        return res.status(400).json({
+          success: false,
+          message: "Password does not meet complexity requirements",
+          errors: pwdErrors,
         });
       }
     }
@@ -479,14 +528,14 @@ export const updateProfile = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Profile updated successfully',
+      message: "Profile updated successfully",
       data: userWithoutPassword,
     });
   } catch (error) {
     logger.error(`Update profile error: ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };

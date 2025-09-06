@@ -47,6 +47,13 @@ const __dirname = dirname(__filename);
 
 // Create Express app
 const app = express();
+// Trust proxy when behind a reverse proxy (for correct req.ip / X-Forwarded-For handling)
+if (
+  process.env.TRUST_PROXY === "true" ||
+  process.env.NODE_ENV === "production"
+) {
+  app.set("trust proxy", true);
+}
 const server = createServer(app);
 
 // Configuration
@@ -111,6 +118,10 @@ app.use(
     crossOriginResourcePolicy: { policy: "cross-origin" },
   })
 );
+// For browser clients using httpOnly cookies, CSRF protection is enabled below.
+// If you add non-browser API clients (e.g., mobile apps) using Authorization headers only,
+// consider selectively disabling CSRF for those routes.
+
 app.use(cors(corsOptions));
 // Parse cookies before CSRF middleware
 app.use(cookieParser());

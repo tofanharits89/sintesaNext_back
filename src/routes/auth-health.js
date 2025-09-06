@@ -1,13 +1,13 @@
 /**
  * Authentication Health Check Endpoint
- * 
+ *
  * Provides health status and diagnostics for authentication system
  */
 
-import express from 'express';
-import jwt from 'jsonwebtoken';
-import { authenticate } from '../middleware/auth.js';
-import { validateToken } from '../utils/token-validator.js';
+import express from "express";
+import jwt from "jsonwebtoken";
+import { authenticate } from "../middleware/auth.js";
+import { verifyAccessToken as validateToken } from "../utils/jwt.js";
 
 const router = express.Router();
 
@@ -15,35 +15,37 @@ const router = express.Router();
  * Health check endpoint - public access
  * GET /api/v1/auth/health
  */
-router.get('/health', async (req, res) => {
+router.get("/health", async (req, res) => {
   try {
     const healthData = {
-      status: 'healthy',
+      status: "healthy",
       timestamp: new Date().toISOString(),
-      version: process.env.API_VERSION || '1.0.0',
-      environment: process.env.NODE_ENV || 'development',
+      version: process.env.API_VERSION || "1.0.0",
+      environment: process.env.NODE_ENV || "development",
       services: {
-        jwt: 'operational',
-        database: 'operational',
-        authentication: 'operational'
+        jwt: "operational",
+        database: "operational",
+        authentication: "operational",
       },
       metrics: {
         uptime: process.uptime(),
         memory: process.memoryUsage(),
-        timestamp: Date.now()
-      }
+        timestamp: Date.now(),
+      },
     };
 
     // Test JWT functionality
     try {
       const testPayload = { test: true, iat: Math.floor(Date.now() / 1000) };
-      const testToken = jwt.sign(testPayload, process.env.JWT_SECRET, { expiresIn: '1m' });
+      const testToken = jwt.sign(testPayload, process.env.JWT_SECRET, {
+        expiresIn: "1m",
+      });
       jwt.verify(testToken, process.env.JWT_SECRET);
-      healthData.services.jwt = 'operational';
+      healthData.services.jwt = "operational";
     } catch (jwtError) {
-      console.error('JWT health check failed:', jwtError);
-      healthData.services.jwt = 'degraded';
-      healthData.status = 'degraded';
+      console.error("JWT health check failed:", jwtError);
+      healthData.services.jwt = "degraded";
+      healthData.status = "degraded";
     }
 
     // Test database connection (if applicable)
@@ -51,20 +53,19 @@ router.get('/health', async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: healthData
+      data: healthData,
     });
-
   } catch (error) {
-    console.error('Health check failed:', error);
-    
+    console.error("Health check failed:", error);
+
     res.status(503).json({
       success: false,
-      error: 'Service unavailable',
+      error: "Service unavailable",
       data: {
-        status: 'unhealthy',
+        status: "unhealthy",
         timestamp: new Date().toISOString(),
-        error: error.message
-      }
+        error: error.message,
+      },
     });
   }
 });
@@ -73,30 +74,31 @@ router.get('/health', async (req, res) => {
  * Detailed authentication status - requires authentication
  * GET /api/v1/auth/status
  */
-router.get('/status', authenticate, async (req, res) => {
+router.get("/status", authenticate, async (req, res) => {
   try {
-    const token = req.headers.authorization?.replace('Bearer ', '') || 
-                 req.cookies?.accessToken || 
-                 req.cookies?.access_token ||
-                 req.cookies?.authToken ||
-                 req.cookies?.auth_token ||
-                 req.cookies?.token;
+    const token =
+      req.headers.authorization?.replace("Bearer ", "") ||
+      req.cookies?.accessToken ||
+      req.cookies?.access_token ||
+      req.cookies?.authToken ||
+      req.cookies?.auth_token ||
+      req.cookies?.token;
 
     if (!token) {
       return res.status(401).json({
         success: false,
-        error: 'No authentication token provided'
+        error: "No authentication token provided",
       });
     }
 
     // Validate and decode token
     const validation = await validateToken(token);
-    
+
     if (!validation.valid) {
       return res.status(401).json({
         success: false,
-        error: 'Invalid authentication token',
-        details: validation.error
+        error: "Invalid authentication token",
+        details: validation.error,
       });
     }
 
@@ -108,38 +110,37 @@ router.get('/status', authenticate, async (req, res) => {
       user: {
         id: payload.userId,
         username: payload.username,
-        email: payload.email
+        email: payload.email,
       },
       token: {
-        type: 'Bearer',
+        type: "Bearer",
         algorithm: decoded.header.alg,
         issuedAt: new Date(payload.iat * 1000).toISOString(),
         expiresAt: new Date(payload.exp * 1000).toISOString(),
-        timeToExpiry: (payload.exp * 1000) - Date.now(),
+        timeToExpiry: payload.exp * 1000 - Date.now(),
         issuer: payload.iss,
-        audience: payload.aud
+        audience: payload.aud,
       },
       session: {
         active: true,
         lastActivity: new Date().toISOString(),
-        source: req.headers['user-agent'] || 'unknown'
+        source: req.headers["user-agent"] || "unknown",
       },
       permissions: payload.permissions || [],
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
 
     res.status(200).json({
       success: true,
-      data: statusData
+      data: statusData,
     });
-
   } catch (error) {
-    console.error('Authentication status check failed:', error);
-    
+    console.error("Authentication status check failed:", error);
+
     res.status(500).json({
       success: false,
-      error: 'Failed to check authentication status',
-      details: error.message
+      error: "Failed to check authentication status",
+      details: error.message,
     });
   }
 });
@@ -148,38 +149,38 @@ router.get('/status', authenticate, async (req, res) => {
  * Token validation endpoint - public access for debugging
  * POST /api/v1/auth/validate-token
  */
-router.post('/validate-token', async (req, res) => {
+router.post("/validate-token", async (req, res) => {
   try {
     const { token } = req.body;
-    
+
     if (!token) {
       return res.status(400).json({
         success: false,
-        error: 'Token is required'
+        error: "Token is required",
       });
     }
 
     const validation = await validateToken(token);
-    
+
     const response = {
       valid: validation.valid,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
 
     if (validation.valid) {
       const decoded = jwt.decode(token, { complete: true });
       const payload = decoded.payload;
-      
+
       response.token = {
         algorithm: decoded.header.alg,
         type: decoded.header.typ,
         issuedAt: new Date(payload.iat * 1000).toISOString(),
         expiresAt: new Date(payload.exp * 1000).toISOString(),
-        timeToExpiry: (payload.exp * 1000) - Date.now(),
+        timeToExpiry: payload.exp * 1000 - Date.now(),
         issuer: payload.iss,
         audience: payload.aud,
         userId: payload.userId,
-        username: payload.username
+        username: payload.username,
       };
     } else {
       response.error = validation.error;
@@ -188,16 +189,15 @@ router.post('/validate-token', async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: response
+      data: response,
     });
-
   } catch (error) {
-    console.error('Token validation failed:', error);
-    
+    console.error("Token validation failed:", error);
+
     res.status(500).json({
       success: false,
-      error: 'Token validation failed',
-      details: error.message
+      error: "Token validation failed",
+      details: error.message,
     });
   }
 });
@@ -206,7 +206,7 @@ router.post('/validate-token', async (req, res) => {
  * Authentication diagnostics - requires authentication
  * GET /api/v1/auth/diagnostics
  */
-router.get('/diagnostics', authenticate, async (req, res) => {
+router.get("/diagnostics", authenticate, async (req, res) => {
   try {
     const diagnostics = {
       timestamp: new Date().toISOString(),
@@ -214,9 +214,9 @@ router.get('/diagnostics', authenticate, async (req, res) => {
         headers: {
           authorization: !!req.headers.authorization,
           cookie: !!req.headers.cookie,
-          userAgent: req.headers['user-agent'],
+          userAgent: req.headers["user-agent"],
           origin: req.headers.origin,
-          referer: req.headers.referer
+          referer: req.headers.referer,
         },
         cookies: {
           accessToken: !!req.cookies?.accessToken,
@@ -225,43 +225,42 @@ router.get('/diagnostics', authenticate, async (req, res) => {
           auth_token: !!req.cookies?.auth_token,
           token: !!req.cookies?.token,
           refreshToken: !!req.cookies?.refreshToken,
-          refresh_token: !!req.cookies?.refresh_token
+          refresh_token: !!req.cookies?.refresh_token,
         },
         ip: req.ip || req.connection.remoteAddress,
         method: req.method,
-        url: req.originalUrl
+        url: req.originalUrl,
       },
       server: {
         environment: process.env.NODE_ENV,
-        version: process.env.API_VERSION || '1.0.0',
+        version: process.env.API_VERSION || "1.0.0",
         uptime: process.uptime(),
         memory: process.memoryUsage(),
         jwt: {
-          algorithm: 'HS256',
-          issuer: process.env.JWT_ISSUER || 'sintesa-api',
-          audience: process.env.JWT_AUDIENCE || 'sintesa-client'
-        }
+          algorithm: "HS256",
+          issuer: process.env.JWT_ISSUER || "sintesa-api",
+          audience: process.env.JWT_AUDIENCE || "sintesa-client",
+        },
       },
       user: {
         id: req.user?.id,
         username: req.user?.username,
         email: req.user?.email,
-        authenticated: true
-      }
+        authenticated: true,
+      },
     };
 
     res.status(200).json({
       success: true,
-      data: diagnostics
+      data: diagnostics,
     });
-
   } catch (error) {
-    console.error('Diagnostics failed:', error);
-    
+    console.error("Diagnostics failed:", error);
+
     res.status(500).json({
       success: false,
-      error: 'Failed to generate diagnostics',
-      details: error.message
+      error: "Failed to generate diagnostics",
+      details: error.message,
     });
   }
 });
@@ -270,42 +269,46 @@ router.get('/diagnostics', authenticate, async (req, res) => {
  * Clear authentication data - requires authentication
  * POST /api/v1/auth/clear
  */
-router.post('/clear', authenticate, async (req, res) => {
+router.post("/clear", authenticate, async (req, res) => {
   try {
     // Clear all authentication cookies
     const cookieOptions = {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-      path: '/'
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      path: "/",
     };
 
     // Clear all possible cookie names
     const cookieNames = [
-      'accessToken', 'access_token', 'authToken', 'auth_token', 'token',
-      'refreshToken', 'refresh_token'
+      "accessToken",
+      "access_token",
+      "authToken",
+      "auth_token",
+      "token",
+      "refreshToken",
+      "refresh_token",
     ];
 
-    cookieNames.forEach(cookieName => {
+    cookieNames.forEach((cookieName) => {
       res.clearCookie(cookieName, cookieOptions);
     });
 
     res.status(200).json({
       success: true,
-      message: 'Authentication data cleared successfully',
+      message: "Authentication data cleared successfully",
       data: {
         clearedCookies: cookieNames,
-        timestamp: new Date().toISOString()
-      }
+        timestamp: new Date().toISOString(),
+      },
     });
-
   } catch (error) {
-    console.error('Clear authentication failed:', error);
-    
+    console.error("Clear authentication failed:", error);
+
     res.status(500).json({
       success: false,
-      error: 'Failed to clear authentication data',
-      details: error.message
+      error: "Failed to clear authentication data",
+      details: error.message,
     });
   }
 });

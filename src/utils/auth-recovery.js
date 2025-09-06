@@ -5,8 +5,12 @@
  * for socket authentication failures
  */
 
-import { generateAccessToken, generateRefreshToken } from "./jwt-optimized.js";
-import { extractAndValidateToken } from "./token-validator.js";
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  verifyRefreshToken,
+} from "./jwt.js";
+import { verifyAccessToken as extractAndValidateToken } from "./jwt.js";
 import { AuthenticationError, AUTH_ERROR_CATEGORIES } from "./auth-fallback.js";
 
 /**
@@ -160,10 +164,7 @@ export class AuthRecoveryManager {
       }
 
       // Validate refresh token
-      const refreshResult = await extractAndValidateToken(
-        { headers: { authorization: `Bearer ${refreshToken}` } },
-        { requiredClaims: ["userId", "username"], tokenType: "refresh" }
-      );
+      const refreshResult = await verifyRefreshToken(refreshToken);
 
       if (!refreshResult.valid) {
         return { success: false, reason: "Invalid refresh token" };
@@ -222,9 +223,7 @@ export class AuthRecoveryManager {
           query: {},
         };
 
-        const result = await extractAndValidateToken(mockRequest, {
-          requiredClaims: ["userId", "username"],
-        });
+        const result = await extractAndValidateToken(token);
 
         if (result.valid) {
           return {

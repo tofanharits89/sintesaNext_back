@@ -22,7 +22,11 @@ function parseCookieHeader(cookieHeader = "") {
 export function extractHttpToken(req) {
   // 1) Authorization: Bearer <token>
   const authHeader = req.headers?.authorization;
-  if (authHeader && typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+  if (
+    authHeader &&
+    typeof authHeader === "string" &&
+    authHeader.startsWith("Bearer ")
+  ) {
     return { token: authHeader.substring(7), source: "header" };
   }
 
@@ -32,9 +36,13 @@ export function extractHttpToken(req) {
     return { token: cookieToken, source: "cookie" };
   }
 
-  // 3) Query parameter as last resort
+  // 3) Query parameter token is disabled in production to avoid leakage via logs/history
   const queryToken = req.query?.token;
-  if (typeof queryToken === "string" && queryToken.length > 0) {
+  const allowQueryToken =
+    process.env.NODE_ENV !== "production" &&
+    typeof queryToken === "string" &&
+    queryToken.length > 0;
+  if (allowQueryToken) {
     return { token: queryToken, source: "query" };
   }
 
@@ -64,9 +72,13 @@ export function extractSocketToken(socket) {
     }
   }
 
-  // 3) Fallback to query param
+  // 3) Fallback to query param (disabled in production)
   const queryToken = socket.handshake?.query?.token;
-  if (typeof queryToken === "string" && queryToken.length > 0) {
+  const allowQueryToken =
+    process.env.NODE_ENV !== "production" &&
+    typeof queryToken === "string" &&
+    queryToken.length > 0;
+  if (allowQueryToken) {
     return { token: queryToken, source: "socket:query" };
   }
 

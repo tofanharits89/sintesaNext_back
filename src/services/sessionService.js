@@ -5,6 +5,7 @@
  */
 
 import { Session, User } from "../models/index.js";
+import { sha256Hex } from "../utils/tokenHash.js";
 import { Op } from "sequelize";
 import logger from "../config/logger.js";
 import NodeCache from "node-cache";
@@ -68,7 +69,6 @@ async function disconnectUserSocketsImpl(userId, reason = "SESSION_REVOKED") {
   }
 }
 
-
 /**
  * Session Service Class
  */
@@ -78,28 +78,28 @@ export class SessionService {
    */
   static async getSessionByToken(token) {
     try {
-      const cacheKey = `session:token:${token}`;
+      const tokenHash = sha256Hex(token);
+      const cacheKey = `session:token:${tokenHash}`;
 
       // Try cache first
       let session = sessionCache.get(cacheKey);
       if (session) {
         cacheStats.hits++;
-        logger.debug(
-          `Session cache hit for token: ${token.substring(0, 20)}...`
-        );
+        logger.debug(`Session cache hit for token hash lookup`);
         return session;
       }
 
       cacheStats.misses++;
 
-      // Fetch from database
+      // Fetch from database by token hash if column exists; fallback to raw token
       session = await Session.findOne({
         where: {
-          token,
-          is_active: true,
-          expires_at: {
-            [Op.gt]: new Date(),
-          },
+          [Op.and]: [
+            // Query by token hash only (raw token column may be dropped post-migration)
+            { token_hash: tokenHash },
+            { is_active: true },
+            { expires_at: { [Op.gt]: new Date() } },
+          ],
         },
         include: [
           {
@@ -127,7 +127,7 @@ export class SessionService {
         // Cache the session
         sessionCache.set(cacheKey, session, 900); // 15 minutes
         cacheStats.sets++;
-        logger.debug(`Session cached for token: ${token.substring(0, 20)}...`);
+        logger.debug(`Session cached for token hash lookup`);
       }
 
       return session;
@@ -142,7 +142,8 @@ export class SessionService {
    */
   static async getSessionByRefreshToken(refreshToken) {
     try {
-      const cacheKey = `session:refresh:${refreshToken}`;
+      const refreshHash = sha256Hex(refreshToken);
+      const cacheKey = `session:refresh:${refreshHash}`;
 
       // Try cache first
       let session = sessionCache.get(cacheKey);
@@ -154,11 +155,16 @@ export class SessionService {
 
       cacheStats.misses++;
 
-      // Fetch from database
+      // Fetch from database by refresh token hash if column exists; fallback to raw token
       session = await Session.findOne({
         where: {
-          refresh_token: refreshToken,
-          is_active: true,
+          [Op.and]: [
+            {
+              // Query by refresh token hash only (raw column may be dropped post-migration)
+              refresh_token_hash: refreshHash,
+            },
+            { is_active: true },
+          ],
         },
         include: [
           {
@@ -197,7 +203,10 @@ export class SessionService {
       await session.update(updates);
 
       // Invalidate cache entries
-      this.invalidateSessionCache(session.token, session.refresh_token);
+      this.invalidateSessionCache(
+        session.token_hash,
+        session.refresh_token_hash
+      );
 
       logger.debug(`Session updated and cache invalidated: ${sessionId}`);
       return session;
@@ -210,15 +219,24 @@ export class SessionService {
   /**
    * Invalidate session cache
    */
-  static invalidateSessionCache(token, refreshToken) {
-    if (token) {
-      const tokenKey = `session:token:${token}`;
+  static invalidateSessionCache(tokenOrHash, refreshTokenOrHash) {
+    const isHex64 = (s) =>
+      typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+
+    if (tokenOrHash) {
+      const tokenKey = `session:token:${
+        isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash)
+      }`;
       sessionCache.del(tokenKey);
       cacheStats.deletes++;
     }
 
-    if (refreshToken) {
-      const refreshKey = `session:refresh:${refreshToken}`;
+    if (refreshTokenOrHash) {
+      const refreshKey = `session:refresh:${
+        isHex64(refreshTokenOrHash)
+          ? refreshTokenOrHash
+          : sha256Hex(refreshTokenOrHash)
+      }`;
       sessionCache.del(refreshKey);
       cacheStats.deletes++;
     }
@@ -238,7 +256,10 @@ export class SessionService {
       await session.update({ is_active: false });
 
       // Clean up cache
-      this.invalidateSessionCache(session.token, session.refresh_token);
+      this.invalidateSessionCache(
+        session.token_hash,
+        session.refresh_token_hash
+      );
 
       // Proactively disconnect any active sockets for this user
       try {
@@ -267,7 +288,7 @@ export class SessionService {
     return disconnectUserSocketsImpl(userId, reason);
   }
 
-/**
+  /**
    * Clean up expired sessions
    */
   static async cleanupExpiredSessions() {
@@ -287,7 +308,7 @@ export class SessionService {
             },
           ],
         },
-        attributes: ["id", "user_id", "token", "refresh_token"],
+        attributes: ["id", "user_id", "token_hash", "refresh_token_hash"],
       });
 
       if (expiredSessions.length === 0) {
@@ -297,7 +318,10 @@ export class SessionService {
 
       // Clean up cache for expired sessions
       expiredSessions.forEach((session) => {
-        this.invalidateSessionCache(session.token, session.refresh_token);
+        this.invalidateSessionCache(
+          session.token_hash,
+          session.refresh_token_hash
+        );
       });
 
       // Deactivate expired sessions
@@ -321,7 +345,9 @@ export class SessionService {
           await SessionService.disconnectUserSockets(uid, "SESSION_EXPIRED");
         }
       } catch (e) {
-        logger.warn(`Failed to disconnect sockets for expired sessions: ${e.message}`);
+        logger.warn(
+          `Failed to disconnect sockets for expired sessions: ${e.message}`
+        );
       }
 
       logger.info(`Cleaned up ${cleanedCount[0]} expired sessions`);

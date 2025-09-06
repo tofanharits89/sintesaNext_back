@@ -3,7 +3,7 @@ import {
   verifyRefreshToken,
   generateAccessToken,
   generateRefreshToken,
-} from "../utils/jwt-optimized.js";
+} from "../utils/jwt.js";
 import crypto from "crypto";
 import { User } from "../models/index.js";
 import { SessionService } from "../services/sessionService.js";
@@ -34,10 +34,7 @@ export const authenticate = async (req, res, next) => {
         message: "No token provided",
       });
     }
-    logger.debug("[Auth Debug] Token extracted", {
-      tokenLength: token.length,
-      tokenPrefix: token.substring(0, 10) + "...",
-    });
+    logger.debug("[Auth Debug] Token extracted");
 
     try {
       // Verify token and get session with caching
@@ -45,7 +42,8 @@ export const authenticate = async (req, res, next) => {
 
       if (!session) {
         logger.warn("[Auth Debug] Session not found or expired", {
-          tokenPrefix: token.substring(0, 10) + "...",
+          // Avoid logging any token material
+          sessionLookup: "by-token",
         });
         return res.status(401).json({
           success: false,
@@ -60,7 +58,8 @@ export const authenticate = async (req, res, next) => {
         payload = validation.payload;
       } catch (err) {
         // Attempt automatic refresh if token expired
-        const isExpired = err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
+        const isExpired =
+          err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
         if (isExpired) {
           try {
             const refreshToken = req.cookies?.refreshToken;
@@ -70,7 +69,8 @@ export const authenticate = async (req, res, next) => {
 
             const decodedRefresh = await verifyRefreshToken(refreshToken);
             // Validate refresh session
-            const refreshSession = await SessionService.getSessionByRefreshToken(refreshToken);
+            const refreshSession =
+              await SessionService.getSessionByRefreshToken(refreshToken);
             if (!refreshSession) {
               throw new Error("Refresh session not found");
             }
@@ -121,11 +121,19 @@ export const authenticate = async (req, res, next) => {
             const newAccessToken = newAccess.token;
             const newRefreshToken = newRefresh.token;
 
-            // Update session tokens
+            // Update session tokens and extend expiry
             await SessionService.updateSession(refreshSession.id, {
-              token: newAccessToken,
-              refresh_token: newRefreshToken,
+              // Stop writing raw token fields; store only hashes
+              token_hash: crypto
+                .createHash("sha256")
+                .update(newAccessToken)
+                .digest("hex"),
+              refresh_token_hash: crypto
+                .createHash("sha256")
+                .update(newRefreshToken)
+                .digest("hex"),
               last_activity: new Date(),
+              expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
             });
 
             // Set cookies
@@ -210,8 +218,6 @@ export const authenticate = async (req, res, next) => {
       next();
     } catch (error) {
       logger.error(`[Auth Debug] Token verification failed: ${error.message}`, {
-        tokenLength: token?.length,
-        tokenPrefix: token?.substring(0, 10) + "...",
         errorName: error.name,
         errorMessage: error.message,
       });

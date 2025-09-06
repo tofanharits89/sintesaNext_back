@@ -1,10 +1,10 @@
-import bcrypt from 'bcryptjs';
+import bcrypt from "bcryptjs";
 
 /**
  * Hash a plain text password
  */
 export const hashPassword = async (password) => {
-  const saltRounds = 10;
+  const saltRounds = 12; // Increased cost factor for stronger hashing
   return await bcrypt.hash(password, saltRounds);
 };
 
@@ -19,25 +19,24 @@ export const comparePassword = async (plainPassword, hashedPassword) => {
  * Validate password strength
  */
 export const validatePasswordStrength = (password) => {
-  const minLength = 6;
+  const minLength = 12;
   const errors = [];
 
-  if (password.length < minLength) {
+  if (typeof password !== "string" || password.length < minLength) {
     errors.push(`Password must be at least ${minLength} characters long`);
   }
-
-  // Add more validation rules as needed
-  // if (!/[A-Z]/.test(password)) {
-  //   errors.push('Password must contain at least one uppercase letter');
-  // }
-  
-  // if (!/[a-z]/.test(password)) {
-  //   errors.push('Password must contain at least one lowercase letter');
-  // }
-  
-  // if (!/[0-9]/.test(password)) {
-  //   errors.push('Password must contain at least one number');
-  // }
+  if (!/[A-Z]/.test(password)) {
+    errors.push("Password must contain at least one uppercase letter");
+  }
+  if (!/[a-z]/.test(password)) {
+    errors.push("Password must contain at least one lowercase letter");
+  }
+  if (!/[0-9]/.test(password)) {
+    errors.push("Password must contain at least one number");
+  }
+  if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password)) {
+    errors.push("Password must contain at least one special character");
+  }
 
   return {
     isValid: errors.length === 0,
