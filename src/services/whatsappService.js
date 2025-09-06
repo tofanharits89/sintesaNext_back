@@ -1,7 +1,6 @@
 import path from "path";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
-import qrcode from "qrcode-terminal";
 import wwebjs from "whatsapp-web.js";
 const { Client, LocalAuth, MessageMedia } = wwebjs;
 import logger from "../config/logger.js";
@@ -26,14 +25,7 @@ function buildClient() {
 
   c.on("qr", (qr) => {
     lastQr = qr;
-    try {
-      qrcode.generate(qr, { small: true });
-      logger.info("[WhatsApp] QR code generated. Scan to authenticate.");
-    } catch (e) {
-      logger.warn("[WhatsApp] Failed to print QR to terminal", {
-        error: e?.message,
-      });
-    }
+    logger.info("[WhatsApp] QR code generated. Scan to authenticate.");
   });
 
   c.on("ready", () => {

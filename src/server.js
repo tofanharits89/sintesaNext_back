@@ -72,13 +72,6 @@ const corsOptions = {
       process.env.FRONTEND_URL_ALT,
     ].filter(Boolean);
 
-    // Debug CORS requests
-    console.log(`[CORS] 🌐 Origin check:`, {
-      requestOrigin: origin || "no-origin",
-      allowedOrigins,
-      isAllowed: !origin || allowedOrigins.indexOf(origin) !== -1,
-    });
-
     // Allow requests with no origin (like mobile apps or curl requests)
     if (!origin || allowedOrigins.indexOf(origin) !== -1) {
       callback(null, true);
