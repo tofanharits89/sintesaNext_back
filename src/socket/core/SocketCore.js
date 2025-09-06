@@ -1,5 +1,5 @@
 import { Server } from "socket.io";
-import { verifyAccessToken } from "../../utils/jwt-optimized.js";
+import { verifyAccessToken } from "../../utils/jwt.js";
 import { User } from "../../models/index.js";
 import { SessionService } from "../../services/sessionService.js";
 import {

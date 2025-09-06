@@ -2,7 +2,7 @@ import {
   generateAccessToken,
   generateRefreshToken,
   verifyRefreshToken,
-} from "../utils/jwt-optimized.js";
+} from "../utils/jwt.js";
 import crypto from "crypto";
 import { comparePassword } from "../utils/password.js";
 import { User, Session } from "../models/index.js";
@@ -79,22 +79,59 @@ export const login = async (req, res) => {
         message: "Your account has been disabled",
       });
     }
+    // Check for account lockout
+    if (user.locked_until && new Date(user.locked_until) > new Date()) {
+      const retryAfterMs = new Date(user.locked_until).getTime() - Date.now();
+      logger.warn(`Login attempt blocked: Account locked - ${username}`);
+      return res.status(429).json({
+        success: false,
+        message: "Too many failed attempts. Please try again later.",
+        retryAfter: Math.ceil(retryAfterMs / 1000),
+      });
+    }
 
     // Verify password
     const isPasswordValid = await comparePassword(password, user.password);
 
     if (!isPasswordValid) {
-      logger.warn(`Login attempt failed: Invalid password - ${username}`);
+      // Increment login attempts and apply backoff/lockout
+      const attempts = (user.login_attempts || 0) + 1;
+      let updates = { login_attempts: attempts };
+
+      // Exponential backoff after threshold using centralized config
+      const {
+        LOCKOUT_START_ATTEMPTS,
+        LOCKOUT_BASE_MINUTES,
+        LOCKOUT_MULTIPLIER,
+        LOCKOUT_MAX_MINUTES,
+      } = await import("../config/auth.js");
+
+      if (attempts >= LOCKOUT_START_ATTEMPTS) {
+        const exponent = Math.max(0, attempts - LOCKOUT_START_ATTEMPTS);
+        const backoffMinutes = Math.min(
+          LOCKOUT_MAX_MINUTES,
+          LOCKOUT_BASE_MINUTES * Math.pow(LOCKOUT_MULTIPLIER, exponent)
+        );
+        const lockedUntil = new Date(Date.now() + backoffMinutes * 60 * 1000);
+        updates.locked_until = lockedUntil;
+      }
+
+      await user.update(updates);
+
+      logger.warn(
+        `Login attempt failed: Invalid password - ${username} (attempts=${attempts})`
+      );
       return res.status(401).json({
         success: false,
         message: "Invalid username or password",
       });
     }
 
-    // Update last login
+    // Update last login and reset attempts/lockout
     await user.update({
       last_login: new Date(),
       login_attempts: 0,
+      locked_until: null,
     });
 
     // Record login history
@@ -160,8 +197,12 @@ export const login = async (req, res) => {
       : req.ip;
     const session = await Session.create({
       user_id: user.id,
-      token: accessToken,
-      refresh_token: refreshToken,
+      // Stop writing raw token fields; store only hashes
+      token_hash: crypto.createHash("sha256").update(accessToken).digest("hex"),
+      refresh_token_hash: crypto
+        .createHash("sha256")
+        .update(refreshToken)
+        .digest("hex"),
       user_agent: req.headers["user-agent"],
       ip_address: sessionIp || req.ip,
       expires_at: expiresAt,
@@ -220,8 +261,6 @@ export const login = async (req, res) => {
       message: "Login successful",
       data: {
         user: userData,
-        accessToken,
-        refreshToken,
         sessionId: session.id,
       },
     });
@@ -308,7 +347,8 @@ export const refreshToken = async (req, res) => {
     // Accept refresh token from request body (new clients)
     // or fall back to httpOnly cookies (frontend auto-refresh flow)
     const bodyToken = req?.body?.refreshToken;
-    const cookieToken = req?.cookies?.refreshToken || req?.cookies?.refresh_token;
+    const cookieToken =
+      req?.cookies?.refreshToken || req?.cookies?.refresh_token;
     const refreshToken = bodyToken || cookieToken;
 
     if (!refreshToken) {
@@ -393,11 +433,19 @@ export const refreshToken = async (req, res) => {
     const newAccessToken = newAccessTokenResult.token;
     const newRefreshToken = newRefreshTokenResult.token;
 
-    // Update session with new tokens using service
+    // Update session with new tokens using service and extend expiry (8 hours)
     await SessionService.updateSession(session.id, {
-      token: newAccessToken,
-      refresh_token: newRefreshToken,
+      // Stop writing raw token fields; store only hashes going forward
+      token_hash: crypto
+        .createHash("sha256")
+        .update(newAccessToken)
+        .digest("hex"),
+      refresh_token_hash: crypto
+        .createHash("sha256")
+        .update(newRefreshToken)
+        .digest("hex"),
       last_activity: new Date(),
+      expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
     });
 
     // Set new tokens as cookies for seamless frontend experience
@@ -423,8 +471,7 @@ export const refreshToken = async (req, res) => {
       success: true,
       message: "Token refreshed successfully",
       data: {
-        accessToken: newAccessToken,
-        refreshToken: newRefreshToken,
+        // Tokens are intentionally not returned in JSON when using httpOnly cookies
       },
     });
   } catch (error) {

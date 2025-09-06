@@ -4,30 +4,47 @@ import logger from "./logger.js";
 
 dotenv.config({ quiet: true });
 
-// Create Sequelize instance with MySQL configuration
-const sequelize = new Sequelize(
-  process.env.DB_NAME || "v3_next",
-  process.env.DB_USER || "root",
-  process.env.DB_PASSWORD || "pdpsipa2025",
-  {
-    host: process.env.DB_HOST || "localhost",
-    port: parseInt(process.env.DB_PORT) || 3399,
-    dialect: process.env.DB_DIALECT || "mysql",
-    logging: (msg) => logger.debug(msg),
-    pool: {
-      max: parseInt(process.env.DB_POOL_MAX || "15"),
-      min: parseInt(process.env.DB_POOL_MIN || "0"),
-      acquire: 30000,
-      idle: 10000,
-    },
-    timezone: "+07:00", // Jakarta timezone
+// Create Sequelize instance
+let sequelize;
+
+// In tests, use fast, isolated in-memory SQLite (no external DB required)
+if (process.env.NODE_ENV === "test") {
+  sequelize = new Sequelize({
+    dialect: "sqlite",
+    storage: ":memory:",
+    logging: false,
     define: {
       timestamps: true,
-      underscored: true, // Use snake_case for database columns
+      underscored: true,
       freezeTableName: true,
     },
-  }
-);
+  });
+} else {
+  // Default: MySQL configuration for development/production
+  sequelize = new Sequelize(
+    process.env.DB_NAME || "v3_next",
+    process.env.DB_USER || "root",
+    process.env.DB_PASSWORD || "pdpsipa2025",
+    {
+      host: process.env.DB_HOST || "localhost",
+      port: parseInt(process.env.DB_PORT) || 3399,
+      dialect: process.env.DB_DIALECT || "mysql",
+      logging: (msg) => logger.debug(msg),
+      pool: {
+        max: parseInt(process.env.DB_POOL_MAX || "15"),
+        min: parseInt(process.env.DB_POOL_MIN || "0"),
+        acquire: 30000,
+        idle: 10000,
+      },
+      timezone: "+07:00", // Jakarta timezone
+      define: {
+        timestamps: true,
+        underscored: true, // Use snake_case for database columns
+        freezeTableName: true,
+      },
+    }
+  );
+}
 
 // Test database connection
 export const testConnection = async () => {

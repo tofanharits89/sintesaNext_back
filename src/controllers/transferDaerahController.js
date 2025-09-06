@@ -836,9 +836,9 @@ export const createKmkCabut = async (req, res) => {
     //  - include kdkppn, kdpemda
     const sqlInsertRefKmkDau = `
       INSERT INTO tkd25.ref_kmk_dau (
-        thang, no_kmk, tgl_kmk, uraian, uraiancabut, jenis, kriteria, no_kmkcabut, thangcabut, tglcabut, kdkppn, kdpemda, createdAt, updatedAt
+        thang, no_kmk, tgl_kmk, uraian, uraiancabut, jenis, kriteria, no_kmkcabut, thangcabut, tglcabut, kdkppn, kdpemda, status_cabut, createdAt, updatedAt
       ) VALUES (
-        :thangcabut, :no_kmk, :tglcabut, :uraian_dasar, :uraiancabut, '3', :kriteria_val, :no_kmkcabut, :thangcabut, :tglcabut, :kdkppn, :kdpemda, NOW(), NOW()
+        :thangcabut, :no_kmk, :tglcabut, :uraian_dasar, :uraiancabut, '3', :kriteria_val, :no_kmkcabut, :thangcabut, :tglcabut, :kdkppn, :kdpemda, '1', NOW(), NOW()
       )
     `;
 

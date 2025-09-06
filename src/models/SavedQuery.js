@@ -5,7 +5,7 @@ const SavedQuery = sequelize.define(
   "saved_queries",
   {
     id: {
-      type: DataTypes.CHAR(36),
+      type: DataTypes.UUID,
       defaultValue: DataTypes.UUIDV4,
       primaryKey: true,
     },
@@ -89,7 +89,7 @@ const SavedQuery = sequelize.define(
       },
     },
     user_id: {
-      type: DataTypes.CHAR(36),
+      type: DataTypes.UUID,
       allowNull: false,
       references: {
         model: "users",
