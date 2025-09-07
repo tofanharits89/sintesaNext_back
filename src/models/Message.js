@@ -49,56 +49,27 @@ const Message = sequelize.define(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
+    // JSON columns (post-migration). Sequelize will read/write native JSON.
     read_status: {
-      type: DataTypes.TEXT,
+      type: DataTypes.JSON,
       allowNull: true,
       comment:
-        "Stores read status per participant as JSON string: {userId: timestamp}",
-      get() {
-        const rawValue = this.getDataValue("read_status");
-        try {
-          return rawValue ? JSON.parse(rawValue) : {};
-        } catch (e) {
-          return {};
-        }
-      },
-      set(value) {
-        this.setDataValue("read_status", JSON.stringify(value || {}));
-      },
+        "Stores read status per participant as JSON object: {userId: timestamp}",
+      defaultValue: {},
     },
     opened_status: {
-      type: DataTypes.TEXT,
+      type: DataTypes.JSON,
       allowNull: true,
       comment:
-        "Stores opened status per participant as JSON string: {userId: timestamp}",
-      get() {
-        const rawValue = this.getDataValue("opened_status");
-        try {
-          return rawValue ? JSON.parse(rawValue) : {};
-        } catch (e) {
-          return {};
-        }
-      },
-      set(value) {
-        this.setDataValue("opened_status", JSON.stringify(value || {}));
-      },
+        "Stores opened status per participant as JSON object: {userId: timestamp}",
+      defaultValue: {},
     },
     delivered_status: {
-      type: DataTypes.TEXT,
+      type: DataTypes.JSON,
       allowNull: true,
       comment:
-        "Stores delivered status per participant as JSON string: {userId: timestamp}",
-      get() {
-        const rawValue = this.getDataValue("delivered_status");
-        try {
-          return rawValue ? JSON.parse(rawValue) : {};
-        } catch (e) {
-          return {};
-        }
-      },
-      set(value) {
-        this.setDataValue("delivered_status", JSON.stringify(value || {}));
-      },
+        "Stores delivered status per participant as JSON object: {userId: timestamp}",
+      defaultValue: {},
     },
   },
   {
@@ -114,16 +85,13 @@ const Message = sequelize.define(
         name: "idx_messages_sender_id",
       },
       {
-        fields: ["timestamp"],
-        name: "idx_messages_timestamp",
-      },
-      {
-        fields: ["conversation_id", "timestamp"],
-        name: "idx_messages_conversation_timestamp",
-      },
-      {
         fields: ["created_at"],
         name: "idx_messages_created_at",
+      },
+      {
+        // Optimized chronological retrieval within a conversation
+        fields: ["conversation_id", "created_at"],
+        name: "idx_messages_conv_created",
       },
     ],
   }
