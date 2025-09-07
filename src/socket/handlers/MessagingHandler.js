@@ -9,6 +9,11 @@ import {
 } from "../../models/index.js";
 import logger from "../../config/logger.js";
 import { SOCKET_EVENTS } from "../../shared/socket-events.js";
+import {
+  isAdmin,
+  canMessageRole,
+  buildConversationDto,
+} from "../../utils/messagingShared.js";
 
 /**
  * Modern Messaging Socket Handler
@@ -59,7 +64,7 @@ export class MessagingHandler {
 
     // Mark messages as opened
     this.socket.on(
-      "message:opened", // Hardcoded temporarily to bypass import issue
+      SOCKET_EVENTS.MESSAGE_OPENED,
       this.handleMarkAsOpened.bind(this)
     );
 
@@ -180,15 +185,13 @@ export class MessagingHandler {
         );
       }
 
-      // Validate recipient permissions for regular users
-      if (recipientId && this.user.role === "lainnya") {
+      // Validate recipient permissions (policy shared with REST)
+      if (recipientId) {
         const recipient = await User.findByPk(recipientId);
         if (!recipient) {
           return this.sendError(callback, "Recipient not found");
         }
-
-        // Regular users can only message admin users
-        if (!["super_admin", "co_admin"].includes(recipient.role)) {
+        if (!canMessageRole(this.user.role, recipient.role)) {
           return this.sendError(
             callback,
             "You can only send messages to admin users"
@@ -276,9 +279,7 @@ export class MessagingHandler {
         conversation_id: conversation.id,
         sender_id: this.user.id,
         recipient_id: actualRecipientId,
-        sender_type: ["super_admin", "co_admin"].includes(this.user.role)
-          ? "admin"
-          : "user",
+        sender_type: isAdmin(this.user.role) ? "admin" : "user",
         content: content.trim(),
         read_status: { [this.user.id]: new Date().toISOString() },
       });
@@ -319,7 +320,7 @@ export class MessagingHandler {
       try {
         this.io
           .to(`conversation:${conversation.id}`)
-          .emit("message:new", messageData);
+          .emit(SOCKET_EVENTS.MESSAGE_NEW, messageData);
       } catch (emitErr) {
         logger.warn("[MessagingHandler] Failed to emit message:new", {
           error: emitErr?.message,
@@ -361,9 +362,7 @@ export class MessagingHandler {
                 },
               ],
             });
-            participantsWithUsers = parts
-              .map((p) => p.user)
-              .filter(Boolean);
+            participantsWithUsers = parts.map((p) => p.user).filter(Boolean);
           } catch (loadErr) {
             logger.warn(
               "[MessagingHandler] Failed loading participants for conversation:created",
@@ -429,54 +428,48 @@ export class MessagingHandler {
         return this.sendError(callback, "Access denied to this conversation");
       }
 
-      // Update opened status for messages
-      const messages = await Message.findAll({
-        where: {
-          id: { [Op.in]: messageIds },
-          conversation_id: conversationId,
-        },
-      });
+      // Bulk update opened status for messages without loading rows
+      // Step 1: preselect ids that actually need update (TEXT-safe using CAST to JSON)
+      const [rowsForOpen] = await sequelize.query(
+        `
+        SELECT id
+        FROM messages
+        WHERE id IN (:ids)
+          AND conversation_id = :convId
+          AND (
+            opened_status IS NULL
+            OR opened_status = ''
+            OR JSON_EXTRACT(CAST(opened_status AS JSON), '$."${this.user.id}"') IS NULL
+          )
+        `,
+        { replacements: { ids: messageIds, convId: conversationId } }
+      );
+      const idsNeedingOpen = Array.isArray(rowsForOpen)
+        ? rowsForOpen.map((r) => r.id)
+        : [];
 
-      for (const message of messages) {
-        logger.debug(`Processing message for opened status update`, {
-          messageId: message.id,
-        });
-
-        // Ensure opened_status is properly parsed as an object
-        let openedStatus;
-        try {
-          const rawOpenedStatus = message.getDataValue("opened_status");
-          logger.debug(`Raw opened_status type`, {
-            type: typeof rawOpenedStatus,
-          });
-
-          if (typeof rawOpenedStatus === "string") {
-            openedStatus = JSON.parse(rawOpenedStatus);
-          } else if (
-            typeof rawOpenedStatus === "object" &&
-            rawOpenedStatus !== null
-          ) {
-            openedStatus = rawOpenedStatus;
-          } else {
-            openedStatus = {};
+      const openedAtTs = new Date().toISOString();
+      if (idsNeedingOpen.length > 0) {
+        await sequelize.query(
+          `
+          UPDATE messages
+          SET opened_status = JSON_SET(
+            COALESCE(CAST(opened_status AS JSON), JSON_OBJECT()),
+            '$."${this.user.id}"',
+            :ts
+          )
+          WHERE id IN (:ids)
+            AND conversation_id = :convId
+          `,
+          {
+            replacements: {
+              ids: idsNeedingOpen,
+              convId: conversationId,
+              ts: openedAtTs,
+              userId: this.user.id,
+            },
           }
-
-          logger.debug(`Parsed opened_status`);
-        } catch (e) {
-          logger.warn("Failed to parse opened_status, using empty object", {
-            error: e?.message,
-          });
-          openedStatus = {};
-        }
-
-        const timestamp = new Date().toISOString();
-        openedStatus[this.user.id] = timestamp;
-        logger.debug(`Updated opened_status for message`, {
-          messageId: message.id,
-        });
-        await message.update({ opened_status: openedStatus });
-        // Verify the update
-        await message.reload();
+        );
       }
 
       // Notify all participants (including sender) about opened status
@@ -491,12 +484,17 @@ export class MessagingHandler {
       logger.debug(`Emitting message:opened event`);
       this.io
         .to(`conversation:${conversationId}`)
-        .emit(SOCKET_EVENTS.MESSAGE_OPENED, eventData);
+        .emit(SOCKET_EVENTS.MESSAGE_OPENED, {
+          userId: this.user.id,
+          messageIds: idsNeedingOpen,
+          conversationId,
+          openedAt: openedAtTs,
+        });
 
-      this.sendSuccess(callback, { updatedCount: messages.length });
+      this.sendSuccess(callback, { updatedCount: idsNeedingOpen.length });
 
       logger.debug(
-        `User ${this.user.id} marked ${messages.length} messages as opened`
+        `User ${this.user.id} marked ${idsNeedingOpen.length} messages as opened`
       );
     } catch (error) {
       logger.error("Error marking messages as opened:", error);
@@ -514,89 +512,60 @@ export class MessagingHandler {
         conversationId,
       });
 
-      // Find all messages in this conversation that are not yet delivered to this user
-      const messages = await Message.findAll({
-        where: {
-          conversation_id: conversationId,
-          sender_id: { [Op.ne]: userId }, // Don't mark own messages as delivered
-        },
-      });
+      // Bulk mark as delivered only (do not auto-mark opened on join)
+      const deliveredAtTs = new Date().toISOString();
+      await sequelize.query(
+        `
+        UPDATE messages
+        SET delivered_status = JSON_SET(
+          COALESCE(CAST(delivered_status AS JSON), JSON_OBJECT()),
+          '$."${userId}"',
+          :ts
+        )
+        WHERE conversation_id = :convId
+          AND sender_id <> :userId
+          AND (
+            delivered_status IS NULL
+            OR delivered_status = ''
+            OR JSON_EXTRACT(CAST(delivered_status AS JSON), '$."${userId}"') IS NULL
+          )
+        `,
+        { replacements: { convId: conversationId, userId, ts: deliveredAtTs } }
+      );
 
-      const timestamp = new Date().toISOString();
-      const updatedMessages = [];
-      const openedMessages = [];
+      // Fetch affected ids for event payload
+      const [affectedDelivered] = await sequelize.query(
+        `
+        SELECT id
+        FROM messages
+        WHERE conversation_id = :convId
+          AND sender_id <> :userId
+          AND JSON_EXTRACT(CAST(delivered_status AS JSON), '$."${userId}"') = :ts
+        `,
+        { replacements: { convId: conversationId, userId, ts: deliveredAtTs } }
+      );
+      const deliveredIds = Array.isArray(affectedDelivered)
+        ? affectedDelivered.map((r) => r.id)
+        : [];
 
-      for (const message of messages) {
-        const currentDeliveredStatus = message.delivered_status || {};
-        const currentOpenedStatus = message.opened_status || {};
-        let messageUpdated = false;
-        const updateData = {};
-
-        // Mark as delivered if not already delivered
-        if (!currentDeliveredStatus[userId]) {
-          currentDeliveredStatus[userId] = timestamp;
-          updateData.delivered_status = currentDeliveredStatus;
-          messageUpdated = true;
-
-          updatedMessages.push({
-            id: message.id,
-            deliveredAt: timestamp,
-            deliveredTo: userId,
-          });
-        }
-
-        // Also mark as opened since user is actively opening the chat window
-        if (!currentOpenedStatus[userId]) {
-          currentOpenedStatus[userId] = timestamp;
-          updateData.opened_status = currentOpenedStatus;
-          messageUpdated = true;
-
-          openedMessages.push({
-            id: message.id,
-            openedAt: timestamp,
-            openedBy: userId,
-          });
-        }
-
-        // Update the message if any status changed
-        if (messageUpdated) {
-          await message.update(updateData);
-        }
-      }
-
-      // Emit delivery status events
-      if (updatedMessages.length > 0) {
+      if (deliveredIds.length > 0) {
         const deliveryEventData = {
           conversationId,
           deliveredTo: userId,
-          deliveredAt: timestamp,
-          messages: updatedMessages,
+          deliveredAt: deliveredAtTs,
+          messages: deliveredIds.map((id) => ({
+            id,
+            deliveredAt: deliveredAtTs,
+            deliveredTo: userId,
+          })),
         };
 
         this.io
           .to(`conversation:${conversationId}`)
-          .emit("message:delivered", deliveryEventData);
+          .emit(SOCKET_EVENTS.MESSAGE_DELIVERED, deliveryEventData);
 
         logger.debug(`Marked messages as delivered`, {
-          count: updatedMessages.length,
-        });
-      }
-
-      // Emit opened status events for real-time double checkmark
-      if (openedMessages.length > 0) {
-        const openedEventData = {
-          userId: userId,
-          messageIds: openedMessages.map((m) => m.id),
-          conversationId,
-          openedAt: timestamp,
-        };
-
-        this.io
-          .to(`conversation:${conversationId}`)
-          .emit(SOCKET_EVENTS.MESSAGE_OPENED, openedEventData);
-
-        logger.debug(`Marked messages as opened`, {
-          count: openedMessages.length,
+          count: deliveredIds.length,
         });
       }
     } catch (error) {
@@ -694,65 +663,65 @@ export class MessagingHandler {
         return this.sendError(callback, "Access denied to this conversation");
       }
 
-      // Update read status for messages
-      const messages = await Message.findAll({
-        where: {
-          id: { [Op.in]: messageIds },
-          conversation_id: conversationId,
-        },
-      });
+      // Per-message updates removed; using bulk UPDATE path below for performance
 
-      for (const message of messages) {
-        console.log(
-          `[MessagingHandler] Processing message ${message.id} for read status update`
-        );
+      // Bulk update read status: preselect ids needing update
+      const [rowsForRead] = await sequelize.query(
+        `
+        SELECT id
+        FROM messages
+        WHERE id IN (:ids)
+          AND conversation_id = :convId
+          AND (
+            read_status IS NULL
+            OR read_status = ''
+            OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${this.user.id}"') IS NULL
+          )
+        `,
+        { replacements: { ids: messageIds, convId: conversationId } }
+      );
+      const idsNeedingRead = Array.isArray(rowsForRead)
+        ? rowsForRead.map((r) => r.id)
+        : [];
 
-        // Ensure read_status is properly parsed as an object
-        let readStatus;
-        try {
-          const rawReadStatus = message.getDataValue("read_status");
-          logger.debug(`Raw read_status type`, { type: typeof rawReadStatus });
-
-          if (typeof rawReadStatus === "string") {
-            readStatus = JSON.parse(rawReadStatus);
-          } else if (
-            typeof rawReadStatus === "object" &&
-            rawReadStatus !== null
-          ) {
-            readStatus = rawReadStatus;
-          } else {
-            readStatus = {};
+      const readAtTs = new Date().toISOString();
+      if (idsNeedingRead.length > 0) {
+        await sequelize.query(
+          `
+          UPDATE messages
+          SET read_status = JSON_SET(
+            COALESCE(CAST(read_status AS JSON), JSON_OBJECT()),
+            '$."${userId}"',
+            :ts
+          )
+          WHERE id IN (:ids)
+            AND conversation_id = :convId
+          `,
+          {
+            replacements: {
+              ids: idsNeedingRead,
+              convId: conversationId,
+              ts: readAtTs,
+              userId: this.user.id,
+            },
           }
-
-          logger.debug(`Parsed read_status`);
-        } catch (e) {
-          logger.warn("Failed to parse read_status, using empty object", {
-            error: e?.message,
-          });
-          readStatus = {};
-        }
-
-        readStatus[this.user.id] = new Date().toISOString();
-        console.log(`[MessagingHandler] Updated read_status:`, readStatus);
-
-        await message.update({ read_status: readStatus });
-        console.log(
-          `[MessagingHandler] Successfully updated message ${message.id}`
         );
       }
 
       // Notify all participants (including sender) about read status
-      this.io.to(`conversation:${conversationId}`).emit("message:read", {
-        userId: this.user.id,
-        messageIds,
-        conversationId,
-        readAt: new Date().toISOString(),
-      });
+      this.io
+        .to(`conversation:${conversationId}`)
+        .emit(SOCKET_EVENTS.MESSAGE_READ, {
+          userId: this.user.id,
+          messageIds: idsNeedingRead,
+          conversationId,
+          readAt: readAtTs,
+        });
 
-      this.sendSuccess(callback, { updatedCount: messages.length });
+      this.sendSuccess(callback, { updatedCount: idsNeedingRead.length });
 
       logger.debug(
-        `User ${this.user.id} marked ${messages.length} messages as read`
+        `User ${this.user.id} marked ${idsNeedingRead.length} messages as read`
       );
     } catch (error) {
       logger.error("Error marking messages as read:", error);
@@ -830,19 +799,6 @@ export class MessagingHandler {
               },
             ],
           },
-          {
-            model: Message,
-            as: "messages",
-            limit: 1,
-            order: [["created_at", "DESC"]],
-            include: [
-              {
-                model: User,
-                as: "sender",
-                attributes: ["id", "username", "name"],
-              },
-            ],
-          },
         ],
         where: {
           id: {
@@ -854,11 +810,44 @@ export class MessagingHandler {
             ),
           },
         },
+        attributes: ["id", "last_message_at", "updated_at"],
         order: [["last_message_at", "DESC"]],
       });
 
-      // Calculate unread counts for each conversation based on opened_status
+      // Fetch last messages via last_message_id for these conversations
       const conversationIds = conversations.map((c) => c.id);
+      let lastMsgByConv = {};
+      if (conversationIds.length > 0) {
+        try {
+          const [rowsLast] = await sequelize.query(
+            `
+            SELECT
+              c.id AS conv_id,
+              m.id AS msg_id,
+              m.content AS msg_content,
+              m.created_at AS msg_created_at,
+              u.id AS sender_id,
+              u.username AS sender_username,
+              u.name AS sender_name
+            FROM conversations c
+            LEFT JOIN messages m ON m.id = c.last_message_id
+            LEFT JOIN users u ON u.id = m.sender_id
+            WHERE c.id IN (:convIds)
+            `,
+            { replacements: { convIds: conversationIds } }
+          );
+          for (const r of rowsLast) {
+            lastMsgByConv[r.conv_id] = buildLastMessageFromRow(r);
+          }
+        } catch (e) {
+          logger.warn(
+            "[MessagingHandler] Failed fetching last messages via last_message_id",
+            { error: e?.message }
+          );
+        }
+      }
+
+      // Calculate unread counts for each conversation based on opened_status
       const unreadCounts = await Message.findAll({
         attributes: [
           "conversation_id",
@@ -887,29 +876,20 @@ export class MessagingHandler {
         unreadCountMap[item.conversation_id] = parseInt(item.unread_count) || 0;
       });
 
-      // Format conversations
+      // Format conversations using shared DTO
       const formattedConversations = conversations.map((conversation) => {
         const otherParticipant = conversation.participants.find(
           (p) => p.user_id !== this.user.id
         );
-        const lastMessage = conversation.messages[0];
-
-        return {
-          id: conversation.id,
+        const lm = lastMsgByConv[conversation.id] || null;
+        return buildConversationDto({
+          conversationId: conversation.id,
           otherParticipant: otherParticipant ? otherParticipant.user : null,
-          lastMessage: lastMessage
-            ? {
-                id: lastMessage.id,
-                content: lastMessage.content,
-                timestamp: lastMessage.timestamp || lastMessage.created_at,
-                sender: lastMessage.sender,
-                isRead: lastMessage.read_status[this.user.id] ? true : false,
-              }
-            : null,
-          updatedAt: conversation.updated_at,
+          lastMessage: lm,
           lastMessageAt: conversation.last_message_at,
-          unread_count: unreadCountMap[conversation.id] || 0,
-        };
+          updatedAt: conversation.updated_at,
+          unreadCount: unreadCountMap[conversation.id] || 0,
+        });
       });
 
       this.sendSuccess(callback, { conversations: formattedConversations });

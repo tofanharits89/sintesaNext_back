@@ -15,38 +15,18 @@ import {
   sanitizeMessageIds,
   sanitizePaginationParams,
 } from "../utils/inputSanitization.js";
+import {
+  parseStatusField,
+  buildConversationDto,
+  isAdmin,
+  canMessageRole,
+  buildLastMessageFromRow,
+} from "../utils/messagingShared.js";
 
 // Simple timing utilities for slow query logging
 const SLOW_QUERY_MS = Number(process.env.MESSAGING_SLOW_MS ?? 300);
 const nowNs = () => process.hrtime.bigint();
 const msSince = (startNs) => Number((nowNs() - startNs) / 1000000n);
-
-// Safely parse a JSON-like field that may be stored as an object, JSON string,
-// or double-encoded JSON string (e.g., '"{\"key\":\"value\"}"').
-function parseStatusField(raw) {
-  try {
-    if (raw == null) return {};
-    if (typeof raw === "object") return raw;
-    if (typeof raw === "string") {
-      // First parse
-      let parsed = JSON.parse(raw);
-      // If it is still a string (double-encoded), parse again
-      if (typeof parsed === "string") {
-        try {
-          parsed = JSON.parse(parsed);
-        } catch {}
-      }
-      return typeof parsed === "object" && parsed !== null ? parsed : {};
-    }
-    return {};
-  } catch (e) {
-    logger.warn("Failed to parse status field, using empty object", {
-      error: e?.message,
-      sample: typeof raw === "string" ? raw.slice(0, 200) : typeof raw,
-    });
-    return {};
-  }
-}
 
 // Check if a user participates in a conversation, supporting both modern and legacy schemas
 async function isUserParticipant(conversationId, userId) {
@@ -83,7 +63,10 @@ export const getConversations = async (req, res) => {
     const userId = req.user.id;
 
     // Pagination params: default limit 20, cap at 50
-    const { limit: rawLimit } = sanitizePaginationParams(undefined, req.query.limit);
+    const { limit: rawLimit } = sanitizePaginationParams(
+      undefined,
+      req.query.limit
+    );
     const limit = Math.min(Math.max(rawLimit || 20, 1), 50);
     const cursor = req.query.cursor; // expect ISO timestamp for last_message_at
 
@@ -95,7 +78,10 @@ export const getConversations = async (req, res) => {
     });
     const allConvIds = participantRows.map((p) => p.conversation_id);
     if (allConvIds.length === 0) {
-      return res.json({ success: true, data: { conversations: [], nextCursor: null } });
+      return res.json({
+        success: true,
+        data: { conversations: [], nextCursor: null },
+      });
     }
 
     // Step 2: Fetch conversations ordered by last_message_at DESC with cursor if provided
@@ -112,13 +98,24 @@ export const getConversations = async (req, res) => {
     });
 
     const conversationIds = conversations.map((c) => c.id);
+    // Guard: if no conversations in this page, avoid IN () in subsequent queries
+    if (conversationIds.length === 0) {
+      return res.json({
+        success: true,
+        data: { conversations: [], nextCursor: null },
+      });
+    }
 
     // Step 3: Fetch other participant users for these conversations
     const partRows = await ConversationParticipant.findAll({
       where: { conversation_id: { [Op.in]: conversationIds } },
       attributes: ["conversation_id", "user_id"],
       include: [
-        { model: User, as: "user", attributes: ["id", "username", "name", "role"] },
+        {
+          model: User,
+          as: "user",
+          attributes: ["id", "username", "name", "role"],
+        },
       ],
     });
 
@@ -129,19 +126,28 @@ export const getConversations = async (req, res) => {
       }
     }
 
-    // Step 4: Fetch last message per conversation (descending newest first, then pick first per conv)
-    const lastMsgs = await Message.findAll({
-      where: { conversation_id: { [Op.in]: conversationIds } },
-      include: [
-        { model: User, as: "sender", attributes: ["id", "username", "name"] },
-      ],
-      order: [["conversation_id", "ASC"], ["created_at", "DESC"]],
-    });
+    // Step 4: Fetch last message via last_message_id join (fast path)
+    const [rowsLast] = await sequelize.query(
+      `
+      SELECT
+        c.id AS conv_id,
+        m.id AS msg_id,
+        m.content AS msg_content,
+        m.created_at AS msg_created_at,
+        m.sender_type AS msg_sender_type,
+        u.id AS sender_id,
+        u.username AS sender_username,
+        u.name AS sender_name
+      FROM conversations c
+      LEFT JOIN messages m ON m.id = c.last_message_id
+      LEFT JOIN users u ON u.id = m.sender_id
+      WHERE c.id IN (:convIds)
+      `,
+      { replacements: { convIds: conversationIds } }
+    );
     const lastMsgByConv = {};
-    for (const m of lastMsgs) {
-      if (!lastMsgByConv[m.conversation_id]) {
-        lastMsgByConv[m.conversation_id] = m;
-      }
+    for (const r of rowsLast) {
+      lastMsgByConv[r.conv_id] = buildLastMessageFromRow(r);
     }
 
     // Step 5: Unread counts via unread_counters if available; else fallback compute but for limited convIds only
@@ -175,7 +181,7 @@ export const getConversations = async (req, res) => {
             is_deleted: false,
             [Op.or]: [
               { opened_status: null },
-              { opened_status: { [Op.notLike]: `%%%"${userId}":%` } },
+              { opened_status: { [Op.notLike]: `%"${userId}":%` } },
             ],
           },
           group: ["conversation_id"],
@@ -193,7 +199,7 @@ export const getConversations = async (req, res) => {
             is_deleted: false,
             [Op.or]: [
               { read_status: null },
-              { read_status: { [Op.notLike]: `%%%"${userId}":%` } },
+              { read_status: { [Op.notLike]: `%"${userId}":%` } },
             ],
           },
           group: ["conversation_id"],
@@ -205,29 +211,23 @@ export const getConversations = async (req, res) => {
       });
     }
 
-    // Step 6: Format response with projection
+    // Step 6: Format response with projection (aligned with socket)
     const formattedConversations = conversations.map((c) => {
-      const lm = lastMsgByConv[c.id];
-      return {
-        id: c.id,
+      const lm = lastMsgByConv[c.id] || null;
+      return buildConversationDto({
+        conversationId: c.id,
         otherParticipant: otherUserByConv[c.id] || null,
-        lastMessage: lm
-          ? {
-              id: lm.id,
-              content: lm.content,
-              timestamp: lm.timestamp || lm.created_at,
-              sender: lm.sender,
-            }
-          : null,
+        lastMessage: lm,
         lastMessageAt: c.last_message_at,
         updatedAt: c.updated_at,
-        unread_count: unreadCountMap[c.id] || 0,
-      };
+        unreadCount: unreadCountMap[c.id] || 0,
+      });
     });
 
     const nextCursor =
       formattedConversations.length > 0
-        ? formattedConversations[formattedConversations.length - 1].lastMessageAt
+        ? formattedConversations[formattedConversations.length - 1]
+            .lastMessageAt
         : null;
 
     const durationMs = msSince(t0);
@@ -240,9 +240,15 @@ export const getConversations = async (req, res) => {
         hasCursor: !!cursor,
       });
     } else {
-      logger.debug("[getConversations] timing", { durationMs, returned: formattedConversations.length });
+      logger.debug("[getConversations] timing", {
+        durationMs,
+        returned: formattedConversations.length,
+      });
     }
-    res.json({ success: true, data: { conversations: formattedConversations, nextCursor } });
+    res.json({
+      success: true,
+      data: { conversations: formattedConversations, nextCursor },
+    });
   } catch (error) {
     logger.error("Error fetching conversations:", error);
     res.status(500).json({
@@ -333,7 +339,10 @@ export const getMessages = async (req, res) => {
         hasBefore: !!before,
       });
     } else {
-      logger.debug("[getMessages] timing", { durationMs, returned: formattedMessages.length });
+      logger.debug("[getMessages] timing", {
+        durationMs,
+        returned: formattedMessages.length,
+      });
     }
 
     res.json({
@@ -488,7 +497,7 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    // Validate recipient existence when recipientId is provided
+    // Validate recipient existence and roles policy
     let recipient = null;
     if (recipientId) {
       recipient = await User.findByPk(recipientId);
@@ -498,11 +507,8 @@ export const sendMessage = async (req, res) => {
           error: "Recipient not found",
         });
       }
-      // Regular users can only message admin users
-      if (
-        req.user.role === "lainnya" &&
-        !["super_admin", "co_admin"].includes(recipient.role)
-      ) {
+      // Policy: non-admins can only message admins
+      if (!canMessageRole(req.user.role, recipient.role)) {
         return res.status(403).json({
           success: false,
           error: "You can only send messages to admin users",
@@ -612,9 +618,7 @@ export const sendMessage = async (req, res) => {
       conversation_id: conversation.id,
       sender_id: senderId,
       recipient_id: actualRecipientId,
-      sender_type: ["super_admin", "co_admin"].includes(req.user.role)
-        ? "admin"
-        : "user",
+      sender_type: isAdmin(req.user.role) ? "admin" : "user",
       content: content.trim(),
       // Store as object; model setter will stringify
       read_status: { [senderId]: new Date().toISOString() },
@@ -638,17 +642,28 @@ export const sendMessage = async (req, res) => {
         `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, updated_at)
          VALUES (:id2, :conv, :u2, 0, NOW())
          ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)`,
-        { replacements: { id2: uuidv4(), conv: conversation.id, u2: actualRecipientId } }
+        {
+          replacements: {
+            id2: uuidv4(),
+            conv: conversation.id,
+            u2: actualRecipientId,
+          },
+        }
       );
       // Increment recipient's counter
       await sequelize.query(
         `UPDATE unread_counters
          SET unread_count = unread_count + 1, updated_at = NOW()
          WHERE conversation_id = :conv AND user_id = :recipient`,
-        { replacements: { conv: conversation.id, recipient: actualRecipientId } }
+        {
+          replacements: { conv: conversation.id, recipient: actualRecipientId },
+        }
       );
     } catch (e) {
-      logger.debug("unread_counters table not updated on send (likely absent)", { error: e?.message });
+      logger.debug(
+        "unread_counters table not updated on send (likely absent)",
+        { error: e?.message }
+      );
     }
 
     // Load message with sender info
@@ -740,9 +755,7 @@ export const markAsOpened = async (req, res) => {
       logger.debug(`Processing message ${message.id} for opened status update`);
 
       // Ensure opened_status is properly parsed as an object (handle double-encoding)
-      const rawOpenedStatus = message.getDataValue("opened_status");
-      logger.debug(`Raw opened_status type`, { type: typeof rawOpenedStatus });
-      const openedStatus = parseStatusField(rawOpenedStatus);
+      const openedStatus = parseStatusField(message.opened_status);
 
       // Only count decrement if current user is the recipient and was previously not opened
       const wasOpened = !!openedStatus[userId];
@@ -765,10 +778,19 @@ export const markAsOpened = async (req, res) => {
           `UPDATE unread_counters
            SET unread_count = GREATEST(0, unread_count - :dec), updated_at = NOW()
            WHERE conversation_id = :convId AND user_id = :userId`,
-          { replacements: { dec: newlyOpenedCount, convId: conversationId, userId } }
+          {
+            replacements: {
+              dec: newlyOpenedCount,
+              convId: conversationId,
+              userId,
+            },
+          }
         );
       } catch (e) {
-        logger.debug("unread_counters table not updated on markAsOpened (likely absent)", { error: e?.message });
+        logger.debug(
+          "unread_counters table not updated on markAsOpened (likely absent)",
+          { error: e?.message }
+        );
       }
     }
 
@@ -831,9 +853,7 @@ export const markAsRead = async (req, res) => {
       logger.debug(`Processing message ${message.id} for read status update`);
 
       // Ensure read_status is properly parsed as an object (handle double-encoding)
-      const rawReadStatus = message.getDataValue("read_status");
-      logger.debug(`Raw read_status type`, { type: typeof rawReadStatus });
-      const readStatus = parseStatusField(rawReadStatus);
+      const readStatus = parseStatusField(message.read_status);
 
       const wasRead = !!readStatus[userId];
       const isRecipient = message.recipient_id === userId;
@@ -855,10 +875,19 @@ export const markAsRead = async (req, res) => {
           `UPDATE unread_counters
            SET unread_count = GREATEST(0, unread_count - :dec), updated_at = NOW()
            WHERE conversation_id = :convId AND user_id = :userId`,
-          { replacements: { dec: newlyReadCount, convId: conversationId, userId } }
+          {
+            replacements: {
+              dec: newlyReadCount,
+              convId: conversationId,
+              userId,
+            },
+          }
         );
       } catch (e) {
-        logger.debug("unread_counters table not updated on markAsRead (likely absent)", { error: e?.message });
+        logger.debug(
+          "unread_counters table not updated on markAsRead (likely absent)",
+          { error: e?.message }
+        );
       }
     }
 
