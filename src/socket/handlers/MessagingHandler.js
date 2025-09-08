@@ -14,6 +14,7 @@ import {
   canMessageRole,
   buildConversationDto,
 } from "../../utils/messagingShared.js";
+import SessionService from "../../services/sessionService.js";
 
 /**
  * Modern Messaging Socket Handler
@@ -27,6 +28,21 @@ export class MessagingHandler {
     this.user = socket.user;
 
     this.setupEventHandlers();
+  }
+
+  /**
+   * Update session activity for messaging events
+   * @private
+   */
+  async _updateSessionActivity() {
+    try {
+      const token = this.socket.handshake.auth?.token || this.socket.handshake.headers?.cookie?.match(/accessToken=([^;]+)/)?.[1];
+      if (token) {
+        await SessionService.updateSessionActivity(token);
+      }
+    } catch (error) {
+      logger.debug(`Failed to update session activity in messaging: ${error.message}`);
+    }
   }
 
   setupEventHandlers() {
@@ -89,6 +105,9 @@ export class MessagingHandler {
    */
   async handleJoinConversation(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       logger.debug(`handleJoinConversation called`);
       const { conversationId } = data;
 
@@ -142,6 +161,9 @@ export class MessagingHandler {
    */
   async handleLeaveConversation(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       const { conversationId } = data;
 
       if (!conversationId) {
@@ -172,6 +194,9 @@ export class MessagingHandler {
    */
   async handleSendMessage(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       const { recipientId, content, conversationId, tempId } = data;
 
       if (!content || content.trim().length === 0) {
@@ -401,6 +426,9 @@ export class MessagingHandler {
    */
   async handleMarkAsOpened(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       const { conversationId, messageIds } = data;
 
       logger.debug(`handleMarkAsOpened called`, {
@@ -642,6 +670,9 @@ export class MessagingHandler {
    */
   async handleMarkAsRead(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       const { conversationId, messageIds } = data;
 
       if (!conversationId || !messageIds || !Array.isArray(messageIds)) {
@@ -734,6 +765,9 @@ export class MessagingHandler {
    */
   async handleTypingStart(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       const { conversationId } = data;
 
       if (!conversationId) {
@@ -760,6 +794,9 @@ export class MessagingHandler {
    */
   async handleTypingStop(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       const { conversationId } = data;
 
       if (!conversationId) {
@@ -786,6 +823,9 @@ export class MessagingHandler {
    */
   async handleGetConversations(data, callback) {
     try {
+      // Update session activity
+      await this._updateSessionActivity();
+      
       const conversations = await Conversation.findAll({
         include: [
           {

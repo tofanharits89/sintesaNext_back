@@ -217,6 +217,42 @@ export class SessionService {
   }
 
   /**
+   * Update session activity timestamp
+   */
+  static async updateSessionActivity(tokenOrHash) {
+    try {
+      const isHex64 = (s) =>
+        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+      
+      const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
+      const now = new Date();
+
+      // Update last_activity in database
+      const [updatedCount] = await Session.update(
+        { last_activity: now },
+        {
+          where: {
+            token_hash: tokenHash,
+            is_active: true,
+          },
+        }
+      );
+
+      if (updatedCount > 0) {
+        // Invalidate cache to ensure fresh data on next lookup
+        this.invalidateSessionCache(tokenHash);
+        logger.debug(`Session activity updated for token hash`);
+        return true;
+      }
+
+      return false;
+    } catch (error) {
+      logger.error(`Error updating session activity: ${error.message}`);
+      return false;
+    }
+  }
+
+  /**
    * Invalidate session cache
    */
   static invalidateSessionCache(tokenOrHash, refreshTokenOrHash) {
@@ -289,14 +325,121 @@ export class SessionService {
   }
 
   /**
+   * Track socket connection for a session
+   */
+  static async trackSocketConnection(tokenOrHash, socketId) {
+    try {
+      const isHex64 = (s) =>
+        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+      
+      const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
+      const now = new Date();
+
+      // Update session with socket connection info
+      const [updatedCount] = await Session.update(
+        { 
+          last_activity: now,
+          socket_connected: true,
+          socket_id: socketId
+        },
+        {
+          where: {
+            token_hash: tokenHash,
+            is_active: true,
+          },
+        }
+      );
+
+      if (updatedCount > 0) {
+        // Invalidate cache to ensure fresh data
+        this.invalidateSessionCache(tokenHash);
+        logger.debug(`Socket connection tracked for session with token hash`);
+        return true;
+      }
+
+      return false;
+    } catch (error) {
+      logger.error(`Error tracking socket connection: ${error.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Track socket disconnection for a session
+   */
+  static async trackSocketDisconnection(tokenOrHash) {
+    try {
+      const isHex64 = (s) =>
+        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+      
+      const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
+      const now = new Date();
+
+      // Update session to mark socket as disconnected
+      const [updatedCount] = await Session.update(
+        { 
+          last_activity: now,
+          socket_connected: false,
+          socket_id: null
+        },
+        {
+          where: {
+            token_hash: tokenHash,
+            is_active: true,
+          },
+        }
+      );
+
+      if (updatedCount > 0) {
+        // Invalidate cache to ensure fresh data
+        this.invalidateSessionCache(tokenHash);
+        logger.debug(`Socket disconnection tracked for session with token hash`);
+        return true;
+      }
+
+      return false;
+    } catch (error) {
+      logger.error(`Error tracking socket disconnection: ${error.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Get sessions with active socket connections
+   */
+  static async getActiveSocketSessions() {
+    try {
+      const sessions = await Session.findAll({
+        where: {
+          is_active: true,
+          socket_connected: true,
+          socket_id: { [Op.ne]: null }
+        },
+        include: [
+          {
+            model: User,
+            as: "user",
+            attributes: ["id", "username", "name", "email", "role"],
+          },
+        ],
+      });
+
+      return sessions;
+    } catch (error) {
+      logger.error(`Error getting active socket sessions: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
    * Clean up expired sessions
    */
   static async cleanupExpiredSessions() {
     try {
       const now = new Date();
 
-      // Find expired sessions
-      const expiredSessions = await Session.findAll({
+      // Find potentially expired sessions
+      const potentiallyExpiredSessions = await Session.findAll({
         where: {
           [Op.or]: [
             { expires_at: { [Op.lt]: now } },
@@ -310,6 +453,47 @@ export class SessionService {
         },
         attributes: ["id", "user_id", "token_hash", "refresh_token_hash"],
       });
+
+      if (potentiallyExpiredSessions.length === 0) {
+        logger.debug("No potentially expired sessions found");
+        return { cleaned: 0 };
+      }
+
+      // Import SocketCore to check active connections
+      const { SocketCore } = await import('../socket/core/SocketCore.js');
+      const socketCore = SocketCore.getInstance();
+      
+      // Filter out sessions with active socket connections
+      const expiredSessions = [];
+      const protectedSessions = [];
+      
+      for (const session of potentiallyExpiredSessions) {
+        // Check if user has active socket connections
+        const hasActiveConnection = socketCore && socketCore.isUserConnected(session.user_id);
+        
+        if (hasActiveConnection) {
+          // User has active socket connection, protect this session
+          protectedSessions.push(session);
+          logger.debug(`Protecting session for user ${session.user_id} due to active socket connection`);
+        } else {
+          // No active connection, mark for cleanup
+          expiredSessions.push(session);
+        }
+      }
+      
+      // Update last_activity for protected sessions to prevent future cleanup
+      if (protectedSessions.length > 0) {
+        const protectedIds = protectedSessions.map(s => s.id);
+        await Session.update(
+          { last_activity: now },
+          {
+            where: {
+              id: { [Op.in]: protectedIds }
+            }
+          }
+        );
+        logger.info(`Protected ${protectedSessions.length} sessions with active socket connections`);
+      }
 
       if (expiredSessions.length === 0) {
         logger.debug("No expired sessions found");

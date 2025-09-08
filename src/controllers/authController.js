@@ -11,6 +11,14 @@ import { Op } from "sequelize";
 import { getSocketInstance } from "../socket/socketHandlers.js";
 import { LoginHistoryService } from "../services/loginHistoryService.js";
 import { SessionService } from "../services/sessionService.js";
+import { 
+  ValidationError, 
+  AuthenticationError, 
+  RateLimitError, 
+  NotFoundError,
+  DatabaseError 
+} from "../utils/standardErrors.js";
+import { createControllerError } from "../middleware/errorHandler.js";
 
 // Map DB snake_case fields to frontend camelCase fields
 const mapUserFieldsToFrontend = (user) => {
@@ -44,17 +52,15 @@ export const login = async (req, res) => {
 
     // Validate input
     if (!username || !password) {
-      return res.status(400).json({
-        success: false,
-        message: "Username and password are required",
+      throw new ValidationError("Username and password are required", {
+        field: !username ? "username" : "password"
       });
     }
 
     // Validate captcha if provided
     if (expectedCaptcha && captcha !== expectedCaptcha) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid captcha",
+      throw new ValidationError("Invalid captcha", {
+        field: "captcha"
       });
     }
 
@@ -65,28 +71,20 @@ export const login = async (req, res) => {
 
     if (!user) {
       logger.warn(`Login attempt failed: User not found - ${username}`);
-      return res.status(401).json({
-        success: false,
-        message: "Invalid username or password",
-      });
+      throw new AuthenticationError("Invalid username or password");
     }
 
     // Check if user is active
     if (user.status !== "active") {
       logger.warn(`Login attempt failed: User disabled - ${username}`);
-      return res.status(401).json({
-        success: false,
-        message: "Your account has been disabled",
-      });
+      throw new AuthenticationError("Your account has been disabled");
     }
     // Check for account lockout
     if (user.locked_until && new Date(user.locked_until) > new Date()) {
       const retryAfterMs = new Date(user.locked_until).getTime() - Date.now();
       logger.warn(`Login attempt blocked: Account locked - ${username}`);
-      return res.status(429).json({
-        success: false,
-        message: "Too many failed attempts. Please try again later.",
-        retryAfter: Math.ceil(retryAfterMs / 1000),
+      throw new RateLimitError("Too many failed attempts. Please try again later.", {
+        retryAfter: Math.ceil(retryAfterMs / 1000)
       });
     }
 
@@ -121,10 +119,7 @@ export const login = async (req, res) => {
       logger.warn(
         `Login attempt failed: Invalid password - ${username} (attempts=${attempts})`
       );
-      return res.status(401).json({
-        success: false,
-        message: "Invalid username or password",
-      });
+      throw new AuthenticationError("Invalid username or password");
     }
 
     // Update last login and reset attempts/lockout
@@ -265,11 +260,15 @@ export const login = async (req, res) => {
       },
     });
   } catch (error) {
+    // Re-throw standardized errors
+    if (error instanceof ValidationError || 
+        error instanceof AuthenticationError || 
+        error instanceof RateLimitError) {
+      throw error;
+    }
+    
     logger.error(`Login error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw createControllerError(error, "Login failed");
   }
 };
 
@@ -332,10 +331,7 @@ export const logout = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Logout error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw createControllerError(error, "Logout failed");
   }
 };
 
@@ -352,9 +348,8 @@ export const refreshToken = async (req, res) => {
     const refreshToken = bodyToken || cookieToken;
 
     if (!refreshToken) {
-      return res.status(400).json({
-        success: false,
-        message: "Refresh token is required",
+      throw new ValidationError("Refresh token is required", {
+        field: "refreshToken"
       });
     }
 
@@ -364,10 +359,7 @@ export const refreshToken = async (req, res) => {
       decoded = await verifyRefreshToken(refreshToken);
     } catch (error) {
       logger.warn(`Invalid refresh token attempt`);
-      return res.status(401).json({
-        success: false,
-        message: "Invalid or expired refresh token",
-      });
+      throw new AuthenticationError("Invalid or expired refresh token");
     }
 
     // Validate fingerprint (bind refresh token to device)
@@ -388,10 +380,7 @@ export const refreshToken = async (req, res) => {
       const tokenFp = decoded?.payload?.fpr;
       if (tokenFp && tokenFp !== currentFp) {
         logger.warn("Refresh token fingerprint mismatch");
-        return res.status(401).json({
-          success: false,
-          message: "Invalid device fingerprint",
-        });
+        throw new AuthenticationError("Invalid device fingerprint");
       }
     } catch (e) {
       // If fingerprint computation fails, continue without blocking
@@ -403,19 +392,13 @@ export const refreshToken = async (req, res) => {
 
     if (!session) {
       logger.warn(`Refresh token not found in database`);
-      return res.status(401).json({
-        success: false,
-        message: "Invalid refresh token",
-      });
+      throw new AuthenticationError("Invalid refresh token");
     }
 
     // Get user
     const user = await User.findByPk(decoded.userId);
     if (!user || user.status !== "active") {
-      return res.status(401).json({
-        success: false,
-        message: "User not found or disabled",
-      });
+      throw new AuthenticationError("User not found or disabled");
     }
 
     // Generate new tokens with original device fingerprint if present
@@ -475,11 +458,14 @@ export const refreshToken = async (req, res) => {
       },
     });
   } catch (error) {
+    // Re-throw standardized errors
+    if (error instanceof ValidationError || 
+        error instanceof AuthenticationError) {
+      throw error;
+    }
+    
     logger.error(`Refresh token error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw createControllerError(error, "Token refresh failed");
   }
 };
 
@@ -489,20 +475,14 @@ export const refreshToken = async (req, res) => {
 export const getMe = async (req, res) => {
   try {
     if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Not authenticated",
-      });
+      throw new AuthenticationError("Not authenticated");
     }
 
     // Get fresh user data from database
     const user = await User.findByPk(req.user.id);
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
+      throw new NotFoundError("User not found");
     }
 
     // Get user data without password and map fields for frontend
@@ -513,11 +493,14 @@ export const getMe = async (req, res) => {
       data: userData,
     });
   } catch (error) {
+    // Re-throw standardized errors
+    if (error instanceof AuthenticationError || 
+        error instanceof NotFoundError) {
+      throw error;
+    }
+    
     logger.error(`Get me error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw createControllerError(error, "Failed to get user information");
   }
 };
 
@@ -535,10 +518,36 @@ export const verifyToken = async (req, res) => {
       },
     });
   } catch (error) {
-    logger.error(`Verify token error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw error;
+  }
+};
+
+/**
+ * Lightweight session validation (no DB session lookup)
+ * Used by Next.js middleware for quick redirects based on JWT only
+ */
+export const validateSessionLight = async (req, res) => {
+  try {
+    const { extractHttpToken } = await import("../utils/tokenExtractor.js");
+    const { verifyAccessToken } = await import("../utils/jwt.js");
+
+    const extracted = extractHttpToken(req);
+    const token = extracted.token;
+    if (!token) {
+      return res.status(200).json({ success: false });
+    }
+
+    try {
+      const validation = await verifyAccessToken(token);
+      const payload = validation?.payload || null;
+      if (!payload) {
+        return res.status(200).json({ success: false });
+      }
+      return res.status(200).json({ success: true, data: { userId: payload.userId } });
+    } catch {
+      return res.status(200).json({ success: false });
+    }
+  } catch (error) {
+    return res.status(200).json({ success: false });
   }
 };

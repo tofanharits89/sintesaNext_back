@@ -5,7 +5,8 @@ import {
   logout, 
   refreshToken, 
   getMe, 
-  verifyToken 
+  verifyToken,
+  validateSessionLight
 } from '../controllers/authController.js';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
 
@@ -39,6 +40,8 @@ const refreshLimiter = rateLimit({
 // Public routes
 router.post('/login', loginLimiter, login);
 router.post('/refresh-token', refreshLimiter, refreshToken);
+// Lightweight session validation for middleware (no DB session lookup)
+router.get('/session/validate', (req, res, next) => validateSessionLight(req, res));
 
 // Optional auth routes
 router.post('/logout', optionalAuthenticate, logout);
