@@ -47,9 +47,7 @@ function buildClient() {
   c.on("disconnected", (reason) => {
     ready = false;
     logger.warn("[WhatsApp] Client disconnected", { reason });
-    c.initialize().catch((err) =>
-      logger.error("[WhatsApp] Re-init failed", { err })
-    );
+    c.initialize().catch((err) => logger.error("[WhatsApp] Re-init failed", { err }));
   });
 
   return c;
@@ -101,13 +99,7 @@ async function waitUntilReady(timeoutMs = 10000, intervalMs = 500) {
   return ready;
 }
 
-export async function sendBufferAsMedia({
-  phone,
-  buffer,
-  mimetype,
-  filename,
-  caption,
-}) {
+export async function sendBufferAsMedia({ phone, buffer, mimetype, filename, caption }) {
   if (!client) initWhatsAppClient();
   // Wait briefly for client to transition to ready after authentication
   if (!ready) {

@@ -36,151 +36,172 @@ const KMK_DIR = process.env.KMK_UPLOAD_DIR || (process.platform === "win32" ? "D
 try {
   if (!fs.existsSync(KMK_DIR)) fs.mkdirSync(KMK_DIR, { recursive: true });
 
-// Proxy variant that includes a filename in the path for better titles in viewers
-router.get("/dau/kmk/file/proxy/:name", (req, res) => {
-  try {
-    const origin = req.headers.origin || "*";
-    res.header("Access-Control-Allow-Origin", origin);
-    res.header("Vary", "Origin");
-    res.header("Access-Control-Allow-Credentials", "true");
-    res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
-    res.header("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  // Proxy variant that includes a filename in the path for better titles in viewers
+  router.get("/dau/kmk/file/proxy/:name", (req, res) => {
+    try {
+      const origin = req.headers.origin || "*";
+      res.header("Access-Control-Allow-Origin", origin);
+      res.header("Vary", "Origin");
+      res.header("Access-Control-Allow-Credentials", "true");
+      res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
+      res.header("Access-Control-Allow-Headers", "Authorization, Content-Type");
 
-    // Allow embedding proxied PDFs in iframe from local frontends
-    res.removeHeader("X-Frame-Options");
-    res.setHeader("X-Frame-Options", "");
-    res.setHeader(
-      "Content-Security-Policy",
-      [
-        "default-src 'self'",
-        "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173",
-      ].join("; ")
-    );
+      // Allow embedding proxied PDFs in iframe from local frontends
+      res.removeHeader("X-Frame-Options");
+      res.setHeader("X-Frame-Options", "");
+      res.setHeader(
+        "Content-Security-Policy",
+        [
+          "default-src 'self'",
+          "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173",
+        ].join("; "),
+      );
 
-    const target = String(req.query.url || "");
-    if (!target) return res.status(400).json({ success: false, message: "Missing url query" });
-    let parsed;
-    try { parsed = new URL(target); } catch {
-      return res.status(400).json({ success: false, message: "Invalid url" });
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return res.status(400).json({ success: false, message: "Unsupported protocol" });
-    }
-
-    const insecure = String(req.query.insecure || "") === "1";
-    const providedName = (req.params.name || "").toString().replace(/"/g, "");
-    const filenameFromPath = (parsed.pathname.split("/").filter(Boolean).pop() || "file.pdf").replace(/"/g, "");
-    const finalName = providedName || filenameFromPath;
-
-    const fetchWithRedirects = (urlObj, depth = 0) => {
-      if (depth > 5) {
-        return res.status(508).json({ success: false, message: "Too many redirects" });
+      const target = String(req.query.url || "");
+      if (!target) return res.status(400).json({ success: false, message: "Missing url query" });
+      let parsed;
+      try {
+        parsed = new URL(target);
+      } catch {
+        return res.status(400).json({ success: false, message: "Invalid url" });
       }
-      const client = urlObj.protocol === "https:" ? https : http;
-      const upstream = client.get(urlObj, urlObj.protocol === "https:" && insecure ? { rejectUnauthorized: false } : undefined, (upRes) => {
-        const status = upRes.statusCode || 500;
-        if ([301, 302, 303, 307, 308].includes(status) && upRes.headers.location) {
-          try {
-            const next = new URL(upRes.headers.location, urlObj);
-            return fetchWithRedirects(next, depth + 1);
-          } catch {
-            return res.status(502).json({ success: false, message: "Bad redirect" });
-          }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return res.status(400).json({ success: false, message: "Unsupported protocol" });
+      }
+
+      const insecure = String(req.query.insecure || "") === "1";
+      const providedName = (req.params.name || "").toString().replace(/"/g, "");
+      const filenameFromPath = (
+        parsed.pathname.split("/").filter(Boolean).pop() || "file.pdf"
+      ).replace(/"/g, "");
+      const finalName = providedName || filenameFromPath;
+
+      const fetchWithRedirects = (urlObj, depth = 0) => {
+        if (depth > 5) {
+          return res.status(508).json({ success: false, message: "Too many redirects" });
         }
-        res.status(status);
-        const ct = upRes.headers["content-type"] || "application/pdf";
-        res.setHeader("Content-Type", ct);
-        res.setHeader("Content-Disposition", `inline; filename="${finalName}"; filename*=UTF-8''${encodeURIComponent(finalName)}`);
-        const clen = upRes.headers["content-length"];
-        if (clen) res.setHeader("Content-Length", clen);
-        upRes.pipe(res);
-      });
-      upstream.on("error", () => {
-        res.status(502).json({ success: false, message: "Proxy fetch failed" });
-      });
-    };
+        const client = urlObj.protocol === "https:" ? https : http;
+        const upstream = client.get(
+          urlObj,
+          urlObj.protocol === "https:" && insecure ? { rejectUnauthorized: false } : undefined,
+          (upRes) => {
+            const status = upRes.statusCode || 500;
+            if ([301, 302, 303, 307, 308].includes(status) && upRes.headers.location) {
+              try {
+                const next = new URL(upRes.headers.location, urlObj);
+                return fetchWithRedirects(next, depth + 1);
+              } catch {
+                return res.status(502).json({ success: false, message: "Bad redirect" });
+              }
+            }
+            res.status(status);
+            const ct = upRes.headers["content-type"] || "application/pdf";
+            res.setHeader("Content-Type", ct);
+            res.setHeader(
+              "Content-Disposition",
+              `inline; filename="${finalName}"; filename*=UTF-8''${encodeURIComponent(finalName)}`,
+            );
+            const clen = upRes.headers["content-length"];
+            if (clen) res.setHeader("Content-Length", clen);
+            upRes.pipe(res);
+          },
+        );
+        upstream.on("error", () => {
+          res.status(502).json({ success: false, message: "Proxy fetch failed" });
+        });
+      };
 
-    fetchWithRedirects(parsed);
-  } catch (e) {
-    return res.status(500).json({ success: false, message: "Proxy error" });
-  }
-});
+      fetchWithRedirects(parsed);
+    } catch (e) {
+      return res.status(500).json({ success: false, message: "Proxy error" });
+    }
+  });
 
-// Alternative stream route without ".pdf" in the URL to reduce IDM interception
-router.options("/dau/kmk/file/stream/:base", (req, res) => {
-  const origin = req.headers.origin || "*";
-  res.header("Access-Control-Allow-Origin", origin);
-  res.header("Vary", "Origin");
-  res.header("Access-Control-Allow-Credentials", "true");
-  res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range");
-  res.header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Encoding, Content-Length, Content-Range");
-  return res.sendStatus(204);
-});
-
-router.get("/dau/kmk/file/stream/:base", (req, res) => {
-  try {
+  // Alternative stream route without ".pdf" in the URL to reduce IDM interception
+  router.options("/dau/kmk/file/stream/:base", (req, res) => {
     const origin = req.headers.origin || "*";
     res.header("Access-Control-Allow-Origin", origin);
     res.header("Vary", "Origin");
     res.header("Access-Control-Allow-Credentials", "true");
     res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
     res.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range");
-    res.header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Encoding, Content-Length, Content-Range");
-
-    // Allow embedding in iframe from local frontends (Next.js/Vite) to avoid "refused to connect"
-    res.removeHeader("X-Frame-Options");
-    res.setHeader("X-Frame-Options", "");
-    res.setHeader(
-      "Content-Security-Policy",
-      [
-        "default-src 'self'",
-        // Allow the app on these origins to embed this response in an iframe
-        "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173",
-      ].join("; ")
+    res.header(
+      "Access-Control-Expose-Headers",
+      "Accept-Ranges, Content-Encoding, Content-Length, Content-Range",
     );
+    return res.sendStatus(204);
+  });
 
-    const raw = req.params?.base || "";
-    const safeBase = path.basename(raw);
-    const name = `${safeBase}.pdf`;
-    const fullPath = path.join(KMK_DIR, name);
-    if (!fs.existsSync(fullPath)) {
-      return res.status(404).json({ success: false, message: "File not found" });
+  router.get("/dau/kmk/file/stream/:base", (req, res) => {
+    try {
+      const origin = req.headers.origin || "*";
+      res.header("Access-Control-Allow-Origin", origin);
+      res.header("Vary", "Origin");
+      res.header("Access-Control-Allow-Credentials", "true");
+      res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
+      res.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range");
+      res.header(
+        "Access-Control-Expose-Headers",
+        "Accept-Ranges, Content-Encoding, Content-Length, Content-Range",
+      );
+
+      // Allow embedding in iframe from local frontends (Next.js/Vite) to avoid "refused to connect"
+      res.removeHeader("X-Frame-Options");
+      res.setHeader("X-Frame-Options", "");
+      res.setHeader(
+        "Content-Security-Policy",
+        [
+          "default-src 'self'",
+          // Allow the app on these origins to embed this response in an iframe
+          "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173",
+        ].join("; "),
+      );
+
+      const raw = req.params?.base || "";
+      const safeBase = path.basename(raw);
+      const name = `${safeBase}.pdf`;
+      const fullPath = path.join(KMK_DIR, name);
+      if (!fs.existsSync(fullPath)) {
+        return res.status(404).json({ success: false, message: "File not found" });
+      }
+      const stat = fs.statSync(fullPath);
+      const fileSize = stat.size;
+      const range = req.headers.range;
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Disposition",
+        `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      );
+      res.setHeader("Accept-Ranges", "bytes");
+      const contentType = "application/pdf";
+      if (range) {
+        const match = /bytes=(\d*)-(\d*)/.exec(range);
+        if (!match) return res.status(416).end();
+        let start = match[1] ? parseInt(match[1], 10) : 0;
+        let end = match[2] ? parseInt(match[2], 10) : fileSize - 1;
+        if (isNaN(start) || isNaN(end) || start > end || end >= fileSize)
+          return res.status(416).end();
+        const chunkSize = end - start + 1;
+        res.writeHead(206, {
+          "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+          "Accept-Ranges": "bytes",
+          "Content-Length": chunkSize,
+          "Content-Type": contentType,
+          "Content-Disposition": `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        });
+        fs.createReadStream(fullPath, { start, end }).pipe(res);
+      } else {
+        res.writeHead(200, {
+          "Content-Length": fileSize,
+          "Content-Type": contentType,
+          "Content-Disposition": `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        });
+        fs.createReadStream(fullPath).pipe(res);
+      }
+    } catch (e) {
+      return res.status(500).json({ success: false, message: "Failed to serve file" });
     }
-    const stat = fs.statSync(fullPath);
-    const fileSize = stat.size;
-    const range = req.headers.range;
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Disposition", `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`);
-    res.setHeader("Accept-Ranges", "bytes");
-    const contentType = "application/pdf";
-    if (range) {
-      const match = /bytes=(\d*)-(\d*)/.exec(range);
-      if (!match) return res.status(416).end();
-      let start = match[1] ? parseInt(match[1], 10) : 0;
-      let end = match[2] ? parseInt(match[2], 10) : fileSize - 1;
-      if (isNaN(start) || isNaN(end) || start > end || end >= fileSize) return res.status(416).end();
-      const chunkSize = end - start + 1;
-      res.writeHead(206, {
-        "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-        "Accept-Ranges": "bytes",
-        "Content-Length": chunkSize,
-        "Content-Type": contentType,
-        "Content-Disposition": `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-      });
-      fs.createReadStream(fullPath, { start, end }).pipe(res);
-    } else {
-      res.writeHead(200, {
-        "Content-Length": fileSize,
-        "Content-Type": contentType,
-        "Content-Disposition": `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-      });
-      fs.createReadStream(fullPath).pipe(res);
-    }
-  } catch (e) {
-    return res.status(500).json({ success: false, message: "Failed to serve file" });
-  }
-});
+  });
 } catch {}
 
 // Public proxy for external PDF URLs to bypass browser CORS when previewing
@@ -201,13 +222,15 @@ router.get("/dau/kmk/file/proxy", (req, res) => {
       [
         "default-src 'self'",
         "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173",
-      ].join("; ")
+      ].join("; "),
     );
 
     const target = String(req.query.url || "");
     if (!target) return res.status(400).json({ success: false, message: "Missing url query" });
     let parsed;
-    try { parsed = new URL(target); } catch {
+    try {
+      parsed = new URL(target);
+    } catch {
       return res.status(400).json({ success: false, message: "Invalid url" });
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -221,26 +244,35 @@ router.get("/dau/kmk/file/proxy", (req, res) => {
       }
       const client = urlObj.protocol === "https:" ? https : http;
       const options = urlObj;
-      const upstream = client.get(options, urlObj.protocol === "https:" && insecure ? { rejectUnauthorized: false } : undefined, (upRes) => {
-        const status = upRes.statusCode || 500;
-        if ([301, 302, 303, 307, 308].includes(status) && upRes.headers.location) {
-          try {
-            const next = new URL(upRes.headers.location, urlObj);
-            return fetchWithRedirects(next, depth + 1);
-          } catch {
-            return res.status(502).json({ success: false, message: "Bad redirect" });
+      const upstream = client.get(
+        options,
+        urlObj.protocol === "https:" && insecure ? { rejectUnauthorized: false } : undefined,
+        (upRes) => {
+          const status = upRes.statusCode || 500;
+          if ([301, 302, 303, 307, 308].includes(status) && upRes.headers.location) {
+            try {
+              const next = new URL(upRes.headers.location, urlObj);
+              return fetchWithRedirects(next, depth + 1);
+            } catch {
+              return res.status(502).json({ success: false, message: "Bad redirect" });
+            }
           }
-        }
-        res.status(status);
-        const ct = upRes.headers["content-type"] || "application/pdf";
-        res.setHeader("Content-Type", ct);
-        // Derive a filename from the URL path for better UX in downloads/viewers
-        const lastSegment = (urlObj.pathname.split("/").filter(Boolean).pop() || "file.pdf").replace(/"/g, '');
-        res.setHeader("Content-Disposition", `inline; filename="${lastSegment}"; filename*=UTF-8''${encodeURIComponent(lastSegment)}`);
-        const clen = upRes.headers["content-length"];
-        if (clen) res.setHeader("Content-Length", clen);
-        upRes.pipe(res);
-      });
+          res.status(status);
+          const ct = upRes.headers["content-type"] || "application/pdf";
+          res.setHeader("Content-Type", ct);
+          // Derive a filename from the URL path for better UX in downloads/viewers
+          const lastSegment = (
+            urlObj.pathname.split("/").filter(Boolean).pop() || "file.pdf"
+          ).replace(/"/g, "");
+          res.setHeader(
+            "Content-Disposition",
+            `inline; filename="${lastSegment}"; filename*=UTF-8''${encodeURIComponent(lastSegment)}`,
+          );
+          const clen = upRes.headers["content-length"];
+          if (clen) res.setHeader("Content-Length", clen);
+          upRes.pipe(res);
+        },
+      );
       upstream.on("error", () => {
         res.status(502).json({ success: false, message: "Proxy fetch failed" });
       });
@@ -260,7 +292,10 @@ router.options("/dau/kmk/file/:filename", (req, res) => {
   res.header("Access-Control-Allow-Credentials", "true");
   res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
   res.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range");
-  res.header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Encoding, Content-Length, Content-Range");
+  res.header(
+    "Access-Control-Expose-Headers",
+    "Accept-Ranges, Content-Encoding, Content-Length, Content-Range",
+  );
   return res.sendStatus(204);
 });
 
@@ -272,7 +307,10 @@ router.get("/dau/kmk/file/:filename", (req, res) => {
     res.header("Access-Control-Allow-Credentials", "true");
     res.header("Access-Control-Allow-Methods", "GET, OPTIONS");
     res.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range");
-    res.header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Encoding, Content-Length, Content-Range");
+    res.header(
+      "Access-Control-Expose-Headers",
+      "Accept-Ranges, Content-Encoding, Content-Length, Content-Range",
+    );
 
     // Allow embedding in iframe from local frontends
     res.removeHeader("X-Frame-Options");
@@ -282,7 +320,7 @@ router.get("/dau/kmk/file/:filename", (req, res) => {
       [
         "default-src 'self'",
         "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000 http://localhost:5173 http://127.0.0.1:5173",
-      ].join("; ")
+      ].join("; "),
     );
 
     const raw = req.params?.filename || "";
@@ -295,7 +333,10 @@ router.get("/dau/kmk/file/:filename", (req, res) => {
     const fileSize = stat.size;
     const range = req.headers.range;
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Disposition", `inline; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+    );
     res.setHeader("Accept-Ranges", "bytes");
     const contentType = "application/pdf";
 
@@ -380,7 +421,10 @@ const storage = multer.diskStorage({
     const kriteria = (req.body?.kriteria ?? "").toString();
     const rand = Math.floor(100000 + Math.random() * 900000).toString();
     const ext = path.extname(file.originalname || "").toLowerCase() || ".pdf";
-    const safe = `file_${thang}_${jenis}_${kriteria}_${rand}${ext}`.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const safe = `file_${thang}_${jenis}_${kriteria}_${rand}${ext}`.replace(
+      /[^a-zA-Z0-9_.-]/g,
+      "_",
+    );
     cb(null, safe);
   },
 });

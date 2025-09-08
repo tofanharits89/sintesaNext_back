@@ -205,9 +205,7 @@ export const sanitizeMessageType = (type) => {
 
   // Fallback to text for unknowns to be resilient, but keep strictness if needed
   // return "text";
-  throw new Error(
-    `Invalid message type. Allowed types: ${allowedTypes.join(", ")}`
-  );
+  throw new Error(`Invalid message type. Allowed types: ${allowedTypes.join(", ")}`);
 };
 
 /**

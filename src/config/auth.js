@@ -16,4 +16,3 @@ export default {
   LOCKOUT_MULTIPLIER,
   LOCKOUT_MAX_MINUTES,
 };
-

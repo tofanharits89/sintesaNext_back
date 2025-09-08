@@ -13,8 +13,7 @@ import logger from "../config/logger.js";
  */
 export const withTransaction = async (operation, options = {}) => {
   const transaction = await sequelize.transaction({
-    isolationLevel:
-      options.isolationLevel || Transaction.ISOLATION_LEVELS.READ_COMMITTED,
+    isolationLevel: options.isolationLevel || Transaction.ISOLATION_LEVELS.READ_COMMITTED,
     ...options,
   });
 
@@ -68,13 +67,10 @@ export const withBatchTransaction = async (operations, options = {}) => {
       const operation = operations[i];
 
       try {
-        logger.debug(
-          `Executing batch operation ${i + 1}/${operations.length}`,
-          {
-            transactionId: transaction.id,
-            operationIndex: i,
-          }
-        );
+        logger.debug(`Executing batch operation ${i + 1}/${operations.length}`, {
+          transactionId: transaction.id,
+          operationIndex: i,
+        });
 
         const result = await operation(transaction);
         results.push(result);
@@ -95,11 +91,7 @@ export const withBatchTransaction = async (operations, options = {}) => {
 /**
  * Retry transaction with exponential backoff
  */
-export const retryTransaction = async (
-  operation,
-  maxRetries = 3,
-  baseDelay = 1000
-) => {
+export const retryTransaction = async (operation, maxRetries = 3, baseDelay = 1000) => {
   let lastError;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -119,14 +111,11 @@ export const retryTransaction = async (
       }
 
       const delay = baseDelay * Math.pow(2, attempt - 1);
-      logger.warn(
-        `Transaction attempt ${attempt} failed, retrying in ${delay}ms`,
-        {
-          error: error.message,
-          attempt,
-          maxRetries,
-        }
-      );
+      logger.warn(`Transaction attempt ${attempt} failed, retrying in ${delay}ms`, {
+        error: error.message,
+        attempt,
+        maxRetries,
+      });
 
       await new Promise((resolve) => setTimeout(resolve, delay));
     }

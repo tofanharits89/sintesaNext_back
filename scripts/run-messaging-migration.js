@@ -86,12 +86,8 @@ async function runMigration() {
     // Verify tables were created
     console.log("🔍 Verifying tables...");
 
-    const [conversationTables] = await connection.execute(
-      "SHOW TABLES LIKE '%conversation%'"
-    );
-    const [messageTables] = await connection.execute(
-      "SHOW TABLES LIKE '%message%'"
-    );
+    const [conversationTables] = await connection.execute("SHOW TABLES LIKE '%conversation%'");
+    const [messageTables] = await connection.execute("SHOW TABLES LIKE '%message%'");
 
     console.log("📊 Created tables:");
     [...conversationTables, ...messageTables].forEach((table) => {

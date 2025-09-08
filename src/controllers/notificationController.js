@@ -72,7 +72,9 @@ export const listMyNotifications = async (req, res) => {
       message: n.message,
       type: n.type,
       priority: n.priority,
-      sender: n.sender ? { id: n.sender.id, name: n.sender.name, username: n.sender.username, role: n.sender.role } : undefined,
+      sender: n.sender
+        ? { id: n.sender.id, name: n.sender.name, username: n.sender.username, role: n.sender.role }
+        : undefined,
       recipients: n.recipients, // 'all' or array of userIds
       createdAt: n.created_at,
       expiresAt: n.expires_at,
@@ -196,11 +198,20 @@ export const createNotification = async (req, res) => {
   try {
     const user = req.user;
     // Only admins (super_admin, co_admin) allowed; assume middleware verified but double-check
-    if (!['super_admin', 'co_admin'].includes(user.role)) {
-      return res.status(403).json({ success: false, message: 'You do not have permission to create notifications' });
+    if (!["super_admin", "co_admin"].includes(user.role)) {
+      return res
+        .status(403)
+        .json({ success: false, message: "You do not have permission to create notifications" });
     }
 
-    const { title, message, type = 'info', priority = 'medium', recipients = 'all', expiresAt } = req.body;
+    const {
+      title,
+      message,
+      type = "info",
+      priority = "medium",
+      recipients = "all",
+      expiresAt,
+    } = req.body;
     if (!title || !message) {
       return res.status(400).json({ success: false, message: "title and message are required" });
     }
@@ -213,12 +224,12 @@ export const createNotification = async (req, res) => {
       type,
       priority,
       sender_id: user.id,
-      recipients: normalizedRecipients === 'all' ? 'all' : normalizedRecipients,
+      recipients: normalizedRecipients === "all" ? "all" : normalizedRecipients,
       expires_at: expiresAt ? new Date(expiresAt) : null,
     });
 
     // Broadcast via socket
-    const io = req.app.get('io');
+    const io = req.app.get("io");
     if (io) {
       const payload = {
         id: notification.id,
@@ -232,13 +243,21 @@ export const createNotification = async (req, res) => {
         expiresAt: notification.expires_at,
       };
 
-      if (normalizedRecipients === 'all') {
-        io.emit('notification:new', payload);
-        io.emit('notification:new:v2', { success: true, data: payload, timestamp: new Date().toISOString() });
+      if (normalizedRecipients === "all") {
+        io.emit("notification:new", payload);
+        io.emit("notification:new:v2", {
+          success: true,
+          data: payload,
+          timestamp: new Date().toISOString(),
+        });
       } else if (Array.isArray(normalizedRecipients)) {
         normalizedRecipients.forEach((uid) => {
-          io.to(`user:${uid}`).emit('notification:new', payload);
-          io.to(`user:${uid}`).emit('notification:new:v2', { success: true, data: payload, timestamp: new Date().toISOString() });
+          io.to(`user:${uid}`).emit("notification:new", payload);
+          io.to(`user:${uid}`).emit("notification:new:v2", {
+            success: true,
+            data: payload,
+            timestamp: new Date().toISOString(),
+          });
         });
       }
     }
@@ -253,21 +272,22 @@ export const createNotification = async (req, res) => {
 export const deleteNotification = async (req, res) => {
   try {
     const user = req.user;
-    if (!['super_admin', 'co_admin'].includes(user.role)) {
-      return res.status(403).json({ success: false, message: 'You do not have permission to delete notifications' });
+    if (!["super_admin", "co_admin"].includes(user.role)) {
+      return res
+        .status(403)
+        .json({ success: false, message: "You do not have permission to delete notifications" });
     }
 
     const { id } = req.params;
     const notif = await Notification.findByPk(id);
-    if (!notif) return res.status(404).json({ success: false, message: 'Notification not found' });
+    if (!notif) return res.status(404).json({ success: false, message: "Notification not found" });
 
     await NotificationRead.destroy({ where: { notification_id: id } });
     await notif.destroy();
 
     res.json({ success: true });
   } catch (error) {
-    logger.error('Error deleting notification:', error);
-    res.status(500).json({ success: false, message: 'Failed to delete notification' });
+    logger.error("Error deleting notification:", error);
+    res.status(500).json({ success: false, message: "Failed to delete notification" });
   }
 };
-

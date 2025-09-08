@@ -12,8 +12,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const GOOGLE_MAPS_API_KEY =
-  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
-  process.env.GOOGLE_MAPS_API_KEY;
+  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY;
 let RATE_LIMIT_DELAY = Number(process.env.ADMIN_FETCH_DELAY_MS || 150); // ms between requests
 let MAX_RETRIES = Number(process.env.ADMIN_FETCH_MAX_RETRIES || 3);
 
@@ -66,12 +65,12 @@ async function delay(ms) {
 async function geocodeLocation(query, retries = 0) {
   if (!GOOGLE_MAPS_API_KEY) {
     throw new Error(
-      "Google Maps API key not found. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY or GOOGLE_MAPS_API_KEY in .env"
+      "Google Maps API key not found. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY or GOOGLE_MAPS_API_KEY in .env",
     );
   }
 
   const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
-    query
+    query,
   )}&region=ID&key=${GOOGLE_MAPS_API_KEY}`;
 
   try {
@@ -204,12 +203,11 @@ function normalizeProvinceName(s) {
     .trim();
 }
 const ISO_BY_NAME = Object.fromEntries(
-  PROVINCES_DATA.map((p) => [normalizeProvinceName(p.name), p.code])
+  PROVINCES_DATA.map((p) => [normalizeProvinceName(p.name), p.code]),
 );
 
 async function fetchRegenciesListFromEmsifa() {
-  const provUrl =
-    "https://www.emsifa.com/api-wilayah-indonesia/api/provinces.json";
+  const provUrl = "https://www.emsifa.com/api-wilayah-indonesia/api/provinces.json";
   console.log("Fetching provinces (emsifa)...", provUrl);
   const provRes = await fetch(provUrl, {
     headers: { "User-Agent": "sintesa-admin-fetch/1.0" },
@@ -225,12 +223,7 @@ async function fetchRegenciesListFromEmsifa() {
       headers: { "User-Agent": "sintesa-admin-fetch/1.0" },
     });
     if (!regRes.ok) {
-      console.warn(
-        "Failed regencies for",
-        p.name,
-        regRes.status,
-        regRes.statusText
-      );
+      console.warn("Failed regencies for", p.name, regRes.status, regRes.statusText);
       continue;
     }
     const regs = await regRes.json(); // [{id, province_id, name}]
@@ -258,12 +251,8 @@ async function fetchRegenciesList() {
       url: "https://raw.githubusercontent.com/ibnux/data-indonesia/master/kabupaten.json",
       normalize: (data) =>
         data.map((x) => ({
-          id: String(
-            x.id || x.id_kabupaten || x.kode || x.kode_kabupaten || x.kabid
-          ),
-          province_id: String(
-            x.id_provinsi || x.provinsi_id || x.id_prov || x.kode_provinsi
-          ),
+          id: String(x.id || x.id_kabupaten || x.kode || x.kode_kabupaten || x.kabid),
+          province_id: String(x.id_provinsi || x.provinsi_id || x.id_prov || x.kode_provinsi),
           name: String(x.name || x.kabupaten || x.nama || x.namakabupaten),
         })),
     },
@@ -294,9 +283,7 @@ async function fetchRegenciesList() {
     lastError = e;
   }
   throw new Error(
-    `Failed to fetch regencies list from all sources: ${
-      lastError?.message || "unknown"
-    }`
+    `Failed to fetch regencies list from all sources: ${lastError?.message || "unknown"}`,
   );
 }
 
@@ -337,9 +324,7 @@ async function fetchAllRegencies() {
   for (const item of regenciesSource) {
     const provMap = KEMENDAGRI_TO_ISO[item.province_id];
     if (!provMap) {
-      console.warn(
-        `Unknown province_id ${item.province_id} for regency ${item.name}, skipping`
-      );
+      console.warn(`Unknown province_id ${item.province_id} for regency ${item.name}, skipping`);
       continue;
     }
     const niceName = normalizeRegencyName(item.name);
@@ -364,16 +349,8 @@ async function writeOutput(provinces, regencies, outDir) {
   const provincesPath = path.join(outDir, "provinces.json");
   const regenciesPath = path.join(outDir, "regencies.json");
   await fs.mkdir(outDir, { recursive: true });
-  await fs.writeFile(
-    provincesPath,
-    JSON.stringify(provinces, null, 2),
-    "utf-8"
-  );
-  await fs.writeFile(
-    regenciesPath,
-    JSON.stringify(regencies, null, 2),
-    "utf-8"
-  );
+  await fs.writeFile(provincesPath, JSON.stringify(provinces, null, 2), "utf-8");
+  await fs.writeFile(regenciesPath, JSON.stringify(regencies, null, 2), "utf-8");
   console.log(`Wrote ${provinces.length} provinces -> ${provincesPath}`);
   console.log(`Wrote ${regencies.length} regencies -> ${regenciesPath}`);
 }
@@ -403,7 +380,7 @@ async function writeProvinces(provinces, outDir) {
   await fs.writeFile(
     path.join(outDir, "provinces.json"),
     JSON.stringify(provinces, null, 2),
-    "utf-8"
+    "utf-8",
   );
   console.log(`Wrote ${provinces.length} provinces to ${outDir}`);
 }
@@ -413,9 +390,7 @@ async function main() {
     const { outDir, provincesOnly } = parseArgs(process.argv);
     console.log("[AdminFetch] Starting…");
     console.log(`[AdminFetch] Output directory: ${outDir}`);
-    console.log(
-      `[AdminFetch] Rate delay: ${RATE_LIMIT_DELAY}ms, Max retries: ${MAX_RETRIES}`
-    );
+    console.log(`[AdminFetch] Rate delay: ${RATE_LIMIT_DELAY}ms, Max retries: ${MAX_RETRIES}`);
     const provinces = await fetchProvinceData();
     await writeProvinces(provinces, outDir);
     if (provincesOnly) {

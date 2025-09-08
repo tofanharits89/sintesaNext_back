@@ -1,24 +1,24 @@
 #!/usr/bin/env node
 
-import mysql from 'mysql2/promise';
-import dotenv from 'dotenv';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import mysql from "mysql2/promise";
+import dotenv from "dotenv";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
 
 // Load env
-dotenv.config({ path: join(dirname(fileURLToPath(import.meta.url)), '../.env') });
+dotenv.config({ path: join(dirname(fileURLToPath(import.meta.url)), "../.env") });
 
 async function run() {
   let conn;
   try {
-    console.log('🔧 Ensuring menu_usage table exists...');
+    console.log("🔧 Ensuring menu_usage table exists...");
     conn = await mysql.createConnection({
-      host: process.env.DB_HOST || 'localhost',
+      host: process.env.DB_HOST || "localhost",
       port: parseInt(process.env.DB_PORT) || 3399,
-      user: process.env.DB_USER || 'root',
-      password: process.env.DB_PASSWORD || 'pdpsipa2025',
-      database: process.env.DB_NAME || 'v3_next',
-      multipleStatements: true
+      user: process.env.DB_USER || "root",
+      password: process.env.DB_PASSWORD || "pdpsipa2025",
+      database: process.env.DB_NAME || "v3_next",
+      multipleStatements: true,
     });
 
     await conn.execute(`
@@ -39,10 +39,10 @@ async function run() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
-    console.log('✅ menu_usage table ready');
+    console.log("✅ menu_usage table ready");
     process.exit(0);
   } catch (e) {
-    console.error('❌ Failed:', e.message);
+    console.error("❌ Failed:", e.message);
     process.exit(1);
   } finally {
     if (conn) await conn.end().catch(() => {});
@@ -50,4 +50,3 @@ async function run() {
 }
 
 run();
-

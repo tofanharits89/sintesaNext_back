@@ -22,11 +22,7 @@ function parseCookieHeader(cookieHeader = "") {
 export function extractHttpToken(req) {
   // 1) Authorization: Bearer <token>
   const authHeader = req.headers?.authorization;
-  if (
-    authHeader &&
-    typeof authHeader === "string" &&
-    authHeader.startsWith("Bearer ")
-  ) {
+  if (authHeader && typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
     return { token: authHeader.substring(7), source: "header" };
   }
 
@@ -64,13 +60,7 @@ export function extractSocketToken(socket) {
   // 2) Try cookies from handshake headers
   const cookieHeader = socket.handshake?.headers?.cookie || "";
   const cookies = parseCookieHeader(cookieHeader);
-  const possibleNames = [
-    "accessToken",
-    "access_token",
-    "authToken",
-    "auth_token",
-    "token",
-  ];
+  const possibleNames = ["accessToken", "access_token", "authToken", "auth_token", "token"];
   for (const name of possibleNames) {
     if (cookies[name]) {
       return { token: cookies[name], source: `socket:cookie:${name}` };

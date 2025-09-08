@@ -27,9 +27,7 @@ export class SavedQueryService {
         scope: queryData.scope || "general",
       });
 
-      logger.info(
-        `Saved query created: ${savedQuery.id} for user: ${queryData.userId}`
-      );
+      logger.info(`Saved query created: ${savedQuery.id} for user: ${queryData.userId}`);
       return savedQuery;
     } catch (error) {
       logger.error("Error creating saved query:", error);
@@ -245,9 +243,7 @@ export class SavedQueryService {
         },
       });
 
-      logger.info(
-        `Bulk deleted ${deletedCount} saved queries for user: ${userId}`
-      );
+      logger.info(`Bulk deleted ${deletedCount} saved queries for user: ${userId}`);
       return deletedCount;
     } catch (error) {
       logger.error("Error bulk deleting saved queries:", error);

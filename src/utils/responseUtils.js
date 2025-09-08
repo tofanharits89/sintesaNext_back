@@ -13,9 +13,9 @@ const getStandardTimestamp = () => new Date().toISOString();
  */
 const standardizeModelData = (modelData) => {
   if (!modelData) return null;
-  
-  const data = typeof modelData.toJSON === 'function' ? modelData.toJSON() : modelData;
-  
+
+  const data = typeof modelData.toJSON === "function" ? modelData.toJSON() : modelData;
+
   // Standardize timestamp fields to camelCase
   const standardized = { ...data };
   if (data.created_at) {
@@ -30,7 +30,7 @@ const standardizeModelData = (modelData) => {
     standardized.deletedAt = data.deleted_at;
     delete standardized.deleted_at;
   }
-  
+
   return standardized;
 };
 
@@ -44,9 +44,9 @@ const createErrorResponse = (type, message, additionalData = {}) => {
       type,
       message,
       timestamp: getStandardTimestamp(),
-      ...additionalData
+      ...additionalData,
     },
-    timestamp: getStandardTimestamp()
+    timestamp: getStandardTimestamp(),
   };
 };
 
@@ -56,17 +56,17 @@ const createErrorResponse = (type, message, additionalData = {}) => {
 const createSuccessResponse = (data = {}, message = null) => {
   const response = {
     success: true,
-    timestamp: getStandardTimestamp()
+    timestamp: getStandardTimestamp(),
   };
-  
+
   if (message) {
     response.message = message;
   }
-  
+
   if (data && Object.keys(data).length > 0) {
     response.data = data;
   }
-  
+
   return response;
 };
 
@@ -76,12 +76,12 @@ const createSuccessResponse = (data = {}, message = null) => {
 const createPaginatedResponse = (items, totalCount, page, limit, additionalData = {}) => {
   const offset = (page - 1) * limit;
   return createSuccessResponse({
-    [additionalData.itemsKey || 'items']: items,
+    [additionalData.itemsKey || "items"]: items,
     totalCount,
     page: parseInt(page),
     limit: parseInt(limit),
     hasMore: offset + parseInt(limit) < totalCount,
-    ...additionalData
+    ...additionalData,
   });
 };
 
@@ -92,7 +92,7 @@ const createMessageResponse = (message, additionalData = {}) => {
   const standardizedMessage = standardizeModelData(message);
   return createSuccessResponse({
     message: standardizedMessage,
-    ...additionalData
+    ...additionalData,
   });
 };
 
@@ -103,36 +103,36 @@ const createConversationResponse = (conversation, additionalData = {}) => {
   const standardizedConversation = standardizeModelData(conversation);
   return createSuccessResponse({
     conversation: standardizedConversation,
-    ...additionalData
+    ...additionalData,
   });
 };
 
 /**
  * Standardized conversations list response format
  */
-const createConversationsResponse = (conversations, totalCount, page, limit, additionalData = {}) => {
-  const standardizedConversations = conversations.map(conv => standardizeModelData(conv));
-  return createPaginatedResponse(
-    standardizedConversations,
-    totalCount,
-    page,
-    limit,
-    { itemsKey: 'conversations', ...additionalData }
-  );
+const createConversationsResponse = (
+  conversations,
+  totalCount,
+  page,
+  limit,
+  additionalData = {},
+) => {
+  const standardizedConversations = conversations.map((conv) => standardizeModelData(conv));
+  return createPaginatedResponse(standardizedConversations, totalCount, page, limit, {
+    itemsKey: "conversations",
+    ...additionalData,
+  });
 };
 
 /**
  * Standardized messages list response format
  */
 const createMessagesResponse = (messages, totalCount, page, limit, additionalData = {}) => {
-  const standardizedMessages = messages.map(msg => standardizeModelData(msg));
-  return createPaginatedResponse(
-    standardizedMessages,
-    totalCount,
-    page,
-    limit,
-    { itemsKey: 'messages', ...additionalData }
-  );
+  const standardizedMessages = messages.map((msg) => standardizeModelData(msg));
+  return createPaginatedResponse(standardizedMessages, totalCount, page, limit, {
+    itemsKey: "messages",
+    ...additionalData,
+  });
 };
 
 /**
@@ -154,7 +154,15 @@ const sendErrorResponse = (res, type, message, statusCode = 500, additionalData 
 /**
  * Express.js response helper for paginated responses
  */
-const sendPaginatedResponse = (res, items, totalCount, page, limit, additionalData = {}, statusCode = 200) => {
+const sendPaginatedResponse = (
+  res,
+  items,
+  totalCount,
+  page,
+  limit,
+  additionalData = {},
+  statusCode = 200,
+) => {
   const response = createPaginatedResponse(items, totalCount, page, limit, additionalData);
   return res.status(statusCode).json(response);
 };
@@ -171,5 +179,5 @@ export {
   createMessagesResponse,
   sendSuccessResponse,
   sendErrorResponse,
-  sendPaginatedResponse
+  sendPaginatedResponse,
 };

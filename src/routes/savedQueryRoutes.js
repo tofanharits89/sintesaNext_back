@@ -27,28 +27,20 @@ router.post(
   validateCreateSavedQuery,
   handleValidationErrors,
   validateUniqueQueryName,
-  SavedQueryController.createQuery
+  SavedQueryController.createQuery,
 );
 
 /**
  * GET /api/saved-queries/stats
  * Get user's saved query statistics
  */
-router.get(
-  "/stats",
-  savedQueryAuth,
-  SavedQueryController.getQueryStats
-);
+router.get("/stats", savedQueryAuth, SavedQueryController.getQueryStats);
 
 /**
  * GET /api/saved-queries/check-name
  * Check if a query name exists for the user
  */
-router.get(
-  "/check-name",
-  savedQueryAuth,
-  SavedQueryController.checkNameExists
-);
+router.get("/check-name", savedQueryAuth, SavedQueryController.checkNameExists);
 
 /**
  * GET /api/saved-queries
@@ -59,7 +51,7 @@ router.get(
   savedQueryAuth,
   validateGetSavedQueries,
   handleValidationErrors,
-  SavedQueryController.getUserQueries
+  SavedQueryController.getUserQueries,
 );
 
 /**
@@ -72,7 +64,7 @@ router.get(
   validateSavedQueryId,
   handleValidationErrors,
   verifyQueryOwnership,
-  SavedQueryController.getQueryById
+  SavedQueryController.getQueryById,
 );
 
 /**
@@ -87,7 +79,7 @@ router.put(
   handleValidationErrors,
   validateUniqueQueryName,
   verifyQueryOwnership,
-  SavedQueryController.updateQuery
+  SavedQueryController.updateQuery,
 );
 
 /**
@@ -100,7 +92,7 @@ router.delete(
   validateSavedQueryId,
   handleValidationErrors,
   verifyQueryOwnership,
-  SavedQueryController.deleteQuery
+  SavedQueryController.deleteQuery,
 );
 
 /**
@@ -112,7 +104,7 @@ router.post(
   savedQueryAuth,
   validateBulkDelete,
   handleValidationErrors,
-  SavedQueryController.bulkDeleteQueries
+  SavedQueryController.bulkDeleteQueries,
 );
 
 export default router;

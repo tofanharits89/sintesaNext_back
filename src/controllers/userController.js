@@ -7,7 +7,7 @@ import {
   AuthenticationError,
   NotFoundError,
   DatabaseError,
-  AuthorizationError
+  AuthorizationError,
 } from "../utils/standardErrors.js";
 import { createControllerError } from "../middleware/errorHandler.js";
 
@@ -88,9 +88,7 @@ export const getAllUsers = async (req, res) => {
     });
 
     // Convert to JSON (automatically removes passwords) and map fields to frontend format
-    const userData = users.map((user) =>
-      mapUserFieldsToFrontend(user.toJSON())
-    );
+    const userData = users.map((user) => mapUserFieldsToFrontend(user.toJSON()));
 
     return res.status(200).json({
       success: true,
@@ -98,7 +96,7 @@ export const getAllUsers = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Get all users error: ${error.message}`);
-    throw createControllerError(error, 'Failed to retrieve users');
+    throw createControllerError(error, "Failed to retrieve users");
   }
 };
 
@@ -133,7 +131,7 @@ export const getAdminUsers = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Get admin users error: ${error.message}`);
-    throw createControllerError(error, 'Failed to retrieve admin users');
+    throw createControllerError(error, "Failed to retrieve admin users");
   }
 };
 
@@ -146,7 +144,7 @@ export const getUserById = async (req, res) => {
     const user = await User.findByPk(id);
 
     if (!user) {
-      throw new NotFoundError('User not found');
+      throw new NotFoundError("User not found");
     }
 
     // Get user data without password and map fields to frontend format
@@ -158,7 +156,7 @@ export const getUserById = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Get user by ID error: ${error.message}`);
-    throw createControllerError(error, 'Failed to retrieve user');
+    throw createControllerError(error, "Failed to retrieve user");
   }
 };
 
@@ -183,31 +181,31 @@ export const createUser = async (req, res) => {
 
     // Validate required fields
     if (!name || !username || !email || !password || !role) {
-      throw new ValidationError('Missing required fields: name, username, email, password, role');
+      throw new ValidationError("Missing required fields: name, username, email, password, role");
     }
 
     // Enforce password policy
     const pwd = password || "";
     const { isValid, errors: pwdErrors } = validatePasswordStrength(pwd);
     if (!isValid) {
-      throw new ValidationError('Password does not meet complexity requirements', {
-        details: pwdErrors
+      throw new ValidationError("Password does not meet complexity requirements", {
+        details: pwdErrors,
       });
     }
 
     // Check if username already exists
     const existingUser = await User.findOne({ where: { username } });
     if (existingUser) {
-      throw new ValidationError('Username already exists', {
-        field: 'username'
+      throw new ValidationError("Username already exists", {
+        field: "username",
       });
     }
 
     // Check if email already exists
     const existingEmail = await User.findOne({ where: { email } });
     if (existingEmail) {
-      throw new ValidationError('Email already exists', {
-        field: 'email'
+      throw new ValidationError("Email already exists", {
+        field: "email",
       });
     }
 
@@ -246,7 +244,7 @@ export const createUser = async (req, res) => {
     if (error instanceof ValidationError) {
       throw error;
     }
-    throw createControllerError(error, 'Failed to create user');
+    throw createControllerError(error, "Failed to create user");
   }
 };
 
@@ -261,7 +259,7 @@ export const updateUser = async (req, res) => {
     // Check if user exists
     const existingUser = await User.findByPk(id);
     if (!existingUser) {
-      throw new NotFoundError('User not found');
+      throw new NotFoundError("User not found");
     }
 
     // Don't allow updating certain fields
@@ -301,8 +299,8 @@ export const updateUser = async (req, res) => {
         },
       });
       if (usernameExists) {
-        throw new ValidationError('Username already exists', {
-          field: 'username'
+        throw new ValidationError("Username already exists", {
+          field: "username",
         });
       }
     }
@@ -316,20 +314,18 @@ export const updateUser = async (req, res) => {
         },
       });
       if (emailExists) {
-        throw new ValidationError('Email already exists', {
-          field: 'email'
+        throw new ValidationError("Email already exists", {
+          field: "email",
         });
       }
     }
 
     // Enforce password policy on update if password provided
     if (dbUpdates.password !== undefined) {
-      const { isValid, errors: pwdErrors } = validatePasswordStrength(
-        dbUpdates.password
-      );
+      const { isValid, errors: pwdErrors } = validatePasswordStrength(dbUpdates.password);
       if (!isValid) {
-        throw new ValidationError('Password does not meet complexity requirements', {
-          details: pwdErrors
+        throw new ValidationError("Password does not meet complexity requirements", {
+          details: pwdErrors,
         });
       }
     }
@@ -340,9 +336,7 @@ export const updateUser = async (req, res) => {
     // Get updated user data without password
     const userWithoutPassword = mapUserFieldsToFrontend(existingUser.toJSON());
 
-    logger.info(
-      `User updated: ${existingUser.username} by ${req.user.username}`
-    );
+    logger.info(`User updated: ${existingUser.username} by ${req.user.username}`);
 
     return res.status(200).json({
       success: true,
@@ -354,7 +348,7 @@ export const updateUser = async (req, res) => {
     if (error instanceof ValidationError || error instanceof NotFoundError) {
       throw error;
     }
-    throw createControllerError(error, 'Failed to update user');
+    throw createControllerError(error, "Failed to update user");
   }
 };
 
@@ -368,17 +362,17 @@ export const deleteUser = async (req, res) => {
     // Check if user exists
     const user = await User.findByPk(id);
     if (!user) {
-      throw new NotFoundError('User not found');
+      throw new NotFoundError("User not found");
     }
 
     // Don't allow deleting super admin
     if (user.role === "super_admin" && req.user.role !== "super_admin") {
-      throw new AuthorizationError('Cannot delete super admin user');
+      throw new AuthorizationError("Cannot delete super admin user");
     }
 
     // Don't allow users to delete themselves
     if (user.id === req.user.id) {
-      throw new ValidationError('Cannot delete your own account');
+      throw new ValidationError("Cannot delete your own account");
     }
 
     // Delete user (sessions will be deleted by cascade)
@@ -392,10 +386,14 @@ export const deleteUser = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Delete user error: ${error.message}`);
-    if (error instanceof ValidationError || error instanceof NotFoundError || error instanceof AuthorizationError) {
+    if (
+      error instanceof ValidationError ||
+      error instanceof NotFoundError ||
+      error instanceof AuthorizationError
+    ) {
       throw error;
     }
-    throw createControllerError(error, 'Failed to delete user');
+    throw createControllerError(error, "Failed to delete user");
   }
 };
 
@@ -412,13 +410,7 @@ export const updateProfile = async (req, res) => {
 
     // If user has permission, allow updating more fields
     if (req.user.role === "super_admin" || req.user.role === "co_admin") {
-      allowedFields.push(
-        "limitKodeBA",
-        "kdkanwil",
-        "nmkanwil",
-        "kdkppn",
-        "nmkppn"
-      );
+      allowedFields.push("limitKodeBA", "kdkanwil", "nmkanwil", "kdkppn", "nmkppn");
     }
 
     // Filter out non-allowed fields
@@ -455,7 +447,7 @@ export const updateProfile = async (req, res) => {
     // Get current user
     const user = await User.findByPk(userId);
     if (!user) {
-      throw new NotFoundError('User not found');
+      throw new NotFoundError("User not found");
     }
 
     // If updating email, check if it's already taken
@@ -467,20 +459,18 @@ export const updateProfile = async (req, res) => {
         },
       });
       if (emailExists) {
-        throw new ValidationError('Email already exists', {
-          field: 'email'
+        throw new ValidationError("Email already exists", {
+          field: "email",
         });
       }
     }
 
     // Enforce password policy on profile update if password provided
     if (dbUpdates.password !== undefined) {
-      const { isValid, errors: pwdErrors } = validatePasswordStrength(
-        dbUpdates.password
-      );
+      const { isValid, errors: pwdErrors } = validatePasswordStrength(dbUpdates.password);
       if (!isValid) {
-        throw new ValidationError('Password does not meet complexity requirements', {
-          details: pwdErrors
+        throw new ValidationError("Password does not meet complexity requirements", {
+          details: pwdErrors,
         });
       }
     }
@@ -503,6 +493,6 @@ export const updateProfile = async (req, res) => {
     if (error instanceof ValidationError || error instanceof NotFoundError) {
       throw error;
     }
-    throw createControllerError(error, 'Failed to update profile');
+    throw createControllerError(error, "Failed to update profile");
   }
 };

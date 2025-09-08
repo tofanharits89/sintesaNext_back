@@ -83,10 +83,7 @@ export const validateUpdateSavedQuery = [
  * Validation rules for getting saved queries with pagination and search
  */
 export const validateGetSavedQueries = [
-  query("page")
-    .optional()
-    .isInt({ min: 1 })
-    .withMessage("Page must be a positive integer"),
+  query("page").optional().isInt({ min: 1 }).withMessage("Page must be a positive integer"),
 
   query("limit")
     .optional()
@@ -133,9 +130,7 @@ export const validateBulkDelete = [
       for (const id of value) {
         if (
           typeof id !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-            id
-          )
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
         ) {
           throw new Error("All query IDs must be valid UUIDs");
         }
@@ -160,10 +155,7 @@ export const validateUniqueQueryName = async (req, res, next) => {
 
     // Include scope in uniqueness check
     let scope =
-      (req.body &&
-        typeof req.body.scope === "string" &&
-        req.body.scope.trim()) ||
-      undefined;
+      (req.body && typeof req.body.scope === "string" && req.body.scope.trim()) || undefined;
     if (!scope && queryId) {
       const existing = await SavedQuery.findByPk(queryId);
       scope = existing?.scope;

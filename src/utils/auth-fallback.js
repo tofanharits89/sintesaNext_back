@@ -5,10 +5,7 @@
  * for robust authentication handling in various scenarios.
  */
 
-import {
-  verifyAccessToken as validateToken,
-  JWT_ERROR_TYPES as TOKEN_ERROR_TYPES,
-} from "./jwt.js";
+import { verifyAccessToken as validateToken, JWT_ERROR_TYPES as TOKEN_ERROR_TYPES } from "./jwt.js";
 import { generateAccessToken } from "./jwt.js";
 
 /**
@@ -17,30 +14,18 @@ import { generateAccessToken } from "./jwt.js";
 const authLog = {
   info: (msg, data) => {
     if (process.env.NODE_ENV === "development") {
-      console.log(
-        `🔐 [AUTH-FALLBACK] ${msg}`,
-        data ? JSON.stringify(data, null, 2) : ""
-      );
+      console.log(`🔐 [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : "");
     }
   },
   warn: (msg, data) => {
-    console.log(
-      `⚠️  [AUTH-FALLBACK] ${msg}`,
-      data ? JSON.stringify(data, null, 2) : ""
-    );
+    console.log(`⚠️  [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : "");
   },
   error: (msg, data) => {
-    console.log(
-      `❌ [AUTH-FALLBACK] ${msg}`,
-      data ? JSON.stringify(data, null, 2) : ""
-    );
+    console.log(`❌ [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : "");
   },
   success: (msg, data) => {
     if (process.env.NODE_ENV === "development") {
-      console.log(
-        `✅ [AUTH-FALLBACK] ${msg}`,
-        data ? JSON.stringify(data, null, 2) : ""
-      );
+      console.log(`✅ [AUTH-FALLBACK] ${msg}`, data ? JSON.stringify(data, null, 2) : "");
     }
   },
 };
@@ -83,22 +68,11 @@ export class AuthenticationError extends Error {
 
   getSuggestions() {
     const suggestions = {
-      [TOKEN_ERROR_TYPES.EXPIRED]: [
-        "Refresh the token",
-        "Re-authenticate the user",
-      ],
-      [TOKEN_ERROR_TYPES.MISSING_TOKEN]: [
-        "Check token storage",
-        "Redirect to login",
-      ],
-      [TOKEN_ERROR_TYPES.INVALID_SIGNATURE]: [
-        "Check JWT secret configuration",
-        "Re-authenticate",
-      ],
+      [TOKEN_ERROR_TYPES.EXPIRED]: ["Refresh the token", "Re-authenticate the user"],
+      [TOKEN_ERROR_TYPES.MISSING_TOKEN]: ["Check token storage", "Redirect to login"],
+      [TOKEN_ERROR_TYPES.INVALID_SIGNATURE]: ["Check JWT secret configuration", "Re-authenticate"],
       [TOKEN_ERROR_TYPES.INVALID_ISSUER]: ["Verify JWT issuer configuration"],
-      [TOKEN_ERROR_TYPES.INVALID_AUDIENCE]: [
-        "Verify JWT audience configuration",
-      ],
+      [TOKEN_ERROR_TYPES.INVALID_AUDIENCE]: ["Verify JWT audience configuration"],
       NETWORK_TIMEOUT: ["Retry the request", "Check network connectivity"],
       TEMPORARY_SERVER_ERROR: ["Retry after delay", "Check server status"],
     };
@@ -150,9 +124,7 @@ class JWTAuthStrategy extends AuthStrategy {
     try {
       const authHeader = request.headers?.authorization;
       const cookieToken = request.cookies?.accessToken;
-      const token = authHeader?.startsWith("Bearer ")
-        ? authHeader.substring(7)
-        : cookieToken;
+      const token = authHeader?.startsWith("Bearer ") ? authHeader.substring(7) : cookieToken;
       const result = await validateToken(token);
 
       if (result.valid) {
@@ -174,7 +146,7 @@ class JWTAuthStrategy extends AuthStrategy {
           AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
           result.type,
           result.error,
-          { source: result.source, details: result.details }
+          { source: result.source, details: result.details },
         );
       }
     } catch (error) {
@@ -186,7 +158,7 @@ class JWTAuthStrategy extends AuthStrategy {
         AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
         TOKEN_ERROR_TYPES.VERIFICATION_FAILED,
         `JWT authentication failed: ${error.message}`,
-        { originalError: error.message }
+        { originalError: error.message },
       );
     }
   }
@@ -238,8 +210,7 @@ class ApiKeyAuthStrategy extends AuthStrategy {
 
   async authenticate(request, context = {}) {
     const apiKey = request.headers["x-api-key"];
-    const validApiKeys =
-      context.validApiKeys || process.env.VALID_API_KEYS?.split(",") || [];
+    const validApiKeys = context.validApiKeys || process.env.VALID_API_KEYS?.split(",") || [];
 
     authLog.info("Attempting API key authentication", {
       hasApiKey: !!apiKey,
@@ -251,7 +222,7 @@ class ApiKeyAuthStrategy extends AuthStrategy {
         AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
         "INVALID_API_KEY",
         "Invalid or missing API key",
-        { providedKey: apiKey ? "present" : "missing" }
+        { providedKey: apiKey ? "present" : "missing" },
       );
     }
 
@@ -279,11 +250,7 @@ class ApiKeyAuthStrategy extends AuthStrategy {
  */
 export class AuthenticationManager {
   constructor() {
-    this.strategies = [
-      new JWTAuthStrategy(),
-      new ApiKeyAuthStrategy(),
-      new GuestAuthStrategy(),
-    ];
+    this.strategies = [new JWTAuthStrategy(), new ApiKeyAuthStrategy(), new GuestAuthStrategy()];
 
     // Sort strategies by priority (highest first)
     this.strategies.sort((a, b) => b.priority - a.priority);
@@ -371,7 +338,7 @@ export class AuthenticationManager {
         duration,
         errors,
         suggestions: this.getFailureSuggestions(errors),
-      }
+      },
     );
   }
 
@@ -403,13 +370,10 @@ export class AuthenticationManager {
 
         if (attempt <= maxRetries && error.recoverable) {
           const delay = Math.min(1000 * Math.pow(2, attempt - 1), 5000); // Exponential backoff
-          authLog.warn(
-            `Authentication attempt ${attempt} failed, retrying in ${delay}ms`,
-            {
-              error: error.message,
-              recoverable: error.recoverable,
-            }
-          );
+          authLog.warn(`Authentication attempt ${attempt} failed, retrying in ${delay}ms`, {
+            error: error.message,
+            recoverable: error.recoverable,
+          });
 
           await new Promise((resolve) => setTimeout(resolve, delay));
         } else {
@@ -460,8 +424,7 @@ export function createAuthMiddleware(options = {}) {
         category: error.category,
         type: error.type,
         suggestions: error.suggestions,
-        details:
-          process.env.NODE_ENV === "development" ? error.details : undefined,
+        details: process.env.NODE_ENV === "development" ? error.details : undefined,
         timestamp: error.timestamp,
       });
     }

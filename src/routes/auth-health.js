@@ -9,13 +9,20 @@ import jwt from "jsonwebtoken";
 import { authenticate } from "../middleware/auth.js";
 import { verifyAccessToken as validateToken } from "../utils/jwt.js";
 
+import { healthCache } from "../middleware/cacheMiddleware.js";
+
 const router = express.Router();
+
+// Lightweight HEAD endpoint for health probes (fast, no body)
+router.head("/health", healthCache(), (req, res) => {
+  res.status(200).end();
+});
 
 /**
  * Health check endpoint - public access
  * GET /api/v1/auth/health
  */
-router.get("/health", async (req, res) => {
+router.get("/health", healthCache(), async (req, res) => {
   try {
     const healthData = {
       status: "healthy",

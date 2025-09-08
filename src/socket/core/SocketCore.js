@@ -2,20 +2,11 @@ import { Server } from "socket.io";
 import { verifyAccessToken } from "../../utils/jwt.js";
 import { User } from "../../models/index.js";
 import SessionService from "../../services/sessionService.js";
-import {
-  authRecoveryManager,
-  authErrorReporter,
-} from "../../utils/auth-recovery.js";
-import {
-  AuthenticationError,
-  AUTH_ERROR_CATEGORIES,
-} from "../../utils/auth-fallback.js";
+import { authRecoveryManager, authErrorReporter } from "../../utils/auth-recovery.js";
+import { AuthenticationError, AUTH_ERROR_CATEGORIES } from "../../utils/auth-fallback.js";
 import logger from "../../config/logger.js";
 import { ConnectionManager } from "./ConnectionManager.js";
-import {
-  lookupIpLocation,
-  extractIpFromHeaders,
-} from "../../utils/ip-location.js";
+import { lookupIpLocation, extractIpFromHeaders } from "../../utils/ip-location.js";
 
 /**
  * SocketCore - Unified Socket.IO server management
@@ -144,9 +135,7 @@ export class SocketCore {
       const userAgent = socket.handshake.headers["user-agent"];
 
       try {
-        logger.debug(
-          `[Socket Auth] Starting authentication for socket ${socketId}`
-        );
+        logger.debug(`[Socket Auth] Starting authentication for socket ${socketId}`);
 
         // Extract authentication token
         const token = this._extractAuthToken(socket);
@@ -155,7 +144,7 @@ export class SocketCore {
           const err = new Error("AUTH_REQUIRED");
           err.data = this._createErrorResponse(
             "AUTH_REQUIRED",
-            "Authentication token required"
+            "Authentication token required",
           ).error;
           return next(err);
         }
@@ -165,18 +154,16 @@ export class SocketCore {
           socket,
           token,
           socketId,
-          clientAddress
+          clientAddress,
         );
 
         // Check connection attempts
         if (!this.connectionManager.checkConnectionAttempts(user.id)) {
-          logger.warn(
-            `User ${user.username} blocked due to excessive connection attempts`
-          );
+          logger.warn(`User ${user.username} blocked due to excessive connection attempts`);
           const err = new Error("TOO_MANY_ATTEMPTS");
           err.data = this._createErrorResponse(
             "TOO_MANY_ATTEMPTS",
-            "Too many connection attempts. Please try again later."
+            "Too many connection attempts. Please try again later.",
           ).error;
           return next(err);
         }
@@ -195,7 +182,7 @@ export class SocketCore {
 
         const authDuration = Date.now() - startTime;
         logger.info(
-          `Authentication successful for ${user.username} (${socketId}) in ${authDuration}ms`
+          `Authentication successful for ${user.username} (${socketId}) in ${authDuration}ms`,
         );
 
         // Reset connection attempts on successful authentication
@@ -204,14 +191,11 @@ export class SocketCore {
         next();
       } catch (error) {
         const authDuration = Date.now() - startTime;
-        logger.error(
-          `Socket authentication error for ${socketId}: ${error.message}`,
-          {
-            authDuration,
-            clientAddress,
-            userAgent: userAgent?.substring(0, 50) + "...",
-          }
-        );
+        logger.error(`Socket authentication error for ${socketId}: ${error.message}`, {
+          authDuration,
+          clientAddress,
+          userAgent: userAgent?.substring(0, 50) + "...",
+        });
 
         // Report error for analytics
         authErrorReporter.reportError(error, {
@@ -223,10 +207,7 @@ export class SocketCore {
         });
 
         const err = new Error("AUTH_ERROR");
-        err.data = this._createErrorResponse(
-          "AUTH_ERROR",
-          "Authentication failed"
-        ).error;
+        err.data = this._createErrorResponse("AUTH_ERROR", "Authentication failed").error;
         return next(err);
       }
     });
@@ -286,7 +267,9 @@ export class SocketCore {
    * @private
    */
   async _verifyTokenAndUser(socket, token, socketId, clientAddress) {
-    let decoded, user, refreshedToken = null;
+    let decoded,
+      user,
+      refreshedToken = null;
 
     try {
       // Verify JWT token using optimized util
@@ -317,19 +300,19 @@ export class SocketCore {
       }
 
       // Refresh token if needed and session is still valid
-      if (shouldRefresh && session.status === 'active') {
+      if (shouldRefresh && session.status === "active") {
         try {
           const refreshResult = await SessionService.refreshSession(session.id);
           if (refreshResult && refreshResult.accessToken) {
             refreshedToken = refreshResult.accessToken;
             logger.info(`Token refreshed for user ${user.username} (${socketId})`);
-            
+
             // Emit token refresh event to client
-            socket.emit('auth:token-refreshed', {
+            socket.emit("auth:token-refreshed", {
               success: true,
               accessToken: refreshedToken,
-              expiresIn: '8h',
-              message: 'Token refreshed successfully'
+              expiresIn: "8h",
+              message: "Token refreshed successfully",
             });
           }
         } catch (refreshError) {
@@ -338,19 +321,15 @@ export class SocketCore {
         }
       }
     } catch (tokenError) {
-      logger.debug(
-        `Token verification failed for socket ${socketId}, attempting recovery`
-      );
+      logger.debug(`Token verification failed for socket ${socketId}, attempting recovery`);
 
       // Attempt authentication recovery
       try {
         const authError = new AuthenticationError(
           tokenError.message,
           AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
-          tokenError.name === "TokenExpiredError"
-            ? "EXPIRED"
-            : "INVALID_SIGNATURE",
-          true
+          tokenError.name === "TokenExpiredError" ? "EXPIRED" : "INVALID_SIGNATURE",
+          true,
         );
 
         const recoveryRequest = {
@@ -369,13 +348,11 @@ export class SocketCore {
             allowGuest: false,
             allowAnonymous: false,
             socketConnection: true,
-          }
+          },
         );
 
         if (recoveryResult.success) {
-          logger.info(
-            `Authentication recovery successful for socket ${socketId}`
-          );
+          logger.info(`Authentication recovery successful for socket ${socketId}`);
           decoded = recoveryResult.user;
           // Validate active session for the provided token as well
           const session = await SessionService.getSessionByToken(token);
@@ -392,7 +369,7 @@ export class SocketCore {
         }
       } catch (recoveryError) {
         logger.error(
-          `Authentication recovery failed for socket ${socketId}: ${recoveryError.message}`
+          `Authentication recovery failed for socket ${socketId}: ${recoveryError.message}`,
         );
         throw tokenError; // Throw original error
       }
@@ -410,16 +387,16 @@ export class SocketCore {
       try {
         const { user } = socket;
         logger.info(
-          `User connected: ${user.username} (${socket.id}) from ${socket.handshake.address}`
+          `User connected: ${user.username} (${socket.id}) from ${socket.handshake.address}`,
         );
 
         // Update session activity on connection and track socket connection
-        this._updateSocketSessionActivity(socket).catch(error => {
+        this._updateSocketSessionActivity(socket).catch((error) => {
           logger.warn(`Failed to update session activity on connection: ${error.message}`);
         });
-        
+
         // Track socket connection in session
-        this._trackSocketConnection(socket).catch(error => {
+        this._trackSocketConnection(socket).catch((error) => {
           logger.warn(`Failed to track socket connection: ${error.message}`);
         });
 
@@ -434,10 +411,7 @@ export class SocketCore {
           logger.error(`Failed to add connection for user ${user.username}`);
           socket.emit(
             "error",
-            this._createErrorResponse(
-              "CONNECTION_ERROR",
-              "Failed to establish connection"
-            )
+            this._createErrorResponse("CONNECTION_ERROR", "Failed to establish connection"),
           );
           socket.disconnect(true);
           return;
@@ -451,23 +425,18 @@ export class SocketCore {
           try {
             const clientIp = extractIpFromHeaders(
               socket.handshake.headers,
-              socket.handshake.address
+              socket.handshake.address,
             );
             const location = await lookupIpLocation(clientIp);
             if (location) {
-              const updated = this.connectionManager.setLocation(
-                socket.id,
-                location
-              );
+              const updated = this.connectionManager.setLocation(socket.id, location);
               if (updated) {
                 // Broadcast updated online users list so UI shows location
                 this._broadcastOnlineUsers();
               }
             }
           } catch (e) {
-            logger.debug(
-              `Geolocation enrichment failed for ${socket.id}: ${e.message}`
-            );
+            logger.debug(`Geolocation enrichment failed for ${socket.id}: ${e.message}`);
           }
         })();
 
@@ -483,9 +452,7 @@ export class SocketCore {
         // Deliver any pending unread notifications for this user
         (async () => {
           try {
-            const { Notification, NotificationRead } = await import(
-              "../../models/index.js"
-            );
+            const { Notification, NotificationRead } = await import("../../models/index.js");
             const { Op } = await import("sequelize");
             const now = new Date();
             const pending = await Notification.findAll({
@@ -498,10 +465,7 @@ export class SocketCore {
                     ],
                   },
                   {
-                    [Op.or]: [
-                      { expires_at: null },
-                      { expires_at: { [Op.gt]: now } },
-                    ],
+                    [Op.or]: [{ expires_at: null }, { expires_at: { [Op.gt]: now } }],
                   },
                 ],
               },
@@ -516,9 +480,7 @@ export class SocketCore {
               order: [["created_at", "ASC"]],
             });
 
-            const unread = pending.filter(
-              (n) => !n.reads || n.reads.length === 0
-            );
+            const unread = pending.filter((n) => !n.reads || n.reads.length === 0);
             for (const n of unread) {
               const payload = {
                 id: n.id,
@@ -539,27 +501,19 @@ export class SocketCore {
               });
             }
           } catch (e) {
-            logger.warn(
-              "Failed to deliver pending notifications on connect:",
-              e.message
-            );
+            logger.warn("Failed to deliver pending notifications on connect:", e.message);
           }
         })();
 
         // Broadcast updated online users
         this._broadcastOnlineUsers();
 
-        logger.debug(
-          `Connection setup completed for ${user.username} (${socket.id})`
-        );
+        logger.debug(`Connection setup completed for ${user.username} (${socket.id})`);
       } catch (error) {
         logger.error(`Error in connection handler: ${error.message}`);
         socket.emit(
           "error",
-          this._createErrorResponse(
-            "CONNECTION_ERROR",
-            "Connection setup failed"
-          )
+          this._createErrorResponse("CONNECTION_ERROR", "Connection setup failed"),
         );
         socket.disconnect(true);
       }
@@ -575,15 +529,10 @@ export class SocketCore {
    */
   _validateConnectionState(socket, user) {
     if (!socket.userId || !socket.user || socket.userId !== user.id) {
-      logger.error(
-        `Authentication state mismatch for user ${user.id} socket ${socket.id}`
-      );
+      logger.error(`Authentication state mismatch for user ${user.id} socket ${socket.id}`);
       socket.emit(
         "error",
-        this._createErrorResponse(
-          "AUTH_STATE_MISMATCH",
-          "Authentication state mismatch"
-        )
+        this._createErrorResponse("AUTH_STATE_MISMATCH", "Authentication state mismatch"),
       );
       socket.disconnect(true);
       return false;
@@ -643,10 +592,7 @@ export class SocketCore {
     // Set handshake timeout using connection manager
     this.connectionManager.setHandshakeTimeout(socket.id, () => {
       logger.warn(`Handshake timeout for user ${user.username} (${socket.id})`);
-      socket.emit(
-        "error",
-        this._createErrorResponse("HANDSHAKE_TIMEOUT", "Handshake timeout")
-      );
+      socket.emit("error", this._createErrorResponse("HANDSHAKE_TIMEOUT", "Handshake timeout"));
       socket.disconnect(true);
     });
 
@@ -659,15 +605,13 @@ export class SocketCore {
         this.connectionManager.clearHandshakeTimeout(socket.id);
 
         // Rate limiting check
-        if (
-          !this.connectionManager.checkRateLimit(socket.id, "handshake:request")
-        ) {
+        if (!this.connectionManager.checkRateLimit(socket.id, "handshake:request")) {
           socket.emit(
             "error",
             this._createErrorResponse(
               "RATE_LIMIT_EXCEEDED",
-              "Rate limit exceeded for handshake requests"
-            )
+              "Rate limit exceeded for handshake requests",
+            ),
           );
           return;
         }
@@ -677,7 +621,7 @@ export class SocketCore {
         if (!validation.isValid) {
           socket.emit(
             "handshake:response",
-            this._createErrorResponse("INVALID_INPUT", validation.error)
+            this._createErrorResponse("INVALID_INPUT", validation.error),
           );
           return;
         }
@@ -690,7 +634,7 @@ export class SocketCore {
             username: user.username,
             serverTime: new Date().toISOString(),
           },
-          "Socket ready for messaging"
+          "Socket ready for messaging",
         );
 
         socket.emit("handshake:response", successResponse);
@@ -699,7 +643,7 @@ export class SocketCore {
         logger.error(`Handshake error for ${user.username}: ${error.message}`);
         socket.emit(
           "handshake:response",
-          this._createErrorResponse("HANDSHAKE_ERROR", "Handshake failed")
+          this._createErrorResponse("HANDSHAKE_ERROR", "Handshake failed"),
         );
       }
     });
@@ -736,7 +680,7 @@ export class SocketCore {
           userId: user.id,
           username: user.username,
           connectedAt: new Date().toISOString(),
-          ipAddress: socket.handshake.address
+          ipAddress: socket.handshake.address,
         });
         logger.debug(`Tracked socket connection for ${user.username} (${socket.id})`);
       }
@@ -756,7 +700,7 @@ export class SocketCore {
       if (token) {
         await SessionService.trackSocketDisconnection(token, {
           socketId: socket.id,
-          disconnectedAt: new Date().toISOString()
+          disconnectedAt: new Date().toISOString(),
         });
         logger.debug(`Tracked socket disconnection for socket ${socket.id}`);
       }
@@ -777,34 +721,32 @@ export class SocketCore {
       try {
         // Update session activity on heartbeat
         await this._updateSocketSessionActivity(socket);
-        
+
         // Update connection manager activity
         this.connectionManager.updateUserActivity(user.id);
-        
+
         // Respond with pong and current timestamp
         const response = {
           success: true,
           timestamp: new Date().toISOString(),
-          message: "pong"
+          message: "pong",
         };
-        
-        if (typeof callback === 'function') {
+
+        if (typeof callback === "function") {
           callback(response);
         } else {
           socket.emit("pong", response);
         }
-        
+
         logger.debug(`Heartbeat received from ${user.username} (${socket.id})`);
       } catch (error) {
-        logger.error(
-          `Error handling heartbeat for ${user.username}: ${error.message}`
-        );
+        logger.error(`Error handling heartbeat for ${user.username}: ${error.message}`);
         const errorResponse = this._createErrorResponse(
           "HEARTBEAT_ERROR",
-          "Failed to process heartbeat"
+          "Failed to process heartbeat",
         );
-        
-        if (typeof callback === 'function') {
+
+        if (typeof callback === "function") {
           callback(errorResponse);
         } else {
           socket.emit("error", errorResponse);
@@ -817,34 +759,32 @@ export class SocketCore {
       try {
         // Update session activity
         await this._updateSocketSessionActivity(socket);
-        
+
         // Get current session info
         const sessionInfo = {
           userId: user.id,
           username: user.username,
           lastActivity: new Date().toISOString(),
-          socketId: socket.id
+          socketId: socket.id,
         };
-        
+
         const response = this._createSuccessResponse(sessionInfo, "Session refreshed");
-        
-        if (typeof callback === 'function') {
+
+        if (typeof callback === "function") {
           callback(response);
         } else {
           socket.emit("session:refreshed", response);
         }
-        
+
         logger.debug(`Session refreshed for ${user.username} (${socket.id})`);
       } catch (error) {
-        logger.error(
-          `Error refreshing session for ${user.username}: ${error.message}`
-        );
+        logger.error(`Error refreshing session for ${user.username}: ${error.message}`);
         const errorResponse = this._createErrorResponse(
           "SESSION_REFRESH_ERROR",
-          "Failed to refresh session"
+          "Failed to refresh session",
         );
-        
-        if (typeof callback === 'function') {
+
+        if (typeof callback === "function") {
           callback(errorResponse);
         } else {
           socket.emit("error", errorResponse);
@@ -857,39 +797,23 @@ export class SocketCore {
       try {
         // Update session activity
         await this._updateSocketSessionActivity(socket);
-        
-        if (
-          !this.connectionManager.checkRateLimit(socket.id, "users:get-online")
-        ) {
+
+        if (!this.connectionManager.checkRateLimit(socket.id, "users:get-online")) {
           socket.emit(
             "error",
-            this._createErrorResponse(
-              "RATE_LIMIT_EXCEEDED",
-              "Rate limit exceeded"
-            )
+            this._createErrorResponse("RATE_LIMIT_EXCEEDED", "Rate limit exceeded"),
           );
           return;
         }
 
         const onlineUsers = this.connectionManager.getOnlineUsersList();
-        socket.emit(
-          "users:online",
-          this._createSuccessResponse({ users: onlineUsers })
-        );
-        socket.emit(
-          "users:online:v2",
-          this._createSuccessResponse({ users: onlineUsers })
-        );
+        socket.emit("users:online", this._createSuccessResponse({ users: onlineUsers }));
+        socket.emit("users:online:v2", this._createSuccessResponse({ users: onlineUsers }));
       } catch (error) {
-        logger.error(
-          `Error getting online users for ${user.username}: ${error.message}`
-        );
+        logger.error(`Error getting online users for ${user.username}: ${error.message}`);
         socket.emit(
           "error",
-          this._createErrorResponse(
-            "GET_USERS_ERROR",
-            "Failed to get online users"
-          )
+          this._createErrorResponse("GET_USERS_ERROR", "Failed to get online users"),
         );
       }
     });
@@ -897,17 +821,15 @@ export class SocketCore {
     // Disconnect handler
     socket.on("disconnect", (reason) => {
       try {
-        logger.info(
-          `User disconnected: ${user.username} (${socket.id}), reason: ${reason}`
-        );
+        logger.info(`User disconnected: ${user.username} (${socket.id}), reason: ${reason}`);
 
         // Update session activity on disconnection (final activity update)
-        this._updateSocketSessionActivity(socket).catch(error => {
+        this._updateSocketSessionActivity(socket).catch((error) => {
           logger.warn(`Failed to update session activity on disconnection: ${error.message}`);
         });
-        
+
         // Track socket disconnection in session
-        this._trackSocketDisconnection(socket).catch(error => {
+        this._trackSocketDisconnection(socket).catch((error) => {
           logger.warn(`Failed to track socket disconnection: ${error.message}`);
         });
 
@@ -919,17 +841,13 @@ export class SocketCore {
 
         logger.debug(`Cleanup completed for ${user.username} (${socket.id})`);
       } catch (error) {
-        logger.error(
-          `Error during socket disconnect cleanup: ${error.message}`
-        );
+        logger.error(`Error during socket disconnect cleanup: ${error.message}`);
       }
     });
 
     // Error handler
     socket.on("error", (error) => {
-      logger.error(
-        `Socket error for ${user.username} (${socket.id}): ${error.message}`
-      );
+      logger.error(`Socket error for ${user.username} (${socket.id}): ${error.message}`);
     });
   }
 
@@ -945,9 +863,7 @@ export class SocketCore {
         handler.setup(this.io, socket, user, this.connectionManager);
         logger.debug(`Setup specialized handler ${name} for ${user.username}`);
       } catch (error) {
-        logger.error(
-          `Error setting up handler ${name} for ${user.username}: ${error.message}`
-        );
+        logger.error(`Error setting up handler ${name} for ${user.username}: ${error.message}`);
       }
     }
   }
@@ -959,14 +875,8 @@ export class SocketCore {
   _broadcastOnlineUsers() {
     try {
       const onlineUsers = this.connectionManager.getOnlineUsersList();
-      this.io.emit(
-        "users:online",
-        this._createSuccessResponse({ users: onlineUsers })
-      );
-      this.io.emit(
-        "users:online:v2",
-        this._createSuccessResponse({ users: onlineUsers })
-      );
+      this.io.emit("users:online", this._createSuccessResponse({ users: onlineUsers }));
+      this.io.emit("users:online:v2", this._createSuccessResponse({ users: onlineUsers }));
     } catch (error) {
       logger.error("Error broadcasting online users:", error);
     }
@@ -1186,13 +1096,11 @@ export class SocketCore {
           data,
           filter,
         },
-        "Data update"
+        "Data update",
       );
 
       this.io.to(targetRoom).emit("data:update", updateData);
-      logger.debug(
-        `Broadcasted data update of type ${type} to room ${targetRoom}`
-      );
+      logger.debug(`Broadcasted data update of type ${type} to room ${targetRoom}`);
     } catch (error) {
       logger.error(`Error broadcasting data update: ${error.message}`);
     }
@@ -1215,9 +1123,7 @@ export class SocketCore {
       userIds.forEach((userId) => {
         if (this.connectionManager.isUserConnected(userId)) {
           this.io.to(`user:${userId}`).emit("notification:new", notification);
-          this.io
-            .to(`user:${userId}`)
-            .emit("notification:new:v2", notificationData);
+          this.io.to(`user:${userId}`).emit("notification:new:v2", notificationData);
         }
       });
 

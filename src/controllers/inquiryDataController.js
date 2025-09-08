@@ -7,9 +7,7 @@ const MAX_DOWNLOAD_ROWS = 50000;
 
 function decryptQuery(encryptedQuery) {
   try {
-    const decoded = Buffer.from(String(encryptedQuery), "base64").toString(
-      "utf8"
-    );
+    const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
     return decodeURIComponent(decoded);
   } catch (err) {
     throw new Error("Invalid encrypted query format");
@@ -36,8 +34,7 @@ function validateQuery(query) {
   ];
   const padded = ` ${s} `;
   for (const k of blocked) {
-    if (padded.includes(k))
-      return { isValid: false, error: "Query contains disallowed keywords" };
+    if (padded.includes(k)) return { isValid: false, error: "Query contains disallowed keywords" };
   }
   return { isValid: true };
 }
@@ -48,11 +45,7 @@ function getRbacCondition(user) {
     if (!user || !user.role) return null;
     const role = String(user.role);
     // Unrestricted roles
-    if (
-      role === "super_admin" ||
-      role === "co_admin" ||
-      role === "kantor_pusat"
-    ) {
+    if (role === "super_admin" || role === "co_admin" || role === "kantor_pusat") {
       return null;
     }
     // Kanwil restriction
@@ -104,9 +97,7 @@ function applyRbacToQuery(rawSql, user) {
 
   // Determine insertion point (before GROUP BY / HAVING / ORDER BY / LIMIT if present)
   let insertAt = sql.length;
-  const candidates = [idxGroup, idxHaving, idxOrder, idxLimit].filter(
-    (i) => i >= 0
-  );
+  const candidates = [idxGroup, idxHaving, idxOrder, idxLimit].filter((i) => i >= 0);
   if (candidates.length > 0) {
     insertAt = Math.min(...candidates);
   }
@@ -167,14 +158,12 @@ async function runPaged(rawSql, page, pageSize) {
   const safePage = Math.max(1, parseInt(page) || 1);
   const safePageSize = Math.max(
     1,
-    Math.min(parseInt(pageSize) || DEFAULT_JSON_PAGE_SIZE, MAX_JSON_PAGE_SIZE)
+    Math.min(parseInt(pageSize) || DEFAULT_JSON_PAGE_SIZE, MAX_JSON_PAGE_SIZE),
   );
   const offset = (safePage - 1) * safePageSize;
 
   // Count
-  const countSql = `SELECT COUNT(*) AS cnt FROM (${stripTrailingOrderBy(
-    rawSql
-  )}) AS t`;
+  const countSql = `SELECT COUNT(*) AS cnt FROM (${stripTrailingOrderBy(rawSql)}) AS t`;
 
   const start = Date.now();
   const [countRows] = await sequelizeMonev2025.query(countSql, { raw: true });
@@ -195,12 +184,8 @@ async function runGrandTotals(rawSql, columns) {
   if (!Array.isArray(columns) || columns.length === 0) return {};
   const cols = columns.filter(isSummableColumn);
   if (cols.length === 0) return {};
-  const selects = cols
-    .map((c) => `SUM(COALESCE(t.${c}, 0)) AS ${c}`)
-    .join(", ");
-  const totalsSql = `SELECT ${selects} FROM (${stripTrailingOrderBy(
-    rawSql
-  )}) AS t`;
+  const selects = cols.map((c) => `SUM(COALESCE(t.${c}, 0)) AS ${c}`).join(", ");
+  const totalsSql = `SELECT ${selects} FROM (${stripTrailingOrderBy(rawSql)}) AS t`;
   const [rows] = await sequelizeMonev2025.query(totalsSql, { raw: true });
   const row = Array.isArray(rows) && rows.length ? rows[0] : {};
   const totals = {};
@@ -244,9 +229,7 @@ export const postInquiryQuery = async (req, res) => {
       pageSize = DEFAULT_JSON_PAGE_SIZE,
     } = req.body || {};
     if (!encryptedQuery) {
-      return res
-        .status(400)
-        .json({ success: false, error: "Encrypted query is required" });
+      return res.status(400).json({ success: false, error: "Encrypted query is required" });
     }
 
     let rawSql = decryptQuery(encryptedQuery);
@@ -260,35 +243,24 @@ export const postInquiryQuery = async (req, res) => {
       rawSql = applyRbacToQuery(rawSql, req.user);
     } catch (rbacErr) {
       const status = rbacErr.statusCode || 403;
-      return res
-        .status(status)
-        .json({ success: false, error: rbacErr.message || "Access denied" });
+      return res.status(status).json({ success: false, error: rbacErr.message || "Access denied" });
     }
 
     if (format === "csv") {
       const { data, columns } = await runWithCap(rawSql, MAX_DOWNLOAD_ROWS);
       const csv = toCsv(data, columns);
       res.setHeader("Content-Type", "text/csv");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="query_result_${Date.now()}.csv"`
-      );
+      res.setHeader("Content-Disposition", `attachment; filename="query_result_${Date.now()}.csv"`);
       return res.status(200).send(csv);
     }
 
     if (format === "excel") {
       const result = await runWithCap(rawSql, MAX_DOWNLOAD_ROWS);
-      return res
-        .status(200)
-        .json({ success: true, ...result, format: "excel" });
+      return res.status(200).json({ success: true, ...result, format: "excel" });
     }
 
     // Default: JSON with pagination + grand totals across all rows
-    const { data, columns, totalCount, executionTime } = await runPaged(
-      rawSql,
-      page,
-      pageSize
-    );
+    const { data, columns, totalCount, executionTime } = await runPaged(rawSql, page, pageSize);
     const grandTotals = await runGrandTotals(rawSql, columns);
     const response = {
       success: true,
@@ -308,9 +280,7 @@ export const postInquiryQuery = async (req, res) => {
       message: err.message,
       stack: err.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, error: err.message || "Internal server error" });
+    return res.status(500).json({ success: false, error: err.message || "Internal server error" });
   }
 };
 
@@ -323,9 +293,7 @@ export const getInquiryHealth = async (req, res) => {
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
-    return res
-      .status(500)
-      .json({ success: false, error: "Database connection failed" });
+    return res.status(500).json({ success: false, error: "Database connection failed" });
   }
 };
 

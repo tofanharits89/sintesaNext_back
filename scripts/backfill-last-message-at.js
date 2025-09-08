@@ -41,13 +41,14 @@ async function main() {
            GROUP BY conversation_id
          ) m ON m.conversation_id = c.id
          SET c.last_message_at = IFNULL(m.last_ts, c.created_at)`,
-        { transaction: t }
+        { transaction: t },
       );
 
       // For MySQL: metadata is OkPacket; for other dialects, result may carry counts
-      const affected = (metadata && (metadata.affectedRows || metadata.changedRows))
-        || (Array.isArray(result) ? result.length : 0)
-        || 0;
+      const affected =
+        (metadata && (metadata.affectedRows || metadata.changedRows)) ||
+        (Array.isArray(result) ? result.length : 0) ||
+        0;
       console.log(`[backfill] Completed. Rows affected (approx): ${affected}`);
     });
   } catch (err) {
@@ -59,4 +60,3 @@ async function main() {
 }
 
 main();
-

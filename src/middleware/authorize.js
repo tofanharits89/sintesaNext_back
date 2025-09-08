@@ -18,7 +18,7 @@ export const authorize = (module, action) => {
       // Check permission
       if (!hasPermission(req.user.role, module, action)) {
         logger.warn(
-          `Access denied for user ${req.user.username} (${req.user.role}) to ${module}:${action}`
+          `Access denied for user ${req.user.username} (${req.user.role}) to ${module}:${action}`,
         );
         return res.status(403).json({
           success: false,
@@ -56,7 +56,7 @@ export const requireRole = (...roles) => {
         logger.warn(
           `Access denied for user ${req.user.username} (${
             req.user.role
-          }). Required roles: ${roles.join(", ")}`
+          }). Required roles: ${roles.join(", ")}`,
         );
         return res.status(403).json({
           success: false,
@@ -95,7 +95,7 @@ export const authorizeOwnerOrAdmin = (userIdParam = "id") => {
 
       if (!isOwner && !isAdmin) {
         logger.warn(
-          `Access denied for user ${req.user.username} to resource owned by user ${resourceUserId}`
+          `Access denied for user ${req.user.username} to resource owned by user ${resourceUserId}`,
         );
         return res.status(403).json({
           success: false,
@@ -105,9 +105,7 @@ export const authorizeOwnerOrAdmin = (userIdParam = "id") => {
 
       next();
     } catch (error) {
-      logger.error(
-        `Owner/Admin authorization middleware error: ${error.message}`
-      );
+      logger.error(`Owner/Admin authorization middleware error: ${error.message}`);
       return res.status(500).json({
         success: false,
         message: "Internal server error",

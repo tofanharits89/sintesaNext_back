@@ -53,22 +53,19 @@ const Message = sequelize.define(
     read_status: {
       type: DataTypes.JSON,
       allowNull: true,
-      comment:
-        "Stores read status per participant as JSON object: {userId: timestamp}",
+      comment: "Stores read status per participant as JSON object: {userId: timestamp}",
       defaultValue: {},
     },
     opened_status: {
       type: DataTypes.JSON,
       allowNull: true,
-      comment:
-        "Stores opened status per participant as JSON object: {userId: timestamp}",
+      comment: "Stores opened status per participant as JSON object: {userId: timestamp}",
       defaultValue: {},
     },
     delivered_status: {
       type: DataTypes.JSON,
       allowNull: true,
-      comment:
-        "Stores delivered status per participant as JSON object: {userId: timestamp}",
+      comment: "Stores delivered status per participant as JSON object: {userId: timestamp}",
       defaultValue: {},
     },
   },
@@ -94,7 +91,7 @@ const Message = sequelize.define(
         name: "idx_messages_conv_created",
       },
     ],
-  }
+  },
 );
 
 export default Message;

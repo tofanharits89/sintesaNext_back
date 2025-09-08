@@ -38,7 +38,7 @@ const User = sequelize.define(
         "kantor_pusat",
         "kanwil_djpb",
         "kppn",
-        "lainnya"
+        "lainnya",
       ),
       allowNull: false,
       defaultValue: "lainnya",
@@ -90,11 +90,7 @@ const User = sequelize.define(
       },
       beforeUpdate: async (user) => {
         // Only hash if password has changed and is not already hashed
-        if (
-          user.changed("password") &&
-          user.password &&
-          !user.password.startsWith("$2a$")
-        ) {
+        if (user.changed("password") && user.password && !user.password.startsWith("$2a$")) {
           user.password = await hashPassword(user.password);
         }
       },
@@ -102,7 +98,7 @@ const User = sequelize.define(
     // Remove manual indexes - unique constraints on username/email automatically create indexes
     // Foreign key constraints also automatically create indexes
     // This reduces total index count to stay under MySQL's 64 index limit
-  }
+  },
 );
 
 // Instance methods

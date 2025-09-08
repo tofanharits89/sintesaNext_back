@@ -21,9 +21,7 @@ describe("Auth: lockout/backoff", () => {
   });
 
   function toCookieHeader(cookiesArr) {
-    const arr = Array.isArray(cookiesArr)
-      ? cookiesArr
-      : [cookiesArr].filter(Boolean);
+    const arr = Array.isArray(cookiesArr) ? cookiesArr : [cookiesArr].filter(Boolean);
     return arr.map((c) => String(c).split(";")[0]).join("; ");
   }
 
@@ -46,9 +44,7 @@ describe("Auth: lockout/backoff", () => {
       status: "active",
     });
 
-    const { token: csrfToken, cookieHeader: csrfCookieHeader } = await getCsrf(
-      agent
-    );
+    const { token: csrfToken, cookieHeader: csrfCookieHeader } = await getCsrf(agent);
 
     // 1st wrong attempt
     await agent
@@ -87,8 +83,7 @@ describe("Auth: lockout/backoff", () => {
 
     // Successful login should reset attempts/lock
     // Get a fresh CSRF token after state change
-    const { token: csrfToken3, cookieHeader: csrfCookieHeader3 } =
-      await getCsrf(agent);
+    const { token: csrfToken3, cookieHeader: csrfCookieHeader3 } = await getCsrf(agent);
 
     const successRes = await agent
       .post("/api/v1/auth/login")

@@ -47,7 +47,7 @@ const UserLoginHistory = sequelize.define(
         fields: ["login_timestamp"],
       },
     ],
-  }
+  },
 );
 
 export default UserLoginHistory;

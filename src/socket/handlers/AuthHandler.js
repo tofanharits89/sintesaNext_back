@@ -2,14 +2,8 @@ import { verifyAccessToken } from "../../utils/jwt.js";
 import { extractSocketToken } from "../../utils/tokenExtractor.js";
 import { User } from "../../models/index.js";
 import { SessionService } from "../../services/sessionService.js";
-import {
-  authRecoveryManager,
-  authErrorReporter,
-} from "../../utils/auth-recovery.js";
-import {
-  AuthenticationError,
-  AUTH_ERROR_CATEGORIES,
-} from "../../utils/auth-fallback.js";
+import { authRecoveryManager, authErrorReporter } from "../../utils/auth-recovery.js";
+import { AuthenticationError, AUTH_ERROR_CATEGORIES } from "../../utils/auth-fallback.js";
 import logger from "../../config/logger.js";
 
 /**
@@ -63,32 +57,26 @@ export class AuthHandler {
 
           if (isFromLoginPage) {
             // Use debug level for expected login page connections
-            logger.debug(
-              `Connection attempt without token from login page (${clientAddress})`,
-              {
-                userAgent,
-                referer,
-                handshakeAuth: socket.handshake.auth,
-                hasCookies: !!socket.handshake.headers.cookie,
-              }
-            );
+            logger.debug(`Connection attempt without token from login page (${clientAddress})`, {
+              userAgent,
+              referer,
+              handshakeAuth: socket.handshake.auth,
+              hasCookies: !!socket.handshake.headers.cookie,
+            });
           } else {
             // Use warn level for unexpected unauthenticated connections
-            logger.warn(
-              `Connection attempt without token from ${clientAddress}`,
-              {
-                userAgent,
-                referer,
-                handshakeAuth: socket.handshake.auth,
-                hasCookies: !!socket.handshake.headers.cookie,
-              }
-            );
+            logger.warn(`Connection attempt without token from ${clientAddress}`, {
+              userAgent,
+              referer,
+              handshakeAuth: socket.handshake.auth,
+              hasCookies: !!socket.handshake.headers.cookie,
+            });
           }
 
           const err = new Error("AUTH_REQUIRED");
           err.data = this.createErrorResponse(
             "AUTH_REQUIRED",
-            "Authentication token required"
+            "Authentication token required",
           ).error;
           return next(err);
         }
@@ -103,7 +91,7 @@ export class AuthHandler {
           token,
           socketId,
           clientAddress,
-          userAgent
+          userAgent,
         );
 
         // Validate user status
@@ -114,20 +102,14 @@ export class AuthHandler {
             currentStatus: user.status,
           });
 
-          logger.warn(
-            `Inactive user connection attempt from ${clientAddress}`,
-            {
-              userId: user.id,
-              username: user.username,
-              status: user.status,
-            }
-          );
+          logger.warn(`Inactive user connection attempt from ${clientAddress}`, {
+            userId: user.id,
+            username: user.username,
+            status: user.status,
+          });
 
           const err = new Error("USER_INACTIVE");
-          err.data = this.createErrorResponse(
-            "USER_INACTIVE",
-            "User account is inactive"
-          ).error;
+          err.data = this.createErrorResponse("USER_INACTIVE", "User account is inactive").error;
           return next(err);
         }
 
@@ -138,13 +120,11 @@ export class AuthHandler {
             username: user.username,
           });
 
-          logger.warn(
-            `User ${user.username} blocked due to excessive connection attempts`
-          );
+          logger.warn(`User ${user.username} blocked due to excessive connection attempts`);
           const err = new Error("TOO_MANY_ATTEMPTS");
           err.data = this.createErrorResponse(
             "TOO_MANY_ATTEMPTS",
-            "Too many connection attempts. Please try again later."
+            "Too many connection attempts. Please try again later.",
           ).error;
           return next(err);
         }
@@ -169,27 +149,21 @@ export class AuthHandler {
           authDurationMs: authDuration,
         });
 
-        logger.info(
-          `Authentication successful for ${user.username} (${socketId})`,
-          {
-            socketId,
-            userId: user.id,
-            role: user.role,
-            authDuration,
-          }
-        );
+        logger.info(`Authentication successful for ${user.username} (${socketId})`, {
+          socketId,
+          userId: user.id,
+          role: user.role,
+          authDuration,
+        });
 
         next();
       } catch (error) {
         const authDuration = Date.now() - startTime;
-        this.logError(
-          `Unexpected authentication error for socket ${socketId}`,
-          {
-            error: error.message,
-            errorType: error.constructor.name,
-            authDurationMs: authDuration,
-          }
-        );
+        this.logError(`Unexpected authentication error for socket ${socketId}`, {
+          error: error.message,
+          errorType: error.constructor.name,
+          authDurationMs: authDuration,
+        });
 
         // Report the error for analytics and monitoring
         authErrorReporter.reportError(error, {
@@ -200,22 +174,16 @@ export class AuthHandler {
           sessionId: socketId,
         });
 
-        logger.error(
-          `Socket authentication error for ${socketId}: ${error.message}`,
-          {
-            error: error.stack,
-            socketId,
-            clientAddress,
-            authDuration,
-            errorReported: true,
-          }
-        );
+        logger.error(`Socket authentication error for ${socketId}: ${error.message}`, {
+          error: error.stack,
+          socketId,
+          clientAddress,
+          authDuration,
+          errorReported: true,
+        });
 
         const err = new Error("AUTH_ERROR");
-        err.data = this.createErrorResponse(
-          "AUTH_ERROR",
-          "Authentication failed"
-        ).error;
+        err.data = this.createErrorResponse("AUTH_ERROR", "Authentication failed").error;
         return next(err);
       }
     };
@@ -230,13 +198,8 @@ export class AuthHandler {
     // Set up handshake timeout
     const handshakeTimeout = setTimeout(() => {
       if (this.handshakeTimeouts.has(socket.id)) {
-        logger.warn(
-          `Handshake timeout for user ${user.username} (${socket.id})`
-        );
-        socket.emit(
-          "error",
-          this.createErrorResponse("HANDSHAKE_TIMEOUT", "Handshake timeout")
-        );
+        logger.warn(`Handshake timeout for user ${user.username} (${socket.id})`);
+        socket.emit("error", this.createErrorResponse("HANDSHAKE_TIMEOUT", "Handshake timeout"));
         socket.disconnect(true);
       }
     }, this.options.handshakeTimeout);
@@ -246,10 +209,7 @@ export class AuthHandler {
     // Enhanced handshake handler
     socket.on("handshake:request", (data) => {
       try {
-        this.logDebug(
-          `Handshake request from ${user.username} (${socket.id})`,
-          data
-        );
+        this.logDebug(`Handshake request from ${user.username} (${socket.id})`, data);
 
         // Clear handshake timeout
         if (this.handshakeTimeouts.has(socket.id)) {
@@ -264,8 +224,8 @@ export class AuthHandler {
             "error",
             this.createErrorResponse(
               "RATE_LIMIT_EXCEEDED",
-              "Rate limit exceeded for handshake requests"
-            )
+              "Rate limit exceeded for handshake requests",
+            ),
           );
           return;
         }
@@ -276,7 +236,7 @@ export class AuthHandler {
           this.logError(`Invalid input for ${socket.id}`, validation.error);
           socket.emit(
             "handshake:response",
-            this.createErrorResponse("INVALID_INPUT", validation.error)
+            this.createErrorResponse("INVALID_INPUT", validation.error),
           );
           return;
         }
@@ -293,11 +253,7 @@ export class AuthHandler {
 
         this.logDebug(`Authentication state for ${socket.id}`, authState);
 
-        if (
-          socket.userId &&
-          socket.user &&
-          connectionManager.hasSocket(socket.id)
-        ) {
+        if (socket.userId && socket.user && connectionManager.hasSocket(socket.id)) {
           const successResponse = this.createSuccessResponse(
             {
               serverId: socket.id,
@@ -305,12 +261,12 @@ export class AuthHandler {
               username: user.username,
               serverTime: new Date().toISOString(),
             },
-            "Socket ready for messaging"
+            "Socket ready for messaging",
           );
 
           this.logDebug(
             `Handshake successful for ${user.username} (${socket.id})`,
-            successResponse
+            successResponse,
           );
           socket.emit("handshake:response", successResponse);
 
@@ -318,20 +274,17 @@ export class AuthHandler {
         } else {
           const errorResponse = this.createErrorResponse(
             "SOCKET_NOT_READY",
-            "Socket not properly authenticated"
+            "Socket not properly authenticated",
           );
           this.logError(`Socket not ready for ${socket.id}`, authState);
           socket.emit("handshake:response", errorResponse);
         }
       } catch (error) {
-        this.logError(
-          `Handshake error for ${user.username} (${socket.id})`,
-          error.message
-        );
+        this.logError(`Handshake error for ${user.username} (${socket.id})`, error.message);
         logger.error(`Handshake error for ${user.username}: ${error.message}`);
         socket.emit(
           "handshake:response",
-          this.createErrorResponse("HANDSHAKE_ERROR", "Handshake failed")
+          this.createErrorResponse("HANDSHAKE_ERROR", "Handshake failed"),
         );
       }
     });
@@ -371,12 +324,8 @@ export class AuthHandler {
         userId: decoded.userId,
         username: decoded.username,
         role: decoded.role,
-        iat: decoded.iat
-          ? new Date(decoded.iat * 1000).toISOString()
-          : "not set",
-        exp: decoded.exp
-          ? new Date(decoded.exp * 1000).toISOString()
-          : "not set",
+        iat: decoded.iat ? new Date(decoded.iat * 1000).toISOString() : "not set",
+        exp: decoded.exp ? new Date(decoded.exp * 1000).toISOString() : "not set",
       });
 
       // Validate active session for this token
@@ -397,9 +346,7 @@ export class AuthHandler {
           status: user.status,
         });
       } else {
-        this.logError(
-          `User not found in database for userId: ${decoded.userId}`
-        );
+        this.logError(`User not found in database for userId: ${decoded.userId}`);
       }
     } catch (tokenError) {
       this.logError("Token verification failed", {
@@ -407,9 +354,7 @@ export class AuthHandler {
         errorType: tokenError.constructor.name,
         tokenLength: token.length,
         tokenStructure:
-          token.split(".").length === 3
-            ? "valid JWT structure"
-            : "invalid JWT structure",
+          token.split(".").length === 3 ? "valid JWT structure" : "invalid JWT structure",
       });
 
       // Attempt authentication recovery
@@ -420,10 +365,8 @@ export class AuthHandler {
         const authError = new AuthenticationError(
           tokenError.message,
           AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
-          tokenError.name === "TokenExpiredError"
-            ? "EXPIRED"
-            : "INVALID_SIGNATURE",
-          true
+          tokenError.name === "TokenExpiredError" ? "EXPIRED" : "INVALID_SIGNATURE",
+          true,
         );
 
         // Create request-like object for recovery
@@ -444,7 +387,7 @@ export class AuthHandler {
             allowGuest: false, // Sockets typically need authenticated users
             allowAnonymous: false,
             socketConnection: true,
-          }
+          },
         );
 
         if (recoveryResult.success) {
@@ -488,22 +431,16 @@ export class AuthHandler {
           sessionId: socketId,
         });
 
-        logger.warn(
-          `Invalid token from ${clientAddress}: ${tokenError.message}`,
-          {
-            userAgent,
-            tokenError: tokenError.message,
-            tokenLength: token.length,
-            recoveryAttempted: true,
-            recoveryFailed: recoveryError.message,
-          }
-        );
+        logger.warn(`Invalid token from ${clientAddress}: ${tokenError.message}`, {
+          userAgent,
+          tokenError: tokenError.message,
+          tokenLength: token.length,
+          recoveryAttempted: true,
+          recoveryFailed: recoveryError.message,
+        });
 
         const err = new Error("INVALID_TOKEN");
-        err.data = this.createErrorResponse(
-          "INVALID_TOKEN",
-          "Invalid authentication token"
-        ).error;
+        err.data = this.createErrorResponse("INVALID_TOKEN", "Invalid authentication token").error;
         throw err;
       }
     }
@@ -520,10 +457,7 @@ export class AuthHandler {
       });
 
       const err = new Error("USER_NOT_FOUND");
-      err.data = this.createErrorResponse(
-        "USER_NOT_FOUND",
-        "User not found"
-      ).error;
+      err.data = this.createErrorResponse("USER_NOT_FOUND", "User not found").error;
       throw err;
     }
 
@@ -548,18 +482,12 @@ export class AuthHandler {
     const attempts = this.connectionAttempts.get(userId);
 
     // Check if user is currently blocked
-    if (
-      attempts.blocked &&
-      now - attempts.lastAttempt < this.options.connectionBlockDuration
-    ) {
+    if (attempts.blocked && now - attempts.lastAttempt < this.options.connectionBlockDuration) {
       return false;
     }
 
     // Reset if block duration has passed
-    if (
-      attempts.blocked &&
-      now - attempts.lastAttempt >= this.options.connectionBlockDuration
-    ) {
+    if (attempts.blocked && now - attempts.lastAttempt >= this.options.connectionBlockDuration) {
       attempts.blocked = false;
       attempts.count = 1;
       attempts.lastAttempt = now;
@@ -574,9 +502,7 @@ export class AuthHandler {
 
       if (attempts.count > this.options.maxConnectionAttempts) {
         attempts.blocked = true;
-        logger.warn(
-          `User ${userId} blocked due to excessive connection attempts`
-        );
+        logger.warn(`User ${userId} blocked due to excessive connection attempts`);
         return false;
       }
     } else {
@@ -615,10 +541,7 @@ export class AuthHandler {
     try {
       // Clean up stale connection attempts
       for (const [userId, attempts] of this.connectionAttempts.entries()) {
-        if (
-          now - attempts.lastAttempt >
-          this.options.connectionBlockDuration * 2
-        ) {
+        if (now - attempts.lastAttempt > this.options.connectionBlockDuration * 2) {
           this.connectionAttempts.delete(userId);
           cleanedCount++;
         }
@@ -634,9 +557,7 @@ export class AuthHandler {
       }
 
       if (cleanedCount > 0) {
-        this.logDebug(
-          `Periodic auth cleanup removed ${cleanedCount} stale entries`
-        );
+        this.logDebug(`Periodic auth cleanup removed ${cleanedCount} stale entries`);
       }
     } catch (error) {
       logger.error("Error during periodic auth cleanup:", error);
@@ -721,9 +642,7 @@ export class AuthHandler {
   getAuthStats() {
     return {
       connectionAttempts: this.connectionAttempts.size,
-      blockedUsers: Array.from(this.connectionAttempts.values()).filter(
-        (a) => a.blocked
-      ).length,
+      blockedUsers: Array.from(this.connectionAttempts.values()).filter((a) => a.blocked).length,
       activeHandshakes: this.handshakeTimeouts.size,
       timestamp: new Date().toISOString(),
     };

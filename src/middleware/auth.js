@@ -20,14 +20,11 @@ export const authenticate = async (req, res, next) => {
     const extracted = extractHttpToken(req);
     let token = extracted.token;
 
-    logger.debug(
-      `[Auth Debug] Authentication attempt for ${req.method} ${req.originalUrl}`,
-      {
-        hasToken: !!token,
-        tokenSource: extracted.source,
-        userAgent: req.headers["user-agent"],
-      }
-    );
+    logger.debug(`[Auth Debug] Authentication attempt for ${req.method} ${req.originalUrl}`, {
+      hasToken: !!token,
+      tokenSource: extracted.source,
+      userAgent: req.headers["user-agent"],
+    });
 
     if (!token) {
       logger.warn("[Auth Debug] No token found in header or cookies");
@@ -54,8 +51,7 @@ export const authenticate = async (req, res, next) => {
         payload = validation.payload;
       } catch (err) {
         // Attempt automatic refresh if token expired
-        const isExpired =
-          err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
+        const isExpired = err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
         if (isExpired) {
           try {
             const refreshToken = req.cookies?.refreshToken;
@@ -65,8 +61,7 @@ export const authenticate = async (req, res, next) => {
 
             const decodedRefresh = await verifyRefreshToken(refreshToken);
             // Validate refresh session
-            const refreshSession =
-              await SessionService.getSessionByRefreshToken(refreshToken);
+            const refreshSession = await SessionService.getSessionByRefreshToken(refreshToken);
             if (!refreshSession) {
               throw new Error("Refresh session not found");
             }
@@ -77,8 +72,8 @@ export const authenticate = async (req, res, next) => {
               const fpIp = Array.isArray(xffHeader)
                 ? xffHeader[0]
                 : typeof xffHeader === "string"
-                ? xffHeader.split(",")[0].trim()
-                : req.ip;
+                  ? xffHeader.split(",")[0].trim()
+                  : req.ip;
               const fpUa = req.headers["user-agent"] || "";
               const currentFp = crypto
                 .createHash("sha256")
@@ -120,14 +115,8 @@ export const authenticate = async (req, res, next) => {
             // Update session tokens and extend expiry
             await SessionService.updateSession(refreshSession.id, {
               // Stop writing raw token fields; store only hashes
-              token_hash: crypto
-                .createHash("sha256")
-                .update(newAccessToken)
-                .digest("hex"),
-              refresh_token_hash: crypto
-                .createHash("sha256")
-                .update(newRefreshToken)
-                .digest("hex"),
+              token_hash: crypto.createHash("sha256").update(newAccessToken).digest("hex"),
+              refresh_token_hash: crypto.createHash("sha256").update(newRefreshToken).digest("hex"),
               last_activity: new Date(),
               expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
             });
@@ -158,9 +147,7 @@ export const authenticate = async (req, res, next) => {
 
             logger.info("[Auth Debug] Access token auto-refreshed");
           } catch (refreshErr) {
-            logger.warn(
-              `[Auth Debug] Auto-refresh failed: ${refreshErr.message}`
-            );
+            logger.warn(`[Auth Debug] Auto-refresh failed: ${refreshErr.message}`);
             return next(new AuthenticationError("Invalid or expired token"));
           }
         } else {
@@ -214,12 +201,9 @@ export const authenticate = async (req, res, next) => {
       return next(new AuthenticationError("Invalid or expired token"));
     }
   } catch (error) {
-    logger.error(
-      `[Auth Debug] Authentication middleware error: ${error.message}`,
-      {
-        stack: error.stack,
-      }
-    );
+    logger.error(`[Auth Debug] Authentication middleware error: ${error.message}`, {
+      stack: error.stack,
+    });
     if (error instanceof AuthenticationError) {
       return next(error);
     }

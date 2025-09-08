@@ -5,11 +5,7 @@
  * for socket authentication failures
  */
 
-import {
-  generateAccessToken,
-  generateRefreshToken,
-  verifyRefreshToken,
-} from "./jwt.js";
+import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "./jwt.js";
 import { verifyAccessToken as extractAndValidateToken } from "./jwt.js";
 import { AuthenticationError, AUTH_ERROR_CATEGORIES } from "./auth-fallback.js";
 
@@ -34,14 +30,10 @@ export class AuthRecoveryManager {
   createLogger() {
     const debugMode = this.options.debugMode;
     return {
-      info: (msg, data = {}) =>
-        debugMode && console.log(`🔄 [AUTH-RECOVERY] ${msg}`, data),
-      success: (msg, data = {}) =>
-        debugMode && console.log(`✅ [AUTH-RECOVERY] ${msg}`, data),
-      error: (msg, data = {}) =>
-        debugMode && console.log(`❌ [AUTH-RECOVERY] ${msg}`, data),
-      warn: (msg, data = {}) =>
-        debugMode && console.log(`⚠️  [AUTH-RECOVERY] ${msg}`, data),
+      info: (msg, data = {}) => debugMode && console.log(`🔄 [AUTH-RECOVERY] ${msg}`, data),
+      success: (msg, data = {}) => debugMode && console.log(`✅ [AUTH-RECOVERY] ${msg}`, data),
+      error: (msg, data = {}) => debugMode && console.log(`❌ [AUTH-RECOVERY] ${msg}`, data),
+      warn: (msg, data = {}) => debugMode && console.log(`⚠️  [AUTH-RECOVERY] ${msg}`, data),
     };
   }
 
@@ -71,7 +63,7 @@ export class AuthRecoveryManager {
         AUTH_ERROR_CATEGORIES.SYSTEM_ERROR,
         "MAX_RETRIES_EXCEEDED",
         false,
-        ["Clear browser cache and cookies", "Contact system administrator"]
+        ["Clear browser cache and cookies", "Contact system administrator"],
       );
     }
 
@@ -79,10 +71,7 @@ export class AuthRecoveryManager {
 
     try {
       // Strategy 1: Token refresh if available
-      if (
-        this.options.enableTokenRefresh &&
-        this.canAttemptTokenRefresh(originalError)
-      ) {
+      if (this.options.enableTokenRefresh && this.canAttemptTokenRefresh(originalError)) {
         this.log.info("Attempting token refresh recovery");
         const refreshResult = await this.attemptTokenRefresh(request, context);
         if (refreshResult.success) {
@@ -94,10 +83,7 @@ export class AuthRecoveryManager {
 
       // Strategy 2: Alternative token sources
       this.log.info("Attempting alternative token source recovery");
-      const altSourceResult = await this.attemptAlternativeTokenSources(
-        request,
-        context
-      );
+      const altSourceResult = await this.attemptAlternativeTokenSources(request, context);
       if (altSourceResult.success) {
         this.log.success("Alternative token source recovery successful");
         this.recoveryAttempts.delete(sessionId);
@@ -117,11 +103,7 @@ export class AuthRecoveryManager {
 
       // Strategy 4: Graceful degradation
       this.log.info("Attempting graceful degradation");
-      const degradedResult = await this.attemptGracefulDegradation(
-        request,
-        context,
-        originalError
-      );
+      const degradedResult = await this.attemptGracefulDegradation(request, context, originalError);
       if (degradedResult.success) {
         this.log.success("Graceful degradation successful");
         this.recoveryAttempts.delete(sessionId);
@@ -140,11 +122,7 @@ export class AuthRecoveryManager {
       // If this was our last attempt, provide detailed error
       if (attempts + 1 >= this.options.maxRetryAttempts) {
         this.recoveryAttempts.delete(sessionId);
-        throw this.createDetailedError(
-          originalError,
-          attempts + 1,
-          recoveryError
-        );
+        throw this.createDetailedError(originalError, attempts + 1, recoveryError);
       }
 
       // Wait before next attempt
@@ -344,9 +322,7 @@ export class AuthRecoveryManager {
     }
 
     if (originalError.type === "INVALID_SIGNATURE") {
-      suggestions.unshift(
-        "Server configuration may have changed - try logging out and back in"
-      );
+      suggestions.unshift("Server configuration may have changed - try logging out and back in");
     }
 
     return new AuthenticationError(
@@ -360,7 +336,7 @@ export class AuthRecoveryManager {
         recoveryAttempts: attempts,
         recoveryError: recoveryError?.message,
         timestamp: new Date().toISOString(),
-      }
+      },
     );
   }
 
@@ -383,7 +359,7 @@ export class AuthRecoveryManager {
       activeSessions: this.recoveryAttempts.size,
       totalAttempts: Array.from(this.recoveryAttempts.values()).reduce(
         (sum, attempts) => sum + attempts,
-        0
+        0,
       ),
     };
   }
@@ -477,8 +453,7 @@ export class AuthErrorReporter {
 
     for (const [key, data] of this.errorMetrics.entries()) {
       const [category, type] = key.split("-");
-      stats.errorsByCategory[category] =
-        (stats.errorsByCategory[category] || 0) + data.count;
+      stats.errorsByCategory[category] = (stats.errorsByCategory[category] || 0) + data.count;
       stats.errorsByType[type] = (stats.errorsByType[type] || 0) + data.count;
     }
 

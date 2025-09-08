@@ -30,7 +30,7 @@ async function main() {
   if (!fileArg) {
     console.error("Error: missing path to .sql file as first argument");
     console.error(
-      "Example: node backendNEx/scripts/run-sql-migration.js backendNEx/migrations/011-update-message-indexes.sql"
+      "Example: node backendNEx/scripts/run-sql-migration.js backendNEx/migrations/011-update-message-indexes.sql",
     );
     process.exit(1);
   }
@@ -44,8 +44,7 @@ async function main() {
   const sql = fs.readFileSync(filePath, "utf8");
 
   // Prefer discrete DB_* envs; fallback to DATABASE_URL if provided
-  const { DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, DATABASE_URL } =
-    process.env;
+  const { DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, DATABASE_URL } = process.env;
 
   let connectionConfig;
 
@@ -67,12 +66,8 @@ async function main() {
       dateStrings: true,
     };
   } else {
-    console.error(
-      "Error: database connection details not found in environment variables."
-    );
-    console.error(
-      "Provide DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME or DATABASE_URL."
-    );
+    console.error("Error: database connection details not found in environment variables.");
+    console.error("Provide DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME or DATABASE_URL.");
     process.exit(1);
   }
 
@@ -105,7 +100,7 @@ async function main() {
     console.error("Migration failed:", err.message);
     // Optionally print a slice of the SQL where error happened
     console.error(
-      "Tip: Ensure the database user has privileges to drop/create indexes and that you target the correct schema (DB_NAME)."
+      "Tip: Ensure the database user has privileges to drop/create indexes and that you target the correct schema (DB_NAME).",
     );
     process.exit(2);
   } finally {

@@ -125,18 +125,10 @@ export class NotificationHandler {
     // Enhanced notification creation handler with proper validation
     socket.on("notification:create", async (data) => {
       try {
-        if (
-          !this.connectionManager.checkRateLimit(
-            socket.id,
-            "notification:create"
-          )
-        ) {
+        if (!this.connectionManager.checkRateLimit(socket.id, "notification:create")) {
           socket.emit(
             "error",
-            this.createErrorResponse(
-              "RATE_LIMIT_EXCEEDED",
-              "Rate limit exceeded"
-            )
+            this.createErrorResponse("RATE_LIMIT_EXCEEDED", "Rate limit exceeded"),
           );
           return;
         }
@@ -147,8 +139,8 @@ export class NotificationHandler {
             "notification:error",
             this.createErrorResponse(
               "PERMISSION_DENIED",
-              "You do not have permission to create notifications"
-            )
+              "You do not have permission to create notifications",
+            ),
           );
           return;
         }
@@ -158,7 +150,7 @@ export class NotificationHandler {
         if (!validation.isValid) {
           socket.emit(
             "notification:error",
-            this.createErrorResponse("INVALID_INPUT", validation.error)
+            this.createErrorResponse("INVALID_INPUT", validation.error),
           );
           return;
         }
@@ -168,8 +160,7 @@ export class NotificationHandler {
         // Normalize recipients: allow 'all' or array of usernames or userIds
         let normalizedRecipients = "all";
         if (Array.isArray(recipients) && recipients.length > 0) {
-          const looksLikeUUID = (s) =>
-            typeof s === "string" && /^[0-9a-fA-F-]{36}$/.test(s);
+          const looksLikeUUID = (s) => typeof s === "string" && /^[0-9a-fA-F-]{36}$/.test(s);
           if (recipients.every((r) => looksLikeUUID(r))) {
             normalizedRecipients = recipients;
           } else {
@@ -188,8 +179,7 @@ export class NotificationHandler {
           type: type || "info",
           priority: priority || "medium",
           sender_id: user.id,
-          recipients:
-            normalizedRecipients === "all" ? "all" : normalizedRecipients,
+          recipients: normalizedRecipients === "all" ? "all" : normalizedRecipients,
           expires_at: expiresAt ? new Date(expiresAt) : null,
         });
 
@@ -210,20 +200,14 @@ export class NotificationHandler {
 
         socket.emit(
           "notification:created",
-          this.createSuccessResponse(
-            payload,
-            "Notification created successfully"
-          )
+          this.createSuccessResponse(payload, "Notification created successfully"),
         );
         logger.info(`Notification created by ${user.username}`);
       } catch (error) {
         logger.error(`Notification create error: ${error.message}`);
         socket.emit(
           "notification:error",
-          this.createErrorResponse(
-            "NOTIFICATION_ERROR",
-            "Failed to create notification"
-          )
+          this.createErrorResponse("NOTIFICATION_ERROR", "Failed to create notification"),
         );
       }
     });
@@ -231,25 +215,17 @@ export class NotificationHandler {
     // Enhanced data subscription handler
     socket.on("data:subscribe", (data) => {
       try {
-        if (
-          !this.connectionManager.checkRateLimit(socket.id, "data:subscribe")
-        ) {
+        if (!this.connectionManager.checkRateLimit(socket.id, "data:subscribe")) {
           socket.emit(
             "error",
-            this.createErrorResponse(
-              "RATE_LIMIT_EXCEEDED",
-              "Rate limit exceeded"
-            )
+            this.createErrorResponse("RATE_LIMIT_EXCEEDED", "Rate limit exceeded"),
           );
           return;
         }
 
         const validation = this.validateInput(data, ["channel"]);
         if (!validation.isValid) {
-          socket.emit(
-            "error",
-            this.createErrorResponse("INVALID_INPUT", validation.error)
-          );
+          socket.emit("error", this.createErrorResponse("INVALID_INPUT", validation.error));
           return;
         }
 
@@ -262,8 +238,8 @@ export class NotificationHandler {
             "error",
             this.createErrorResponse(
               "PERMISSION_DENIED",
-              "You do not have permission to access this channel"
-            )
+              "You do not have permission to access this channel",
+            ),
           );
           return;
         }
@@ -274,22 +250,14 @@ export class NotificationHandler {
 
         socket.emit(
           "data:subscribed",
-          this.createSuccessResponse(
-            { channel },
-            `Subscribed to ${channel} channel`
-          )
+          this.createSuccessResponse({ channel }, `Subscribed to ${channel} channel`),
         );
         logger.info(`User ${user.username} subscribed to ${channel} channel`);
       } catch (error) {
-        logger.error(
-          `Data subscription error for ${user.username}: ${error.message}`
-        );
+        logger.error(`Data subscription error for ${user.username}: ${error.message}`);
         socket.emit(
           "error",
-          this.createErrorResponse(
-            "SUBSCRIPTION_ERROR",
-            "Failed to subscribe to channel"
-          )
+          this.createErrorResponse("SUBSCRIPTION_ERROR", "Failed to subscribe to channel"),
         );
       }
     });
@@ -297,9 +265,7 @@ export class NotificationHandler {
     // Note: Login notifications are handled in authController.js during actual login attempts
     // We don't broadcast login notifications here to avoid false notifications on socket reconnections/page refreshes
 
-    logger.debug(
-      `Notification handlers registered for user ${user.username} (${socket.id})`
-    );
+    logger.debug(`Notification handlers registered for user ${user.username} (${socket.id})`);
   }
 
   /**
@@ -315,10 +281,7 @@ export class NotificationHandler {
       if (recipients === "all") {
         // Phase-in approach: emit both old and new formats for backward compatibility
         this.io.emit("notification:new", notification); // Legacy format (raw object)
-        this.io.emit(
-          "notification:new:v2",
-          this.createSuccessResponse(notification)
-        ); // New format (wrapped)
+        this.io.emit("notification:new:v2", this.createSuccessResponse(notification)); // New format (wrapped)
         logger.debug("Broadcasted notification to all users");
       } else if (Array.isArray(recipients)) {
         let sentCount = 0;
@@ -331,10 +294,7 @@ export class NotificationHandler {
             this.io.to(`user:${userId}`).emit("notification:new", notification); // Legacy format (raw object)
             this.io
               .to(`user:${userId}`)
-              .emit(
-                "notification:new:v2",
-                this.createSuccessResponse(notification)
-              ); // New format (wrapped)
+              .emit("notification:new:v2", this.createSuccessResponse(notification)); // New format (wrapped)
             sentCount++;
           }
         });
@@ -373,13 +333,11 @@ export class NotificationHandler {
           data,
           filter,
         },
-        "Data update"
+        "Data update",
       );
 
       this.io.to(targetRoom).emit("data:update", updateData);
-      logger.debug(
-        `Broadcasted data update of type ${type} to room ${targetRoom}`
-      );
+      logger.debug(`Broadcasted data update of type ${type} to room ${targetRoom}`);
     } catch (error) {
       logger.error(`Error broadcasting data update: ${error.message}`);
     }
@@ -407,9 +365,7 @@ export class NotificationHandler {
         if (this.connectionManager.isUserConnected(userId)) {
           // Phase-in approach: emit both old and new formats for backward compatibility
           this.io.to(`user:${userId}`).emit("notification:new", notification); // Legacy format (raw object)
-          this.io
-            .to(`user:${userId}`)
-            .emit("notification:new:v2", notificationData); // New format (wrapped)
+          this.io.to(`user:${userId}`).emit("notification:new:v2", notificationData); // New format (wrapped)
           sentCount++;
         }
       });
@@ -450,10 +406,7 @@ export class NotificationHandler {
 
       // Broadcast to all connected users
       this.io.emit("user:login", loginNotification);
-      this.io.emit(
-        "user:login:v2",
-        this.createSuccessResponse(loginNotification)
-      );
+      this.io.emit("user:login:v2", this.createSuccessResponse(loginNotification));
 
       logger.debug(`Broadcasted login notification for user ${user.username}`);
     } catch (error) {
@@ -477,9 +430,7 @@ export class NotificationHandler {
       this.io.emit("users:online", onlineUsers); // Old format for backward compatibility
       this.io.emit("users:online:v2", this.createSuccessResponse(onlineUsers)); // New format with success response
 
-      logger.debug(
-        `Broadcasted online users list (${onlineUsers.length} users)`
-      );
+      logger.debug(`Broadcasted online users list (${onlineUsers.length} users)`);
     } catch (error) {
       logger.error(`Error broadcasting online users: ${error.message}`);
     }
@@ -495,9 +446,7 @@ export class NotificationHandler {
 
       logger.debug(`Handled disconnect notification for user ${user.username}`);
     } catch (error) {
-      logger.error(
-        `Error handling user disconnect notification: ${error.message}`
-      );
+      logger.error(`Error handling user disconnect notification: ${error.message}`);
     }
   }
 

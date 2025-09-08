@@ -34,9 +34,10 @@ async function main() {
     console.error("Migration failed:", err);
     process.exit(1);
   } finally {
-    try { await sequelize.close(); } catch {}
+    try {
+      await sequelize.close();
+    } catch {}
   }
 }
 
 main();
-

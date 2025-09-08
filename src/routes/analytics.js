@@ -19,7 +19,7 @@ router.get(
   "/login-stats/weekly",
   authenticate,
   requireRole("super_admin", "co_admin"),
-  getWeeklyLoginStats
+  getWeeklyLoginStats,
 );
 
 /**
@@ -38,7 +38,7 @@ router.get(
   "/menu-usage/top",
   authenticate,
   requireRole("super_admin", "co_admin"),
-  getTopMenuUsage
+  getTopMenuUsage,
 );
 
 /**
@@ -46,11 +46,6 @@ router.get(
  * @desc Get detailed login history with pagination
  * @access Private (super_admin, co_admin only)
  */
-router.get(
-  "/login-history",
-  authenticate,
-  requireRole("super_admin", "co_admin"),
-  getLoginHistory
-);
+router.get("/login-history", authenticate, requireRole("super_admin", "co_admin"), getLoginHistory);
 
 export default router;

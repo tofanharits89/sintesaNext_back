@@ -1,8 +1,5 @@
 import express from "express";
-import {
-  getAllCarisatker,
-  getCarisatkerByCode,
-} from "../controllers/carisatkerController.js";
+import { getAllCarisatker, getCarisatkerByCode } from "../controllers/carisatkerController.js";
 import { authenticate } from "../middleware/auth.js";
 import {
   validateGetAllCarisatker,
@@ -22,12 +19,7 @@ router.use(authenticate);
  * @query {string} search - Optional search term for kdsatker or nmsatker
  * @query {number} limit - Optional limit for results (default: 20, max: 100)
  */
-router.get(
-  "/",
-  validateGetAllCarisatker,
-  handleValidationErrors,
-  getAllCarisatker
-);
+router.get("/", validateGetAllCarisatker, handleValidationErrors, getAllCarisatker);
 
 /**
  * @route GET /api/v1/carisatker/:kdsatker
@@ -35,11 +27,6 @@ router.get(
  * @access Private (requires authentication)
  * @param {string} kdsatker - The carisatker code
  */
-router.get(
-  "/:kdsatker",
-  validateGetCarisatkerByCode,
-  handleValidationErrors,
-  getCarisatkerByCode
-);
+router.get("/:kdsatker", validateGetCarisatkerByCode, handleValidationErrors, getCarisatkerByCode);
 
 export default router;

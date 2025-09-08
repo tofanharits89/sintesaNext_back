@@ -51,20 +51,14 @@ async function disconnectUserSocketsImpl(userId, reason = "SESSION_REVOKED") {
         });
         socket.disconnect(true);
       } catch (e) {
-        logger.warn(
-          `Failed to disconnect socket ${socket.id} for user ${userId}: ${e.message}`
-        );
+        logger.warn(`Failed to disconnect socket ${socket.id} for user ${userId}: ${e.message}`);
       }
     }
 
-    logger.info(
-      `Disconnected ${userSockets.length} socket(s) for user ${userId} due to ${reason}`
-    );
+    logger.info(`Disconnected ${userSockets.length} socket(s) for user ${userId} due to ${reason}`);
     return true;
   } catch (error) {
-    logger.error(
-      `disconnectUserSockets error for user ${userId}: ${error.message}`
-    );
+    logger.error(`disconnectUserSockets error for user ${userId}: ${error.message}`);
     return false;
   }
 }
@@ -203,10 +197,7 @@ export class SessionService {
       await session.update(updates);
 
       // Invalidate cache entries
-      this.invalidateSessionCache(
-        session.token_hash,
-        session.refresh_token_hash
-      );
+      this.invalidateSessionCache(session.token_hash, session.refresh_token_hash);
 
       logger.debug(`Session updated and cache invalidated: ${sessionId}`);
       return session;
@@ -221,9 +212,8 @@ export class SessionService {
    */
   static async updateSessionActivity(tokenOrHash) {
     try {
-      const isHex64 = (s) =>
-        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
-      
+      const isHex64 = (s) => typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+
       const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
       const now = new Date();
 
@@ -235,7 +225,7 @@ export class SessionService {
             token_hash: tokenHash,
             is_active: true,
           },
-        }
+        },
       );
 
       if (updatedCount > 0) {
@@ -256,8 +246,7 @@ export class SessionService {
    * Invalidate session cache
    */
   static invalidateSessionCache(tokenOrHash, refreshTokenOrHash) {
-    const isHex64 = (s) =>
-      typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+    const isHex64 = (s) => typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
 
     if (tokenOrHash) {
       const tokenKey = `session:token:${
@@ -269,9 +258,7 @@ export class SessionService {
 
     if (refreshTokenOrHash) {
       const refreshKey = `session:refresh:${
-        isHex64(refreshTokenOrHash)
-          ? refreshTokenOrHash
-          : sha256Hex(refreshTokenOrHash)
+        isHex64(refreshTokenOrHash) ? refreshTokenOrHash : sha256Hex(refreshTokenOrHash)
       }`;
       sessionCache.del(refreshKey);
       cacheStats.deletes++;
@@ -292,21 +279,13 @@ export class SessionService {
       await session.update({ is_active: false });
 
       // Clean up cache
-      this.invalidateSessionCache(
-        session.token_hash,
-        session.refresh_token_hash
-      );
+      this.invalidateSessionCache(session.token_hash, session.refresh_token_hash);
 
       // Proactively disconnect any active sockets for this user
       try {
-        await SessionService.disconnectUserSockets(
-          session.user_id,
-          "SESSION_REVOKED"
-        );
+        await SessionService.disconnectUserSockets(session.user_id, "SESSION_REVOKED");
       } catch (e) {
-        logger.warn(
-          `Failed to disconnect sockets for user ${session.user_id}: ${e.message}`
-        );
+        logger.warn(`Failed to disconnect sockets for user ${session.user_id}: ${e.message}`);
       }
 
       logger.info(`Session deactivated: ${sessionId}`);
@@ -329,25 +308,24 @@ export class SessionService {
    */
   static async trackSocketConnection(tokenOrHash, socketId) {
     try {
-      const isHex64 = (s) =>
-        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
-      
+      const isHex64 = (s) => typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+
       const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
       const now = new Date();
 
       // Update session with socket connection info
       const [updatedCount] = await Session.update(
-        { 
+        {
           last_activity: now,
           socket_connected: true,
-          socket_id: socketId
+          socket_id: socketId,
         },
         {
           where: {
             token_hash: tokenHash,
             is_active: true,
           },
-        }
+        },
       );
 
       if (updatedCount > 0) {
@@ -369,25 +347,24 @@ export class SessionService {
    */
   static async trackSocketDisconnection(tokenOrHash) {
     try {
-      const isHex64 = (s) =>
-        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
-      
+      const isHex64 = (s) => typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+
       const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
       const now = new Date();
 
       // Update session to mark socket as disconnected
       const [updatedCount] = await Session.update(
-        { 
+        {
           last_activity: now,
           socket_connected: false,
-          socket_id: null
+          socket_id: null,
         },
         {
           where: {
             token_hash: tokenHash,
             is_active: true,
           },
-        }
+        },
       );
 
       if (updatedCount > 0) {
@@ -413,7 +390,7 @@ export class SessionService {
         where: {
           is_active: true,
           socket_connected: true,
-          socket_id: { [Op.ne]: null }
+          socket_id: { [Op.ne]: null },
         },
         include: [
           {
@@ -460,39 +437,43 @@ export class SessionService {
       }
 
       // Import SocketCore to check active connections
-      const { SocketCore } = await import('../socket/core/SocketCore.js');
+      const { SocketCore } = await import("../socket/core/SocketCore.js");
       const socketCore = SocketCore.getInstance();
-      
+
       // Filter out sessions with active socket connections
       const expiredSessions = [];
       const protectedSessions = [];
-      
+
       for (const session of potentiallyExpiredSessions) {
         // Check if user has active socket connections
         const hasActiveConnection = socketCore && socketCore.isUserConnected(session.user_id);
-        
+
         if (hasActiveConnection) {
           // User has active socket connection, protect this session
           protectedSessions.push(session);
-          logger.debug(`Protecting session for user ${session.user_id} due to active socket connection`);
+          logger.debug(
+            `Protecting session for user ${session.user_id} due to active socket connection`,
+          );
         } else {
           // No active connection, mark for cleanup
           expiredSessions.push(session);
         }
       }
-      
+
       // Update last_activity for protected sessions to prevent future cleanup
       if (protectedSessions.length > 0) {
-        const protectedIds = protectedSessions.map(s => s.id);
+        const protectedIds = protectedSessions.map((s) => s.id);
         await Session.update(
           { last_activity: now },
           {
             where: {
-              id: { [Op.in]: protectedIds }
-            }
-          }
+              id: { [Op.in]: protectedIds },
+            },
+          },
         );
-        logger.info(`Protected ${protectedSessions.length} sessions with active socket connections`);
+        logger.info(
+          `Protected ${protectedSessions.length} sessions with active socket connections`,
+        );
       }
 
       if (expiredSessions.length === 0) {
@@ -502,10 +483,7 @@ export class SessionService {
 
       // Clean up cache for expired sessions
       expiredSessions.forEach((session) => {
-        this.invalidateSessionCache(
-          session.token_hash,
-          session.refresh_token_hash
-        );
+        this.invalidateSessionCache(session.token_hash, session.refresh_token_hash);
       });
 
       // Deactivate expired sessions
@@ -517,21 +495,17 @@ export class SessionService {
               [Op.in]: expiredSessions.map((s) => s.id),
             },
           },
-        }
+        },
       );
 
       // Proactively disconnect sockets for users with expired sessions
       try {
-        const userIds = Array.from(
-          new Set(expiredSessions.map((s) => s.user_id).filter(Boolean))
-        );
+        const userIds = Array.from(new Set(expiredSessions.map((s) => s.user_id).filter(Boolean)));
         for (const uid of userIds) {
           await SessionService.disconnectUserSockets(uid, "SESSION_EXPIRED");
         }
       } catch (e) {
-        logger.warn(
-          `Failed to disconnect sockets for expired sessions: ${e.message}`
-        );
+        logger.warn(`Failed to disconnect sockets for expired sessions: ${e.message}`);
       }
 
       logger.info(`Cleaned up ${cleanedCount[0]} expired sessions`);
@@ -578,16 +552,14 @@ export class SessionService {
           [
             Session.sequelize.fn(
               "COUNT",
-              Session.sequelize.literal("CASE WHEN is_active = true THEN 1 END")
+              Session.sequelize.literal("CASE WHEN is_active = true THEN 1 END"),
             ),
             "active",
           ],
           [
             Session.sequelize.fn(
               "COUNT",
-              Session.sequelize.literal(
-                "CASE WHEN expires_at > NOW() THEN 1 END"
-              )
+              Session.sequelize.literal("CASE WHEN expires_at > NOW() THEN 1 END"),
             ),
             "valid",
           ],
@@ -623,13 +595,16 @@ export class SessionService {
  */
 export const initSessionCleanup = () => {
   // Clean up expired sessions every 30 minutes
-  setInterval(async () => {
-    try {
-      await SessionService.cleanupExpiredSessions();
-    } catch (error) {
-      logger.error(`Scheduled session cleanup failed: ${error.message}`);
-    }
-  }, 30 * 60 * 1000); // 30 minutes
+  setInterval(
+    async () => {
+      try {
+        await SessionService.cleanupExpiredSessions();
+      } catch (error) {
+        logger.error(`Scheduled session cleanup failed: ${error.message}`);
+      }
+    },
+    30 * 60 * 1000,
+  ); // 30 minutes
 
   // Clean up old sessions daily at 2 AM
   const scheduleOldSessionCleanup = () => {
@@ -648,15 +623,16 @@ export const initSessionCleanup = () => {
       }
 
       // Schedule next cleanup in 24 hours
-      setInterval(async () => {
-        try {
-          await SessionService.cleanupOldSessions();
-        } catch (error) {
-          logger.error(
-            `Scheduled old session cleanup failed: ${error.message}`
-          );
-        }
-      }, 24 * 60 * 60 * 1000); // 24 hours
+      setInterval(
+        async () => {
+          try {
+            await SessionService.cleanupOldSessions();
+          } catch (error) {
+            logger.error(`Scheduled old session cleanup failed: ${error.message}`);
+          }
+        },
+        24 * 60 * 60 * 1000,
+      ); // 24 hours
     }, msUntil2AM);
   };
 

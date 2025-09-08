@@ -20,8 +20,7 @@ router.get("/status", authenticate, async (req, res) => {
 
 router.get("/qr", authenticate, async (req, res) => {
   const qr = getLastQr();
-  if (!qr)
-    return res.status(404).json({ success: false, error: "No QR available" });
+  if (!qr) return res.status(404).json({ success: false, error: "No QR available" });
   return res.json({ success: true, data: { qr } });
 });
 
@@ -44,11 +43,7 @@ function getRbacCondition(user) {
   try {
     if (!user || !user.role) return null;
     const role = String(user.role);
-    if (
-      role === "super_admin" ||
-      role === "co_admin" ||
-      role === "kantor_pusat"
-    ) {
+    if (role === "super_admin" || role === "co_admin" || role === "kantor_pusat") {
       return null;
     }
     if (role === "kanwil_djpb") {
@@ -86,9 +81,7 @@ function applyRbacToQuery(rawSql, user) {
   const idxLimit = lower.search(/\blimit\b/);
   const idxHaving = lower.search(/\bhaving\b/);
   let insertAt = sql.length;
-  const candidates = [idxGroup, idxHaving, idxOrder, idxLimit].filter(
-    (i) => i >= 0
-  );
+  const candidates = [idxGroup, idxHaving, idxOrder, idxLimit].filter((i) => i >= 0);
   if (candidates.length > 0) insertAt = Math.min(...candidates);
   const idxWhere = lower.search(/\bwhere\b/);
   const hasWhere = idxWhere >= 0 && idxWhere < insertAt;
@@ -100,8 +93,7 @@ function applyRbacToQuery(rawSql, user) {
 
 function validateQuery(query) {
   const s = (query || "").toLowerCase().trim();
-  if (!s.startsWith("select"))
-    return { isValid: false, error: "Only SELECT queries are allowed" };
+  if (!s.startsWith("select")) return { isValid: false, error: "Only SELECT queries are allowed" };
   const blocked = [
     " drop ",
     " delete ",
@@ -117,8 +109,7 @@ function validateQuery(query) {
   ];
   const padded = ` ${s} `;
   for (const k of blocked) {
-    if (padded.includes(k))
-      return { isValid: false, error: "Query contains disallowed keywords" };
+    if (padded.includes(k)) return { isValid: false, error: "Query contains disallowed keywords" };
   }
   return { isValid: true };
 }
@@ -131,9 +122,7 @@ async function runWithCapRbac(rawSql, user, cap = 50000) {
     throw err;
   }
   const sqlWithRbac = applyRbacToQuery(rawSql, user);
-  const finalSql = /\blimit\b/i.test(sqlWithRbac)
-    ? sqlWithRbac
-    : `${sqlWithRbac} LIMIT ${cap}`;
+  const finalSql = /\blimit\b/i.test(sqlWithRbac) ? sqlWithRbac : `${sqlWithRbac} LIMIT ${cap}`;
   const [rows] = await sequelize.query(finalSql, { raw: true });
   const data = Array.isArray(rows) ? rows : [];
   const columns = data.length ? Object.keys(data[0]) : [];
@@ -149,9 +138,7 @@ async function runWithCap(rawSql, cap = 50000, user = null) {
     throw err;
   }
   const sqlWithRbac = user ? applyRbacToQuery(rawSql, user) : rawSql;
-  const finalSql = /\blimit\b/i.test(sqlWithRbac)
-    ? sqlWithRbac
-    : `${sqlWithRbac} LIMIT ${cap}`;
+  const finalSql = /\blimit\b/i.test(sqlWithRbac) ? sqlWithRbac : `${sqlWithRbac} LIMIT ${cap}`;
   const [rows] = await sequelize.query(finalSql, { raw: true });
   const data = Array.isArray(rows) ? rows : [];
   const columns = data.length ? Object.keys(data[0]) : [];
@@ -160,33 +147,18 @@ async function runWithCap(rawSql, cap = 50000, user = null) {
 
 router.post("/send", authenticate, async (req, res) => {
   try {
-    const {
-      encryptedQuery,
-      fileType = "csv",
-      phone,
-      reportParams,
-      caption,
-    } = req.body || {};
+    const { encryptedQuery, fileType = "csv", phone, reportParams, caption } = req.body || {};
     if (!encryptedQuery)
-      return res
-        .status(400)
-        .json({ success: false, error: "encryptedQuery is required" });
-    if (!phone)
-      return res
-        .status(400)
-        .json({ success: false, error: "phone is required" });
+      return res.status(400).json({ success: false, error: "encryptedQuery is required" });
+    if (!phone) return res.status(400).json({ success: false, error: "phone is required" });
 
     // Decrypt query the same way as controller
     let rawSql;
     try {
-      const decoded = Buffer.from(String(encryptedQuery), "base64").toString(
-        "utf8"
-      );
+      const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
       rawSql = decodeURIComponent(decoded);
     } catch {
-      return res
-        .status(400)
-        .json({ success: false, error: "Invalid encryptedQuery" });
+      return res.status(400).json({ success: false, error: "Invalid encryptedQuery" });
     }
 
     // Execute query (server-side cap)
@@ -209,22 +181,17 @@ router.post("/send", authenticate, async (req, res) => {
       XLSX.utils.book_append_sheet(wb, ws, "Inquiry Data");
       const xlsxBuffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
       buffer = Buffer.from(xlsxBuffer);
-      mime =
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       filename = `inquiry_${reportParams?.tipeLaporan || "data"}_${
         reportParams?.tahun || ""
       }_${Date.now()}.xlsx`;
     } else {
-      return res
-        .status(400)
-        .json({ success: false, error: "Unsupported fileType" });
+      return res.status(400).json({ success: false, error: "Unsupported fileType" });
     }
 
     const capText =
       caption ||
-      `Inquiry Data Belanja (${reportParams?.tahun || ""} • ${
-        reportParams?.tipeLaporan || ""
-      })`;
+      `Inquiry Data Belanja (${reportParams?.tahun || ""} • ${reportParams?.tipeLaporan || ""})`;
 
     const sendResult = await sendBufferAsMedia({
       phone,
@@ -236,9 +203,7 @@ router.post("/send", authenticate, async (req, res) => {
 
     return res.json({ success: true, data: sendResult });
   } catch (err) {
-    return res
-      .status(500)
-      .json({ success: false, error: err.message || "Server error" });
+    return res.status(500).json({ success: false, error: err.message || "Server error" });
   }
 });
 

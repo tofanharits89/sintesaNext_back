@@ -1,8 +1,8 @@
-import { validationResult } from 'express-validator';
-import { ValidationError } from '../utils/standardErrors.js';
-import { createErrorResponse } from '../utils/responseUtils.js';
-import { createUserFriendlyError } from '../utils/errorHandling.js';
-import logger from '../config/logger.js';
+import { validationResult } from "express-validator";
+import { ValidationError } from "../utils/standardErrors.js";
+import { createErrorResponse } from "../utils/responseUtils.js";
+import { createUserFriendlyError } from "../utils/errorHandling.js";
+import logger from "../config/logger.js";
 
 /**
  * Validation error handler middleware for express-validator
@@ -10,10 +10,10 @@ import logger from '../config/logger.js';
  */
 export function handleValidationErrors(req, res, next) {
   const errors = validationResult(req);
-  
+
   if (!errors.isEmpty()) {
     const validationErrors = errors.array();
-    
+
     // Create ValidationError using the first error as primary
     const primaryError = validationErrors[0];
     const validationError = new ValidationError(
@@ -21,23 +21,23 @@ export function handleValidationErrors(req, res, next) {
       primaryError.path || primaryError.param,
       {
         validationErrors: validationErrors,
-        errorCount: validationErrors.length
-      }
+        errorCount: validationErrors.length,
+      },
     );
-    
+
     // Log validation error
-    logger.warn('Validation Error:', {
+    logger.warn("Validation Error:", {
       path: req.path,
       method: req.method,
       errors: validationErrors,
-      userAgent: req.headers['user-agent'],
-      ip: req.ip
+      userAgent: req.headers["user-agent"],
+      ip: req.ip,
     });
-    
+
     // Pass to error handler
     return next(validationError);
   }
-  
+
   next();
 }
 
@@ -47,28 +47,28 @@ export function handleValidationErrors(req, res, next) {
  */
 export function handleDetailedValidationErrors(req, res, next) {
   const errors = validationResult(req);
-  
+
   if (!errors.isEmpty()) {
     const validationErrors = errors.array();
-    
+
     // Group errors by field
     const errorsByField = validationErrors.reduce((acc, error) => {
-      const field = error.path || error.param || 'unknown';
+      const field = error.path || error.param || "unknown";
       if (!acc[field]) {
         acc[field] = [];
       }
       acc[field].push({
         message: error.msg,
         value: error.value,
-        location: error.location
+        location: error.location,
       });
       return acc;
     }, {});
-    
+
     // Create primary error message
     const fieldCount = Object.keys(errorsByField).length;
     const totalErrors = validationErrors.length;
-    
+
     let primaryMessage;
     if (fieldCount === 1) {
       const fieldName = Object.keys(errorsByField)[0];
@@ -76,7 +76,7 @@ export function handleDetailedValidationErrors(req, res, next) {
     } else {
       primaryMessage = `Validation failed for ${fieldCount} field(s) with ${totalErrors} error(s)`;
     }
-    
+
     const validationError = new ValidationError(
       primaryMessage,
       fieldCount === 1 ? Object.keys(errorsByField)[0] : null,
@@ -84,24 +84,24 @@ export function handleDetailedValidationErrors(req, res, next) {
         validationErrors: validationErrors,
         errorsByField: errorsByField,
         fieldCount: fieldCount,
-        totalErrors: totalErrors
-      }
+        totalErrors: totalErrors,
+      },
     );
-    
+
     // Log detailed validation error
-    logger.warn('Detailed Validation Error:', {
+    logger.warn("Detailed Validation Error:", {
       path: req.path,
       method: req.method,
       errorsByField: errorsByField,
       fieldCount: fieldCount,
       totalErrors: totalErrors,
-      userAgent: req.headers['user-agent'],
-      ip: req.ip
+      userAgent: req.headers["user-agent"],
+      ip: req.ip,
     });
-    
+
     return next(validationError);
   }
-  
+
   next();
 }
 
@@ -111,44 +111,44 @@ export function handleDetailedValidationErrors(req, res, next) {
  */
 export function quickValidationCheck(req, res, next) {
   const errors = validationResult(req);
-  
+
   if (!errors.isEmpty()) {
     const validationErrors = errors.array();
     const primaryError = validationErrors[0];
-    
+
     // Create user-friendly error message
-    const userFriendlyError = createUserFriendlyError('validation', primaryError.msg, {
+    const userFriendlyError = createUserFriendlyError("validation", primaryError.msg, {
       field: primaryError.path || primaryError.param,
-      validationErrors: validationErrors
+      validationErrors: validationErrors,
     });
-    
+
     // Create error response
     const errorResponse = createErrorResponse(
       userFriendlyError.message,
-      'VALIDATION_ERROR',
+      "VALIDATION_ERROR",
       {
-        type: 'validation',
+        type: "validation",
         field: primaryError.path || primaryError.param,
         validationErrors: validationErrors,
-        errorCount: validationErrors.length
+        errorCount: validationErrors.length,
       },
-      req.id
+      req.id,
     );
-    
+
     // Add additional fields
     errorResponse.path = req.originalUrl || req.path;
     errorResponse.timestamp = new Date().toISOString();
-    
+
     // Log and respond
-    logger.warn('Quick Validation Check Failed:', {
+    logger.warn("Quick Validation Check Failed:", {
       path: req.path,
       method: req.method,
-      errors: validationErrors
+      errors: validationErrors,
     });
-    
+
     return res.status(400).json(errorResponse);
   }
-  
+
   next();
 }
 
@@ -157,11 +157,11 @@ export function quickValidationCheck(req, res, next) {
  * Formats validation errors for consistent display
  */
 export function formatValidationErrors(errors) {
-  return errors.map(error => ({
+  return errors.map((error) => ({
     field: error.path || error.param,
     message: error.msg,
     value: error.value,
-    location: error.location
+    location: error.location,
   }));
 }
 
@@ -170,19 +170,17 @@ export function formatValidationErrors(errors) {
  * Creates validation errors programmatically
  */
 export function createValidationError(field, message, value = null) {
-  return new ValidationError(
-    message,
-    field,
-    {
-      validationErrors: [{
+  return new ValidationError(message, field, {
+    validationErrors: [
+      {
         msg: message,
         param: field,
         path: field,
         value: value,
-        location: 'body'
-      }]
-    }
-  );
+        location: "body",
+      },
+    ],
+  });
 }
 
 /**
@@ -192,12 +190,12 @@ export function createValidationError(field, message, value = null) {
 export function createFieldValidator(fieldName, validator, errorMessage) {
   return (req, res, next) => {
     const value = req.body[fieldName];
-    
+
     if (!validator(value)) {
       const validationError = createValidationError(fieldName, errorMessage, value);
       return next(validationError);
     }
-    
+
     next();
   };
 }
@@ -213,13 +211,13 @@ export function sanitizeAndValidate(sanitizers = []) {
       for (const sanitizer of sanitizers) {
         await sanitizer.run(req);
       }
-      
+
       // Check for validation errors after sanitization
       const errors = validationResult(req);
       if (!errors.isEmpty()) {
         return handleValidationErrors(req, res, next);
       }
-      
+
       next();
     } catch (error) {
       next(error);

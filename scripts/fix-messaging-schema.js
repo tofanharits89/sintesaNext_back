@@ -40,7 +40,7 @@ async function fixMessagingSchema() {
       FROM INFORMATION_SCHEMA.COLUMNS
       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'conversations' AND COLUMN_NAME = 'last_message_at'
     `,
-      [process.env.DB_NAME || "v3_next"]
+      [process.env.DB_NAME || "v3_next"],
     );
 
     if (columns.length === 0) {
@@ -75,7 +75,7 @@ async function fixMessagingSchema() {
       FROM INFORMATION_SCHEMA.COLUMNS
       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'conversation_participants' AND COLUMN_NAME = 'user_type'
     `,
-      [process.env.DB_NAME || "v3_next"]
+      [process.env.DB_NAME || "v3_next"],
     );
 
     if (userTypeColumns.length === 0) {
@@ -83,13 +83,9 @@ async function fixMessagingSchema() {
         ALTER TABLE conversation_participants
         ADD COLUMN user_type ENUM('user', 'admin') DEFAULT 'user'
       `);
-      console.log(
-        "✅ Added user_type column to conversation_participants table"
-      );
+      console.log("✅ Added user_type column to conversation_participants table");
     } else {
-      console.log(
-        "ℹ️ user_type column already exists in conversation_participants"
-      );
+      console.log("ℹ️ user_type column already exists in conversation_participants");
     }
 
     // Verify the schema
@@ -110,15 +106,12 @@ async function fixMessagingSchema() {
     console.log("📊 Schema verification:");
     console.log(
       "  Conversations table columns:",
-      conversationColumns.map((col) => col.Field).join(", ")
+      conversationColumns.map((col) => col.Field).join(", "),
     );
-    console.log(
-      "  Messages table columns:",
-      messageColumns.map((col) => col.Field).join(", ")
-    );
+    console.log("  Messages table columns:", messageColumns.map((col) => col.Field).join(", "));
     console.log(
       "  Participants table columns:",
-      participantColumns.map((col) => col.Field).join(", ")
+      participantColumns.map((col) => col.Field).join(", "),
     );
 
     console.log("🎉 Messaging schema fixed successfully!");

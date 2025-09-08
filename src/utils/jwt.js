@@ -84,9 +84,7 @@ export async function generateAccessToken(user) {
       userId: user.id,
       username: user.username,
       role: user.role || "user",
-      ...(user.fingerprint || user.fpr
-        ? { fpr: user.fingerprint || user.fpr }
-        : {}),
+      ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
     const token = await jwtSignAsync(payload, CONFIG.ACCESS_SECRET, {
       issuer: CONFIG.ISSUER,
@@ -96,10 +94,7 @@ export async function generateAccessToken(user) {
     });
     return { token, expiresIn: CONFIG.ACCESS_EXPIRY };
   } catch (err) {
-    throw new JWTError(
-      JWT_ERROR_TYPES.INVALID,
-      `Failed to generate access token: ${err.message}`
-    );
+    throw new JWTError(JWT_ERROR_TYPES.INVALID, `Failed to generate access token: ${err.message}`);
   }
 }
 
@@ -108,9 +103,7 @@ export async function generateRefreshToken(user) {
     const payload = {
       userId: user.id,
       type: "refresh",
-      ...(user.fingerprint || user.fpr
-        ? { fpr: user.fingerprint || user.fpr }
-        : {}),
+      ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
     const token = await jwtSignAsync(payload, CONFIG.REFRESH_SECRET, {
       issuer: CONFIG.ISSUER,
@@ -120,20 +113,14 @@ export async function generateRefreshToken(user) {
     });
     return { token, expiresIn: CONFIG.REFRESH_EXPIRY };
   } catch (err) {
-    throw new JWTError(
-      JWT_ERROR_TYPES.INVALID,
-      `Failed to generate refresh token: ${err.message}`
-    );
+    throw new JWTError(JWT_ERROR_TYPES.INVALID, `Failed to generate refresh token: ${err.message}`);
   }
 }
 
 export async function verifyAccessToken(token) {
   try {
     if (!token || typeof token !== "string") {
-      throw new JWTError(
-        JWT_ERROR_TYPES.MISSING_TOKEN,
-        "Token is missing or invalid"
-      );
+      throw new JWTError(JWT_ERROR_TYPES.MISSING_TOKEN, "Token is missing or invalid");
     }
     const decoded = await jwtVerifyAsync(token, CONFIG.ACCESS_SECRET, {
       issuer: CONFIG.ISSUER,
@@ -141,10 +128,7 @@ export async function verifyAccessToken(token) {
       algorithms: ["HS256"],
     });
     if (!decoded.userId || !decoded.username) {
-      throw new JWTError(
-        JWT_ERROR_TYPES.INVALID,
-        "Token missing required claims"
-      );
+      throw new JWTError(JWT_ERROR_TYPES.INVALID, "Token missing required claims");
     }
     return {
       valid: true,
@@ -167,10 +151,7 @@ export async function verifyAccessToken(token) {
 export async function verifyRefreshToken(token) {
   try {
     if (!token || typeof token !== "string") {
-      throw new JWTError(
-        JWT_ERROR_TYPES.MISSING_TOKEN,
-        "Refresh token is missing or invalid"
-      );
+      throw new JWTError(JWT_ERROR_TYPES.MISSING_TOKEN, "Refresh token is missing or invalid");
     }
     const decoded = await jwtVerifyAsync(token, CONFIG.REFRESH_SECRET, {
       issuer: CONFIG.ISSUER,
@@ -178,10 +159,7 @@ export async function verifyRefreshToken(token) {
       algorithms: ["HS256"],
     });
     if (decoded.type !== "refresh" || !decoded.userId) {
-      throw new JWTError(
-        JWT_ERROR_TYPES.INVALID,
-        "Token is not a valid refresh token"
-      );
+      throw new JWTError(JWT_ERROR_TYPES.INVALID, "Token is not a valid refresh token");
     }
     return { valid: true, payload: decoded, userId: decoded.userId };
   } catch (error) {

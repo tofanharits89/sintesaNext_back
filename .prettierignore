@@ -1,0 +1,18 @@
+dist/
+coverage/
+node_modules/
+logs/
+scripts/node_modules/
+
+.wwebjs_auth/
+.wwebjs_cache/
+**/*.dmp
+**/*.dat
+**/Cache/**
+**/Code Cache/**
+**/IndexedDB/**
+**/Service Worker/**
+**/Session Storage/**
+package-lock.json
+.env*
+

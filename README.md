@@ -68,7 +68,6 @@ A robust Node.js backend API with JWT authentication, real-time messaging via So
    ```
 
 4. **Set up the database:**
-
    - Create a MySQL database
    - Run migrations (if available)
    - Initialize with sample data (optional)
@@ -181,23 +180,19 @@ npm start
 ## Security Features
 
 1. **JWT Authentication**
-
    - Access tokens (8 hours expiry)
    - Refresh tokens (7 days expiry)
    - Token rotation on refresh
 
 2. **Password Security**
-
    - Bcrypt hashing with salt rounds
    - Password strength validation
 
 3. **Rate Limiting**
-
    - 100 requests per 15 minutes per IP
    - Configurable via environment variables
 
 4. **CORS Protection**
-
    - Whitelist allowed origins
    - Credentials support
 
@@ -317,6 +312,7 @@ API_PREFIX=/api/v1
 - `npm run lint` - ESLint for src/
 
 Testing
+
 - `npm test` - Run Jest (ESM via --experimental-vm-modules)
 - `npm run test:auth` - Test only auth/ folder
 - `npm run test:unit` - Saved Query unit tests
@@ -326,6 +322,7 @@ Testing
 - `npm run test:coverage` - Coverage for Saved Query tests
 
 Data/scripts
+
 - `npm run fetch-admin-data` - Fetch Indonesia admin data
 - `npm run build-wilayah` - Transform wilayah data
 - `npm run migrate:saved-queries` - Run saved queries migration

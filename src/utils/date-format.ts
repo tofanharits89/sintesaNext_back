@@ -67,4 +67,3 @@ export function formatCalendarDate(input: any): string {
     return "—";
   }
 }
-
