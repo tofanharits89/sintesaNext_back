@@ -2,6 +2,14 @@ import { validatePasswordStrength } from "../utils/password.js";
 import { User } from "../models/index.js";
 import logger from "../config/logger.js";
 import { Op } from "sequelize";
+import {
+  ValidationError,
+  AuthenticationError,
+  NotFoundError,
+  DatabaseError,
+  AuthorizationError
+} from "../utils/standardErrors.js";
+import { createControllerError } from "../middleware/errorHandler.js";
 
 /**
  * Convert snake_case database fields to camelCase for frontend
@@ -90,10 +98,7 @@ export const getAllUsers = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Get all users error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw createControllerError(error, 'Failed to retrieve users');
   }
 };
 
@@ -128,10 +133,7 @@ export const getAdminUsers = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Get admin users error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw createControllerError(error, 'Failed to retrieve admin users');
   }
 };
 
@@ -144,10 +146,7 @@ export const getUserById = async (req, res) => {
     const user = await User.findByPk(id);
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
+      throw new NotFoundError('User not found');
     }
 
     // Get user data without password and map fields to frontend format
@@ -159,10 +158,7 @@ export const getUserById = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Get user by ID error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    throw createControllerError(error, 'Failed to retrieve user');
   }
 };
 
@@ -187,38 +183,31 @@ export const createUser = async (req, res) => {
 
     // Validate required fields
     if (!name || !username || !email || !password || !role) {
-      return res.status(400).json({
-        success: false,
-        message: "Name, username, email, password, and role are required",
-      });
+      throw new ValidationError('Missing required fields: name, username, email, password, role');
     }
 
     // Enforce password policy
     const pwd = password || "";
     const { isValid, errors: pwdErrors } = validatePasswordStrength(pwd);
     if (!isValid) {
-      return res.status(400).json({
-        success: false,
-        message: "Password does not meet complexity requirements",
-        errors: pwdErrors,
+      throw new ValidationError('Password does not meet complexity requirements', {
+        details: pwdErrors
       });
     }
 
     // Check if username already exists
     const existingUser = await User.findOne({ where: { username } });
     if (existingUser) {
-      return res.status(400).json({
-        success: false,
-        message: "Username already exists",
+      throw new ValidationError('Username already exists', {
+        field: 'username'
       });
     }
 
     // Check if email already exists
     const existingEmail = await User.findOne({ where: { email } });
     if (existingEmail) {
-      return res.status(400).json({
-        success: false,
-        message: "Email already exists",
+      throw new ValidationError('Email already exists', {
+        field: 'email'
       });
     }
 
@@ -254,10 +243,10 @@ export const createUser = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Create user error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    if (error instanceof ValidationError) {
+      throw error;
+    }
+    throw createControllerError(error, 'Failed to create user');
   }
 };
 
@@ -272,10 +261,7 @@ export const updateUser = async (req, res) => {
     // Check if user exists
     const existingUser = await User.findByPk(id);
     if (!existingUser) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
+      throw new NotFoundError('User not found');
     }
 
     // Don't allow updating certain fields
@@ -315,9 +301,8 @@ export const updateUser = async (req, res) => {
         },
       });
       if (usernameExists) {
-        return res.status(400).json({
-          success: false,
-          message: "Username already exists",
+        throw new ValidationError('Username already exists', {
+          field: 'username'
         });
       }
     }
@@ -331,9 +316,8 @@ export const updateUser = async (req, res) => {
         },
       });
       if (emailExists) {
-        return res.status(400).json({
-          success: false,
-          message: "Email already exists",
+        throw new ValidationError('Email already exists', {
+          field: 'email'
         });
       }
     }
@@ -344,10 +328,8 @@ export const updateUser = async (req, res) => {
         dbUpdates.password
       );
       if (!isValid) {
-        return res.status(400).json({
-          success: false,
-          message: "Password does not meet complexity requirements",
-          errors: pwdErrors,
+        throw new ValidationError('Password does not meet complexity requirements', {
+          details: pwdErrors
         });
       }
     }
@@ -369,10 +351,10 @@ export const updateUser = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Update user error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    if (error instanceof ValidationError || error instanceof NotFoundError) {
+      throw error;
+    }
+    throw createControllerError(error, 'Failed to update user');
   }
 };
 
@@ -386,26 +368,17 @@ export const deleteUser = async (req, res) => {
     // Check if user exists
     const user = await User.findByPk(id);
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
+      throw new NotFoundError('User not found');
     }
 
     // Don't allow deleting super admin
     if (user.role === "super_admin" && req.user.role !== "super_admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Cannot delete super admin user",
-      });
+      throw new AuthorizationError('Cannot delete super admin user');
     }
 
     // Don't allow users to delete themselves
     if (user.id === req.user.id) {
-      return res.status(400).json({
-        success: false,
-        message: "Cannot delete your own account",
-      });
+      throw new ValidationError('Cannot delete your own account');
     }
 
     // Delete user (sessions will be deleted by cascade)
@@ -419,10 +392,10 @@ export const deleteUser = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Delete user error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    if (error instanceof ValidationError || error instanceof NotFoundError || error instanceof AuthorizationError) {
+      throw error;
+    }
+    throw createControllerError(error, 'Failed to delete user');
   }
 };
 
@@ -482,10 +455,7 @@ export const updateProfile = async (req, res) => {
     // Get current user
     const user = await User.findByPk(userId);
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
+      throw new NotFoundError('User not found');
     }
 
     // If updating email, check if it's already taken
@@ -497,9 +467,8 @@ export const updateProfile = async (req, res) => {
         },
       });
       if (emailExists) {
-        return res.status(400).json({
-          success: false,
-          message: "Email already exists",
+        throw new ValidationError('Email already exists', {
+          field: 'email'
         });
       }
     }
@@ -510,10 +479,8 @@ export const updateProfile = async (req, res) => {
         dbUpdates.password
       );
       if (!isValid) {
-        return res.status(400).json({
-          success: false,
-          message: "Password does not meet complexity requirements",
-          errors: pwdErrors,
+        throw new ValidationError('Password does not meet complexity requirements', {
+          details: pwdErrors
         });
       }
     }
@@ -533,9 +500,9 @@ export const updateProfile = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Update profile error: ${error.message}`);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    if (error instanceof ValidationError || error instanceof NotFoundError) {
+      throw error;
+    }
+    throw createControllerError(error, 'Failed to update profile');
   }
 };

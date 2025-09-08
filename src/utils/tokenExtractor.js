@@ -30,8 +30,13 @@ export function extractHttpToken(req) {
     return { token: authHeader.substring(7), source: "header" };
   }
 
-  // 2) Cookies (prefer accessToken)
-  const cookieToken = req.cookies?.accessToken;
+  // 2) Cookies (prefer accessToken) with legacy fallbacks
+  const cookieToken =
+    req.cookies?.accessToken ||
+    req.cookies?.access_token ||
+    req.cookies?.authToken ||
+    req.cookies?.auth_token ||
+    req.cookies?.token;
   if (cookieToken) {
     return { token: cookieToken, source: "cookie" };
   }

@@ -1,7 +1,7 @@
 import { Server } from "socket.io";
 import { verifyAccessToken } from "../../utils/jwt.js";
 import { User } from "../../models/index.js";
-import { SessionService } from "../../services/sessionService.js";
+import SessionService from "../../services/sessionService.js";
 import {
   authRecoveryManager,
   authErrorReporter,
@@ -286,13 +286,18 @@ export class SocketCore {
    * @private
    */
   async _verifyTokenAndUser(socket, token, socketId, clientAddress) {
-    let decoded, user;
+    let decoded, user, refreshedToken = null;
 
     try {
       // Verify JWT token using optimized util
       const { payload } = await verifyAccessToken(token);
       decoded = payload;
       logger.debug(`JWT verification successful for socket ${socketId}`);
+
+      // Check if token is near expiration (within 1 hour)
+      const now = Math.floor(Date.now() / 1000);
+      const timeUntilExpiry = decoded.exp - now;
+      const shouldRefresh = timeUntilExpiry < 3600; // 1 hour
 
       // Validate active session for this token
       const session = await SessionService.getSessionByToken(token);
@@ -309,6 +314,28 @@ export class SocketCore {
       // Check user status
       if (user.status !== "active") {
         throw new Error(`User account is inactive (status: ${user.status})`);
+      }
+
+      // Refresh token if needed and session is still valid
+      if (shouldRefresh && session.status === 'active') {
+        try {
+          const refreshResult = await SessionService.refreshSession(session.id);
+          if (refreshResult && refreshResult.accessToken) {
+            refreshedToken = refreshResult.accessToken;
+            logger.info(`Token refreshed for user ${user.username} (${socketId})`);
+            
+            // Emit token refresh event to client
+            socket.emit('auth:token-refreshed', {
+              success: true,
+              accessToken: refreshedToken,
+              expiresIn: '8h',
+              message: 'Token refreshed successfully'
+            });
+          }
+        } catch (refreshError) {
+          logger.warn(`Failed to refresh token for ${user.username}: ${refreshError.message}`);
+          // Continue with existing token if refresh fails
+        }
       }
     } catch (tokenError) {
       logger.debug(
@@ -371,7 +398,7 @@ export class SocketCore {
       }
     }
 
-    return { user, decoded };
+    return { user, decoded, refreshedToken };
   }
 
   /**
@@ -385,6 +412,16 @@ export class SocketCore {
         logger.info(
           `User connected: ${user.username} (${socket.id}) from ${socket.handshake.address}`
         );
+
+        // Update session activity on connection and track socket connection
+        this._updateSocketSessionActivity(socket).catch(error => {
+          logger.warn(`Failed to update session activity on connection: ${error.message}`);
+        });
+        
+        // Track socket connection in session
+        this._trackSocketConnection(socket).catch(error => {
+          logger.warn(`Failed to track socket connection: ${error.message}`);
+        });
 
         // Validate connection state
         if (!this._validateConnectionState(socket, user)) {
@@ -669,15 +706,158 @@ export class SocketCore {
   }
 
   /**
+   * Update session activity for socket events
+   * @param {Socket} socket - Socket instance
+   * @private
+   */
+  async _updateSocketSessionActivity(socket) {
+    try {
+      const token = this._extractAuthToken(socket);
+      if (token) {
+        await SessionService.updateSessionActivity(token);
+      }
+    } catch (error) {
+      logger.debug(`Failed to update session activity: ${error.message}`);
+    }
+  }
+
+  /**
+   * Track socket connection in session
+   * @param {Socket} socket - Socket instance
+   * @param {Object} user - User data
+   * @private
+   */
+  async _trackSocketConnection(socket, user) {
+    try {
+      const token = this._extractAuthToken(socket);
+      if (token) {
+        await SessionService.trackSocketConnection(token, {
+          socketId: socket.id,
+          userId: user.id,
+          username: user.username,
+          connectedAt: new Date().toISOString(),
+          ipAddress: socket.handshake.address
+        });
+        logger.debug(`Tracked socket connection for ${user.username} (${socket.id})`);
+      }
+    } catch (error) {
+      logger.debug(`Failed to track socket connection: ${error.message}`);
+    }
+  }
+
+  /**
+   * Track socket disconnection in session
+   * @param {Socket} socket - Socket instance
+   * @private
+   */
+  async _trackSocketDisconnection(socket) {
+    try {
+      const token = this._extractAuthToken(socket);
+      if (token) {
+        await SessionService.trackSocketDisconnection(token, {
+          socketId: socket.id,
+          disconnectedAt: new Date().toISOString()
+        });
+        logger.debug(`Tracked socket disconnection for socket ${socket.id}`);
+      }
+    } catch (error) {
+      logger.debug(`Failed to track socket disconnection: ${error.message}`);
+    }
+  }
+
+  /**
    * Setup basic event handlers
    * @param {Socket} socket - Socket instance
    * @param {Object} user - User data
    * @private
    */
   _setupBasicEventHandlers(socket, user) {
-    // Online users handler
-    socket.on("users:get-online", () => {
+    // Heartbeat/ping handler to keep sessions alive
+    socket.on("ping", async (callback) => {
       try {
+        // Update session activity on heartbeat
+        await this._updateSocketSessionActivity(socket);
+        
+        // Update connection manager activity
+        this.connectionManager.updateUserActivity(user.id);
+        
+        // Respond with pong and current timestamp
+        const response = {
+          success: true,
+          timestamp: new Date().toISOString(),
+          message: "pong"
+        };
+        
+        if (typeof callback === 'function') {
+          callback(response);
+        } else {
+          socket.emit("pong", response);
+        }
+        
+        logger.debug(`Heartbeat received from ${user.username} (${socket.id})`);
+      } catch (error) {
+        logger.error(
+          `Error handling heartbeat for ${user.username}: ${error.message}`
+        );
+        const errorResponse = this._createErrorResponse(
+          "HEARTBEAT_ERROR",
+          "Failed to process heartbeat"
+        );
+        
+        if (typeof callback === 'function') {
+          callback(errorResponse);
+        } else {
+          socket.emit("error", errorResponse);
+        }
+      }
+    });
+
+    // Session refresh handler
+    socket.on("session:refresh", async (callback) => {
+      try {
+        // Update session activity
+        await this._updateSocketSessionActivity(socket);
+        
+        // Get current session info
+        const sessionInfo = {
+          userId: user.id,
+          username: user.username,
+          lastActivity: new Date().toISOString(),
+          socketId: socket.id
+        };
+        
+        const response = this._createSuccessResponse(sessionInfo, "Session refreshed");
+        
+        if (typeof callback === 'function') {
+          callback(response);
+        } else {
+          socket.emit("session:refreshed", response);
+        }
+        
+        logger.debug(`Session refreshed for ${user.username} (${socket.id})`);
+      } catch (error) {
+        logger.error(
+          `Error refreshing session for ${user.username}: ${error.message}`
+        );
+        const errorResponse = this._createErrorResponse(
+          "SESSION_REFRESH_ERROR",
+          "Failed to refresh session"
+        );
+        
+        if (typeof callback === 'function') {
+          callback(errorResponse);
+        } else {
+          socket.emit("error", errorResponse);
+        }
+      }
+    });
+
+    // Online users handler
+    socket.on("users:get-online", async () => {
+      try {
+        // Update session activity
+        await this._updateSocketSessionActivity(socket);
+        
         if (
           !this.connectionManager.checkRateLimit(socket.id, "users:get-online")
         ) {
@@ -720,6 +900,16 @@ export class SocketCore {
         logger.info(
           `User disconnected: ${user.username} (${socket.id}), reason: ${reason}`
         );
+
+        // Update session activity on disconnection (final activity update)
+        this._updateSocketSessionActivity(socket).catch(error => {
+          logger.warn(`Failed to update session activity on disconnection: ${error.message}`);
+        });
+        
+        // Track socket disconnection in session
+        this._trackSocketDisconnection(socket).catch(error => {
+          logger.warn(`Failed to track socket disconnection: ${error.message}`);
+        });
 
         // Cleanup connection with proper parameters
         this.connectionManager.removeConnection(socket.id, user.id);

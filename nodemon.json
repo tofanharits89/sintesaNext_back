@@ -1,6 +1,6 @@
 {
   "watch": ["src"],
-  "ext": "js,json",
+  "ext": "ts,js,json",
   "ignore": [
     "node_modules/**/*",
     "logs/**/*",
@@ -15,7 +15,5 @@
   },
   "restartable": "rs",
   "verbose": true,
-  "execMap": {
-    "js": "node --experimental-modules"
-  }
+  "exec": "tsx src/server.ts"
 }

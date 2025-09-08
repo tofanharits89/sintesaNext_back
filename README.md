@@ -255,17 +255,43 @@ backend/
 
 ```env
 # Server
-PORT=5000
+PORT=88
 NODE_ENV=development
 
+# Database (MySQL)
+DB_HOST=localhost
+DB_PORT=3399
+DB_NAME=v3_next
+DB_USER=root
+DB_PASSWORD=<your-password>
+DB_DIALECT=mysql
+
+# (Optional) Additional databases
+MONEV_DB_HOST=localhost
+MONEV_DB_PORT=3399
+MONEV_DB_NAME=monev2025
+MONEV_DB_USER=root
+MONEV_DB_PASSWORD=<your-password>
+MONEV_DB_DIALECT=mysql
+
+TKD25_DB_HOST=localhost
+TKD25_DB_PORT=3399
+TKD25_DB_NAME=tkd25
+TKD25_DB_USER=root
+TKD25_DB_PASSWORD=<your-password>
+TKD25_DB_DIALECT=mysql
+
 # JWT
-JWT_SECRET=your-secret-key
+JWT_SECRET=<secure-secret>
 JWT_EXPIRES_IN=8h
-JWT_REFRESH_SECRET=your-refresh-secret
+JWT_REFRESH_SECRET=<secure-refresh-secret>
 JWT_REFRESH_EXPIRES_IN=7d
+JWT_ISSUER=sintesa-backend
+JWT_AUDIENCE=sintesa-frontend
 
 # CORS
 FRONTEND_URL=http://localhost:3000
+FRONTEND_URL_ALT=http://localhost:3001
 
 # Rate Limiting
 RATE_LIMIT_WINDOW_MS=900000
@@ -281,6 +307,36 @@ SOCKET_IO_PATH=/socket.io
 # API
 API_PREFIX=/api/v1
 ```
+
+## Scripts
+
+- `npm run dev` - Start dev server (tsx watch src/server.ts)
+- `npm start` - Start server (node dist/server.js)
+- `npm run build` - TypeScript build
+- `npm run typecheck` - TypeScript type checking
+- `npm run lint` - ESLint for src/
+
+Testing
+- `npm test` - Run Jest (ESM via --experimental-vm-modules)
+- `npm run test:auth` - Test only auth/ folder
+- `npm run test:unit` - Saved Query unit tests
+- `npm run test:integration` - Saved Query integration tests
+- `npm run test:e2e` - Saved Query E2E tests
+- `npm run test:saved-queries` - All Saved Query tests
+- `npm run test:coverage` - Coverage for Saved Query tests
+
+Data/scripts
+- `npm run fetch-admin-data` - Fetch Indonesia admin data
+- `npm run build-wilayah` - Transform wilayah data
+- `npm run migrate:saved-queries` - Run saved queries migration
+- `npm run migrate:saved-queries:scope` - Run scope migration (005)
+- `npm run seed:saved-queries` - Seed data
+- `npm run migrate:backfill:last-message-at:dry` - Backfill dry-run
+- `npm run migrate:backfill:last-message-at` - Backfill commit
+
+## Ports
+
+- API server: 88 by default (override with `PORT` in .env)
 
 ## Development
 

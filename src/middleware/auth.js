@@ -9,6 +9,8 @@ import { User } from "../models/index.js";
 import { SessionService } from "../services/sessionService.js";
 import logger from "../config/logger.js";
 import { extractHttpToken } from "../utils/tokenExtractor.js";
+import { AuthenticationError } from "../utils/standardErrors.js";
+import { createControllerError } from "./errorHandler.js";
 
 /**
  * Authentication middleware - verifies JWT token
@@ -29,10 +31,7 @@ export const authenticate = async (req, res, next) => {
 
     if (!token) {
       logger.warn("[Auth Debug] No token found in header or cookies");
-      return res.status(401).json({
-        success: false,
-        message: "No token provided",
-      });
+      return next(new AuthenticationError("No token provided"));
     }
     logger.debug("[Auth Debug] Token extracted");
 
@@ -45,10 +44,7 @@ export const authenticate = async (req, res, next) => {
           // Avoid logging any token material
           sessionLookup: "by-token",
         });
-        return res.status(401).json({
-          success: false,
-          message: "Invalid or expired session",
-        });
+        return next(new AuthenticationError("Invalid or expired session"));
       }
 
       let payload;
@@ -165,10 +161,7 @@ export const authenticate = async (req, res, next) => {
             logger.warn(
               `[Auth Debug] Auto-refresh failed: ${refreshErr.message}`
             );
-            return res.status(401).json({
-              success: false,
-              message: "Invalid or expired token",
-            });
+            return next(new AuthenticationError("Invalid or expired token"));
           }
         } else {
           throw err;
@@ -189,10 +182,7 @@ export const authenticate = async (req, res, next) => {
         logger.warn("[Auth Debug] User not found in session", {
           sessionId: session.id,
         });
-        return res.status(401).json({
-          success: false,
-          message: "User not found",
-        });
+        return next(new AuthenticationError("User not found"));
       }
 
       if (user.status !== "active") {
@@ -200,10 +190,7 @@ export const authenticate = async (req, res, next) => {
           userId: user.id,
           status: user.status,
         });
-        return res.status(401).json({
-          success: false,
-          message: "User account is disabled",
-        });
+        return next(new AuthenticationError("User account is disabled"));
       }
 
       logger.info("[Auth Debug] Authentication successful", {
@@ -221,10 +208,10 @@ export const authenticate = async (req, res, next) => {
         errorName: error.name,
         errorMessage: error.message,
       });
-      return res.status(401).json({
-        success: false,
-        message: "Invalid or expired token",
-      });
+      if (error instanceof AuthenticationError) {
+        return next(error);
+      }
+      return next(new AuthenticationError("Invalid or expired token"));
     }
   } catch (error) {
     logger.error(
@@ -233,10 +220,10 @@ export const authenticate = async (req, res, next) => {
         stack: error.stack,
       }
     );
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    if (error instanceof AuthenticationError) {
+      return next(error);
+    }
+    return next(createControllerError(error));
   }
 };
 
