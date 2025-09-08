@@ -10,14 +10,7 @@ export class SavedQueryController {
    */
   static async createQuery(req, res) {
     try {
-      const {
-        name,
-        description,
-        reportParams,
-        activeFilters,
-        filterValues,
-        scope,
-      } = req.body;
+      const { name, description, reportParams, activeFilters, filterValues, scope } = req.body;
       const userId = req.user.id;
 
       // Prepare query data
@@ -34,9 +27,7 @@ export class SavedQueryController {
       // Create the query
       const savedQuery = await SavedQueryService.createQuery(queryData);
 
-      logger.info(
-        `Saved query created successfully: ${savedQuery.id} by user: ${userId}`
-      );
+      logger.info(`Saved query created successfully: ${savedQuery.id} by user: ${userId}`);
 
       return res.status(201).json({
         success: true,
@@ -44,11 +35,7 @@ export class SavedQueryController {
         data: savedQuery,
       });
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to save query"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to save query");
     }
   }
 
@@ -75,11 +62,7 @@ export class SavedQueryController {
         data: result,
       });
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to retrieve saved queries"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to retrieve saved queries");
     }
   }
 
@@ -97,11 +80,7 @@ export class SavedQueryController {
         data: savedQuery,
       });
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to retrieve saved query"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to retrieve saved query");
     }
   }
 
@@ -117,14 +96,9 @@ export class SavedQueryController {
       // Prepare update data
       const updateData = {};
       if (name !== undefined) updateData.name = name.trim();
-      if (description !== undefined)
-        updateData.description = description?.trim();
+      if (description !== undefined) updateData.description = description?.trim();
 
-      const updatedQuery = await SavedQueryService.updateQuery(
-        queryId,
-        userId,
-        updateData
-      );
+      const updatedQuery = await SavedQueryService.updateQuery(queryId, userId, updateData);
 
       if (!updatedQuery) {
         return res.status(404).json({
@@ -142,11 +116,7 @@ export class SavedQueryController {
         data: updatedQuery,
       });
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to update query"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to update query");
     }
   }
 
@@ -172,11 +142,7 @@ export class SavedQueryController {
 
       return res.status(204).send();
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to delete query"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to delete query");
     }
   }
 
@@ -188,10 +154,7 @@ export class SavedQueryController {
       const { queryIds } = req.body;
       const userId = req.user.id;
 
-      const deletedCount = await SavedQueryService.bulkDeleteQueries(
-        queryIds,
-        userId
-      );
+      const deletedCount = await SavedQueryService.bulkDeleteQueries(queryIds, userId);
 
       return res.status(200).json({
         success: true,
@@ -202,11 +165,7 @@ export class SavedQueryController {
         },
       });
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to delete queries"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to delete queries");
     }
   }
 
@@ -224,11 +183,7 @@ export class SavedQueryController {
         data: stats,
       });
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to retrieve query statistics"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to retrieve query statistics");
     }
   }
 
@@ -255,7 +210,7 @@ export class SavedQueryController {
         userId,
         name.trim(),
         excludeId,
-        scope?.toString().trim() || "general"
+        scope?.toString().trim() || "general",
       );
 
       return res.status(200).json({
@@ -266,11 +221,7 @@ export class SavedQueryController {
         },
       });
     } catch (error) {
-      return SavedQueryController.handleError(
-        res,
-        error,
-        "Failed to check query name"
-      );
+      return SavedQueryController.handleError(res, error, "Failed to check query name");
     }
   }
 

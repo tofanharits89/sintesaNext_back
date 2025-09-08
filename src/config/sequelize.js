@@ -42,7 +42,7 @@ if (process.env.NODE_ENV === "test") {
         underscored: true, // Use snake_case for database columns
         freezeTableName: true,
       },
-    }
+    },
   );
 }
 
@@ -52,7 +52,7 @@ export const testConnection = async () => {
     await sequelize.authenticate();
     logger.info("✅ Database connection has been established successfully.");
     logger.info(
-      `📊 Connected to MySQL database: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`
+      `📊 Connected to MySQL database: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`,
     );
     return true;
   } catch (error) {
@@ -69,9 +69,7 @@ export const syncDatabase = async (force = false) => {
 
     await sequelize.sync({ force });
     logger.info(
-      force
-        ? "🔄 Database synced (tables recreated)"
-        : "✅ Database synced successfully"
+      force ? "🔄 Database synced (tables recreated)" : "✅ Database synced successfully",
     );
     return true;
   } catch (error) {

@@ -41,22 +41,18 @@ export class ConnectionManager {
   addConnection(socket, user) {
     try {
       console.log(
-        `[ConnectionManager] 📝 Adding connection for user ${user.username} (${user.id}) with socket ${socket.id}`
+        `[ConnectionManager] 📝 Adding connection for user ${user.username} (${user.id}) with socket ${socket.id}`,
       );
 
       // Handle duplicate connections
       if (this.connectedUsers.has(user.id)) {
         const existingSockets = this.connectedUsers.get(user.id);
-        logger.info(
-          `User ${user.username} has ${existingSockets.size} existing connections`
-        );
+        logger.info(`User ${user.username} has ${existingSockets.size} existing connections`);
 
         // Check for potential duplicate socket IDs (shouldn't happen but safety check)
         for (const existingSocket of existingSockets) {
           if (existingSocket.socketId === socket.id) {
-            logger.warn(
-              `Duplicate socket ID detected for user ${user.username}`
-            );
+            logger.warn(`Duplicate socket ID detected for user ${user.username}`);
             return false;
           }
         }
@@ -102,9 +98,7 @@ export class ConnectionManager {
       logger.debug(`Added connection for user ${user.username} (${socket.id})`);
       return true;
     } catch (error) {
-      logger.error(
-        `Error adding connection for user ${user.username}: ${error.message}`
-      );
+      logger.error(`Error adding connection for user ${user.username}: ${error.message}`);
       return false;
     }
   }
@@ -114,18 +108,14 @@ export class ConnectionManager {
    */
   removeConnection(socketId, userId = null) {
     try {
-      console.log(
-        `[ConnectionManager] 🧹 Cleaning up connection for socket ${socketId}`
-      );
+      console.log(`[ConnectionManager] 🧹 Cleaning up connection for socket ${socketId}`);
 
       // Get userId if not provided
       const actualUserId = userId || this.socketToUser.get(socketId);
 
       // Remove from socket-to-user mapping first
       const wasInMap = this.socketToUser.delete(socketId);
-      console.log(
-        `[ConnectionManager] 🧹 Socket ${socketId} removed from mapping: ${wasInMap}`
-      );
+      console.log(`[ConnectionManager] 🧹 Socket ${socketId} removed from mapping: ${wasInMap}`);
 
       // Clean up rate limiting data
       this.eventRateLimits.delete(socketId);
@@ -153,7 +143,7 @@ export class ConnectionManager {
         console.log(
           `[ConnectionManager] 🧹 Socket removed from user ${actualUserId}: ${!!removedSocket}, remaining: ${
             userSockets.size
-          }`
+          }`,
         );
 
         // If user has no more sockets, remove them entirely
@@ -162,28 +152,19 @@ export class ConnectionManager {
           this.userSessions.delete(actualUserId);
 
           // Remove username mapping when user fully disconnects
-          for (const [
-            username,
-            mappedUserId,
-          ] of this.usernameToUserId.entries()) {
+          for (const [username, mappedUserId] of this.usernameToUserId.entries()) {
             if (mappedUserId === actualUserId) {
               this.usernameToUserId.delete(username);
-              console.log(
-                `[ConnectionManager] 🧹 Username mapping removed: ${username}`
-              );
+              console.log(`[ConnectionManager] 🧹 Username mapping removed: ${username}`);
               break;
             }
           }
 
-          console.log(
-            `[ConnectionManager] 🧹 User ${actualUserId} fully disconnected`
-          );
+          console.log(`[ConnectionManager] 🧹 User ${actualUserId} fully disconnected`);
         }
       }
 
-      logger.debug(
-        `Cleaned up data for socket ${socketId}, user ${actualUserId}`
-      );
+      logger.debug(`Cleaned up data for socket ${socketId}, user ${actualUserId}`);
       return actualUserId;
     } catch (error) {
       logger.error(`Error during cleanup for socket ${socketId}:`, error);
@@ -209,18 +190,12 @@ export class ConnectionManager {
     const attempts = this.connectionAttempts.get(userId);
 
     // Check if user is currently blocked
-    if (
-      attempts.blocked &&
-      now - attempts.lastAttempt < this.CONNECTION_BLOCK_DURATION
-    ) {
+    if (attempts.blocked && now - attempts.lastAttempt < this.CONNECTION_BLOCK_DURATION) {
       return false;
     }
 
     // Reset if block duration has passed
-    if (
-      attempts.blocked &&
-      now - attempts.lastAttempt >= this.CONNECTION_BLOCK_DURATION
-    ) {
+    if (attempts.blocked && now - attempts.lastAttempt >= this.CONNECTION_BLOCK_DURATION) {
       attempts.blocked = false;
       attempts.count = 1;
       attempts.lastAttempt = now;
@@ -235,9 +210,7 @@ export class ConnectionManager {
 
       if (attempts.count > this.MAX_CONNECTION_ATTEMPTS) {
         attempts.blocked = true;
-        logger.warn(
-          `User ${userId} blocked due to excessive connection attempts`
-        );
+        logger.warn(`User ${userId} blocked due to excessive connection attempts`);
         return false;
       }
     } else {
@@ -315,9 +288,7 @@ export class ConnectionManager {
    */
   clearHandshakeTimeout(socketId) {
     if (this.handshakeTimeouts.has(socketId)) {
-      console.log(
-        `[ConnectionManager] ⏰ Clearing handshake timeout for ${socketId}`
-      );
+      console.log(`[ConnectionManager] ⏰ Clearing handshake timeout for ${socketId}`);
       clearTimeout(this.handshakeTimeouts.get(socketId));
       this.handshakeTimeouts.delete(socketId);
     }
@@ -348,7 +319,7 @@ export class ConnectionManager {
       if (socketSet.size > 0 && !seenUsers.has(userId)) {
         // Get the most recent socket info for this user
         const mostRecentSocket = Array.from(socketSet).sort(
-          (a, b) => new Date(b.connectedAt) - new Date(a.connectedAt)
+          (a, b) => new Date(b.connectedAt) - new Date(a.connectedAt),
         )[0];
 
         // Include top-level fields for backward compatibility
@@ -413,14 +384,10 @@ export class ConnectionManager {
 
       // Resolve actual socket instances using socketId
       return Array.from(userSockets)
-        .map((socketInfo) =>
-          socketInstance.sockets.sockets.get(socketInfo.socketId)
-        )
+        .map((socketInfo) => socketInstance.sockets.sockets.get(socketInfo.socketId))
         .filter((socket) => socket !== undefined); // Filter out any undefined sockets
     } catch (error) {
-      logger.error(
-        `Error finding user sockets for user ${userId}: ${error.message}`
-      );
+      logger.error(`Error finding user sockets for user ${userId}: ${error.message}`);
       return [];
     }
   }
@@ -430,14 +397,9 @@ export class ConnectionManager {
    */
   isUserConnected(userId) {
     try {
-      return (
-        this.connectedUsers.has(userId) &&
-        this.connectedUsers.get(userId).size > 0
-      );
+      return this.connectedUsers.has(userId) && this.connectedUsers.get(userId).size > 0;
     } catch (error) {
-      logger.error(
-        `Error checking if user ${userId} is connected: ${error.message}`
-      );
+      logger.error(`Error checking if user ${userId} is connected: ${error.message}`);
       return false;
     }
   }
@@ -471,9 +433,7 @@ export class ConnectionManager {
         totalSockets: this.socketToUser.size,
         userSessions: this.userSessions.size,
         activeRateLimits: this.eventRateLimits.size,
-        blockedUsers: Array.from(this.connectionAttempts.values()).filter(
-          (a) => a.blocked
-        ).length,
+        blockedUsers: Array.from(this.connectionAttempts.values()).filter((a) => a.blocked).length,
         timestamp: new Date().toISOString(),
       };
 
@@ -586,9 +546,7 @@ export class ConnectionManager {
 
       logger.info("Connection manager shutdown completed");
     } catch (error) {
-      logger.error(
-        `Error during connection manager shutdown: ${error.message}`
-      );
+      logger.error(`Error during connection manager shutdown: ${error.message}`);
     }
   }
 }

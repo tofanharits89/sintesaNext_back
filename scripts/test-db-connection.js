@@ -41,30 +41,22 @@ async function testDatabaseConnection() {
       console.log("✅ Users table exists");
 
       // Count users
-      const [userCount] = await connection.execute(
-        "SELECT COUNT(*) as count FROM users"
-      );
+      const [userCount] = await connection.execute("SELECT COUNT(*) as count FROM users");
       console.log(`👥 Users in database: ${userCount[0].count}`);
     } else {
       console.log("⚠️ Users table does not exist");
     }
 
     // Check if saved_queries table exists
-    const [savedQueriesTables] = await connection.execute(
-      "SHOW TABLES LIKE 'saved_queries'"
-    );
+    const [savedQueriesTables] = await connection.execute("SHOW TABLES LIKE 'saved_queries'");
     if (savedQueriesTables.length > 0) {
       console.log("✅ saved_queries table already exists");
 
       // Count saved queries
-      const [queryCount] = await connection.execute(
-        "SELECT COUNT(*) as count FROM saved_queries"
-      );
+      const [queryCount] = await connection.execute("SELECT COUNT(*) as count FROM saved_queries");
       console.log(`💾 Saved queries in database: ${queryCount[0].count}`);
     } else {
-      console.log(
-        "ℹ️ saved_queries table does not exist (this is expected before migration)"
-      );
+      console.log("ℹ️ saved_queries table does not exist (this is expected before migration)");
     }
   } catch (error) {
     console.error("❌ Database connection failed:", error.message);
@@ -73,12 +65,10 @@ async function testDatabaseConnection() {
 
     if (error.code === "ECONNREFUSED") {
       console.error(
-        "💡 Suggestion: Make sure MySQL server is running on the specified host and port"
+        "💡 Suggestion: Make sure MySQL server is running on the specified host and port",
       );
     } else if (error.code === "ER_ACCESS_DENIED_ERROR") {
-      console.error(
-        "💡 Suggestion: Check database credentials (username/password)"
-      );
+      console.error("💡 Suggestion: Check database credentials (username/password)");
     } else if (error.code === "ER_BAD_DB_ERROR") {
       console.error("💡 Suggestion: Check if the database exists");
     }

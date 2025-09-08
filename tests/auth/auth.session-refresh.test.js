@@ -15,9 +15,7 @@ describe("Auth: session refresh", () => {
   });
 
   function toCookieHeader(cookiesArr) {
-    const arr = Array.isArray(cookiesArr)
-      ? cookiesArr
-      : [cookiesArr].filter(Boolean);
+    const arr = Array.isArray(cookiesArr) ? cookiesArr : [cookiesArr].filter(Boolean);
     return arr.map((c) => String(c).split(";")[0]).join("; ");
   }
 
@@ -42,9 +40,7 @@ describe("Auth: session refresh", () => {
     });
 
     // Get CSRF token
-    const { token: csrfToken, cookieHeader: csrfCookieHeader } = await getCsrf(
-      agent
-    );
+    const { token: csrfToken, cookieHeader: csrfCookieHeader } = await getCsrf(agent);
 
     // Login
     const loginRes = await agent
@@ -65,8 +61,7 @@ describe("Auth: session refresh", () => {
     const oldExpiry = before.expires_at;
 
     // Call refresh endpoint (include CSRF as well for POST)
-    const { token: csrfToken2, cookieHeader: csrfCookieHeader2 } =
-      await getCsrf(agent);
+    const { token: csrfToken2, cookieHeader: csrfCookieHeader2 } = await getCsrf(agent);
     const refreshRes = await agent
       .post("/api/v1/auth/refresh-token")
       .set("Cookie", `${toCookieHeader(cookies)}; ${csrfCookieHeader2}`)
@@ -74,9 +69,7 @@ describe("Auth: session refresh", () => {
       .expect(200);
 
     const after = await Session.findByPk(sessionId);
-    expect(new Date(after.expires_at).getTime()).toBeGreaterThan(
-      new Date(oldExpiry).getTime()
-    );
+    expect(new Date(after.expires_at).getTime()).toBeGreaterThan(new Date(oldExpiry).getTime());
 
     const refreshCookies = refreshRes.headers["set-cookie"] || [];
     expect(refreshCookies.join(";")).toMatch(/accessToken=/);

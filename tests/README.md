@@ -7,6 +7,7 @@ This directory contains comprehensive tests for the Saved Queries System, coveri
 ### Backend Tests
 
 #### Unit Tests
+
 - **`savedQueryModel.test.js`** - Tests for the SavedQuery Sequelize model
   - Model creation and validation
   - Field constraints and data types
@@ -37,6 +38,7 @@ This directory contains comprehensive tests for the Saved Queries System, coveri
   - Error message formatting
 
 #### Integration Tests
+
 - **`savedQueryIntegration.test.js`** - Full workflow integration tests
   - Complete CRUD workflows
   - User isolation testing
@@ -46,6 +48,7 @@ This directory contains comprehensive tests for the Saved Queries System, coveri
   - Error scenarios
 
 #### End-to-End Tests
+
 - **`savedQueryE2E.test.js`** - Complete user journey tests
   - Full user workflows from creation to management
   - Complex query scenarios
@@ -56,13 +59,16 @@ This directory contains comprehensive tests for the Saved Queries System, coveri
 ### Frontend Tests
 
 #### Component Tests
+
 - **`query-management.test.tsx`** - Tests for the QueryManagement component
 - **`query-list-item.test.tsx`** - Tests for the QueryListItem component
 
 #### Hook Tests
+
 - **`use-saved-queries.test.ts`** - Tests for the useSavedQueries custom hook
 
 #### API Service Tests
+
 - **`saved-queries-api.test.ts`** - Tests for the API service layer
 
 ## Running Tests
@@ -111,22 +117,26 @@ npm run test:coverage
 ## Test Configuration
 
 ### Backend Configuration
+
 - **`jest.config.js`** - Jest configuration with coverage thresholds
 - **`tests/setup.js`** - Global test setup and utilities
 
 ### Frontend Configuration
+
 - **`vitest.config.ts`** - Vitest configuration for React components
 - **`src/test-setup.ts`** - Frontend test setup and mocks
 
 ## Coverage Requirements
 
 ### Global Coverage Thresholds
+
 - **Branches**: 80%
 - **Functions**: 80%
 - **Lines**: 80%
 - **Statements**: 80%
 
 ### Component-Specific Thresholds
+
 - **SavedQueryService**: 90% (all metrics)
 - **SavedQueryController**: 85% (all metrics)
 - **SavedQuery Middleware**: 85% (all metrics)
@@ -134,16 +144,19 @@ npm run test:coverage
 ## Test Data Management
 
 ### Database Setup
+
 - Tests use the existing test database
 - Each test suite cleans up after itself
 - Tests run in isolation to prevent interference
 
 ### Test Users
+
 - Uses existing test users from the database
 - User IDs: `39469013-df11-4d72-9f9c-6caa89fb70e5` (primary test user)
 - User IDs: `51bf1410-d592-4ec0-b5a5-ce1bbb6e20ab` (secondary test user)
 
 ### Test Data Cleanup
+
 - `afterEach` hooks clean up test data
 - `beforeEach` hooks ensure clean state
 - Unique names using timestamps prevent conflicts
@@ -151,12 +164,14 @@ npm run test:coverage
 ## Test Utilities
 
 ### Backend Utilities (`tests/setup.js`)
+
 - `createTestQueryData()` - Helper to create test query data
 - `createTestUserData()` - Helper to create test user data
 - `wait(ms)` - Helper for async operations
 - `uniqueName(prefix)` - Helper to generate unique names
 
 ### Frontend Utilities (`src/test-setup.ts`)
+
 - `createMockSavedQuery()` - Helper to create mock saved queries
 - `createMockPagination()` - Helper to create mock pagination data
 - `mockFetchResponse()` - Helper to mock API responses
@@ -165,21 +180,25 @@ npm run test:coverage
 ## Best Practices
 
 ### Test Organization
+
 - Group related tests using `describe` blocks
 - Use descriptive test names that explain the expected behavior
 - Follow the Arrange-Act-Assert pattern
 
 ### Data Management
+
 - Always clean up test data after each test
 - Use unique identifiers to prevent test interference
 - Mock external dependencies appropriately
 
 ### Error Testing
+
 - Test both success and failure scenarios
 - Verify error messages and status codes
 - Test edge cases and boundary conditions
 
 ### Performance Testing
+
 - Include performance assertions for critical operations
 - Test with realistic data volumes
 - Monitor test execution times
@@ -187,12 +206,14 @@ npm run test:coverage
 ## Debugging Tests
 
 ### Common Issues
+
 1. **Database Connection**: Ensure test database is running
 2. **Test Isolation**: Check for data cleanup issues
 3. **Timing Issues**: Use proper async/await patterns
 4. **Mock Issues**: Verify mocks are properly reset
 
 ### Debug Commands
+
 ```bash
 # Run tests with verbose output
 npm test -- --verbose
@@ -207,12 +228,15 @@ npm test -- --testNamePattern="should create a saved query"
 ## Continuous Integration
 
 ### GitHub Actions
+
 Tests are configured to run automatically on:
+
 - Pull requests
 - Pushes to main branch
 - Scheduled runs (daily)
 
 ### Coverage Reports
+
 - Coverage reports are generated automatically
 - Reports are uploaded to coverage services
 - Minimum coverage thresholds must be met
@@ -250,6 +274,7 @@ When adding new features to the saved queries system:
 ### Getting Help
 
 If you encounter issues with the tests:
+
 1. Check the test output for specific error messages
 2. Review the test setup and configuration
 3. Ensure all dependencies are installed
@@ -259,6 +284,7 @@ If you encounter issues with the tests:
 ## Test Metrics
 
 The test suite provides comprehensive metrics:
+
 - **Total Tests**: 177+ tests across all categories
 - **Coverage**: 80%+ across all components
 - **Performance**: Sub-second execution for most tests

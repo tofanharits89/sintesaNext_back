@@ -53,10 +53,7 @@ const __dirname = dirname(__filename);
 // Create Express app
 const app = express();
 // Trust proxy when behind a reverse proxy (for correct req.ip / X-Forwarded-For handling)
-if (
-  process.env.TRUST_PROXY === "true" ||
-  process.env.NODE_ENV === "production"
-) {
+if (process.env.TRUST_PROXY === "true" || process.env.NODE_ENV === "production") {
   app.set("trust proxy", true);
 }
 const server = createServer(app);
@@ -114,7 +111,7 @@ const limiter = rateLimit({
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
-  })
+  }),
 );
 
 // Compression middleware with Brotli support
@@ -124,13 +121,13 @@ app.use(
     threshold: 1024, // Only compress responses larger than 1KB
     filter: (req, res) => {
       // Don't compress responses with this request header
-      if (req.headers['x-no-compression']) {
+      if (req.headers["x-no-compression"]) {
         return false;
       }
       // Use compression filter function
       return compression.filter(req, res);
     },
-  })
+  }),
 );
 
 // For browser clients using httpOnly cookies, CSRF protection is enabled below.
@@ -172,9 +169,7 @@ app.get(`${API_PREFIX}/csrf-token`, csrfProtection, noCache(), (req, res) => {
     }
     res.status(200).json({ success: true, token });
   } catch (e) {
-    res
-      .status(500)
-      .json({ success: false, message: "Failed to generate CSRF token" });
+    res.status(500).json({ success: false, message: "Failed to generate CSRF token" });
   }
 });
 
@@ -200,7 +195,7 @@ app.use((req, res, next) => {
 
 // Health check endpoint with caching
 app.get("/health", healthCache(), (req, res) => {
-  console.log('=== HEALTH ENDPOINT HIT IN SERVER.JS ===');
+  console.log("=== HEALTH ENDPOINT HIT IN SERVER.JS ===");
   res.status(200).json({
     status: "healthy",
     timestamp: new Date().toISOString(),
@@ -211,7 +206,7 @@ app.get("/health", healthCache(), (req, res) => {
 
 // Test compression endpoint with large response
 app.get("/test-compression", staticCache(), (req, res) => {
-  console.log('=== COMPRESSION TEST ENDPOINT HIT ===');
+  console.log("=== COMPRESSION TEST ENDPOINT HIT ===");
   const largeData = {
     message: "This is a test endpoint to verify compression functionality",
     data: Array.from({ length: 100 }, (_, i) => ({
@@ -222,29 +217,30 @@ app.get("/test-compression", staticCache(), (req, res) => {
         created: "2025-01-08T10:00:00.000Z", // Static timestamp for consistent ETag
         updated: "2025-01-08T10:00:00.000Z", // Static timestamp for consistent ETag
         version: "1.0.0",
-        tags: ["test", "compression", "api", "optimization"]
-      }
+        tags: ["test", "compression", "api", "optimization"],
+      },
     })),
     timestamp: "2025-01-08T10:00:00.000Z", // Static timestamp for consistent ETag
     totalItems: 100,
-    compressionTest: true
+    compressionTest: true,
   };
   res.status(200).json(largeData);
 });
 
 // Test caching endpoint with static response
 app.get("/test-caching", staticCache(), (req, res) => {
-  console.log('=== CACHING TEST ENDPOINT HIT ===');
+  console.log("=== CACHING TEST ENDPOINT HIT ===");
   const staticData = {
     message: "This is a static test endpoint to verify ETag caching functionality",
     data: {
       id: 1,
       name: "Static Test Item",
-      description: "This endpoint always returns the same data to test ETag-based conditional requests",
+      description:
+        "This endpoint always returns the same data to test ETag-based conditional requests",
       version: "1.0.0",
-      created: "2025-01-08T10:00:00.000Z"
+      created: "2025-01-08T10:00:00.000Z",
     },
-    cachingTest: true
+    cachingTest: true,
   };
   res.status(200).json(staticData);
 });
@@ -304,8 +300,7 @@ app.use((err, req, res, next) => {
   });
 
   const status = err.status || 500;
-  const message =
-    NODE_ENV === "production" ? "Internal server error" : err.message;
+  const message = NODE_ENV === "production" ? "Internal server error" : err.message;
 
   res.status(status).json({
     success: false,
@@ -365,43 +360,31 @@ const initializeApp = async () => {
     // Check if port is available, find alternative if needed
     let serverPort = PORT;
     if (!(await isPortAvailable(PORT))) {
-      logger.warn(
-        `⚠️ Port ${PORT} is already in use, searching for alternative...`
-      );
+      logger.warn(`⚠️ Port ${PORT} is already in use, searching for alternative...`);
       try {
         serverPort = await findAvailablePort(PORT);
         logger.info(`✅ Found available port: ${serverPort}`);
       } catch (portError) {
         logger.error(`❌ ${portError.message}`);
-        throw new Error(
-          `Port conflict: ${PORT} is in use and no alternatives found`
-        );
+        throw new Error(`Port conflict: ${PORT} is in use and no alternatives found`);
       }
     }
 
     // Start server with error handling
     server.listen(serverPort, () => {
       logger.info(`🚀 Server is running on port ${serverPort}`);
-      logger.info(
-        `📡 API available at http://localhost:${serverPort}${API_PREFIX}`
-      );
+      logger.info(`📡 API available at http://localhost:${serverPort}${API_PREFIX}`);
       logger.info(`🔌 WebSocket server is ready`);
       logger.info(`🌍 Environment: ${NODE_ENV}`);
       logger.info(`🔐 JWT authentication enabled`);
       logger.info(`📊 Winston logging enabled`);
       logger.info(
-        `🗄️ MySQL database connected: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`
+        `🗄️ MySQL database connected: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`,
       );
-      logger.info(
-        `⚡ Socket.IO enabled at path: ${
-          process.env.SOCKET_IO_PATH || "/socket.io"
-        }`
-      );
+      logger.info(`⚡ Socket.IO enabled at path: ${process.env.SOCKET_IO_PATH || "/socket.io"}`);
 
       if (serverPort !== PORT) {
-        logger.warn(
-          `⚠️ Server started on port ${serverPort} instead of configured port ${PORT}`
-        );
+        logger.warn(`⚠️ Server started on port ${serverPort} instead of configured port ${PORT}`);
       }
 
       // Log test accounts for development
@@ -464,4 +447,3 @@ process.on("unhandledRejection", (reason, promise) => {
 
 // Start the application
 initializeApp();
-

@@ -25,9 +25,7 @@ export class LoginHistoryService {
             await loginRecord.update({ location });
           }
         } catch (e) {
-          logger.debug(
-            `Login history location enrichment failed: ${e.message}`
-          );
+          logger.debug(`Login history location enrichment failed: ${e.message}`);
         }
       })();
 
@@ -52,15 +50,9 @@ export class LoginHistoryService {
 
       const stats = await UserLoginHistory.findAll({
         attributes: [
+          [sequelize.fn("DATE", sequelize.col("login_timestamp")), "login_date"],
           [
-            sequelize.fn("DATE", sequelize.col("login_timestamp")),
-            "login_date",
-          ],
-          [
-            sequelize.fn(
-              "COUNT",
-              sequelize.fn("DISTINCT", sequelize.col("user_id"))
-            ),
+            sequelize.fn("COUNT", sequelize.fn("DISTINCT", sequelize.col("user_id"))),
             "distinct_users",
           ],
           [sequelize.fn("COUNT", sequelize.col("id")), "total_logins"],
@@ -71,9 +63,7 @@ export class LoginHistoryService {
           },
         },
         group: [sequelize.fn("DATE", sequelize.col("login_timestamp"))],
-        order: [
-          [sequelize.fn("DATE", sequelize.col("login_timestamp")), "ASC"],
-        ],
+        order: [[sequelize.fn("DATE", sequelize.col("login_timestamp")), "ASC"]],
         raw: true,
       });
 

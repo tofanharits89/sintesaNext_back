@@ -1,38 +1,42 @@
-import { DataTypes } from 'sequelize';
-import sequelize from '../config/sequelize.js';
+import { DataTypes } from "sequelize";
+import sequelize from "../config/sequelize.js";
 
-const Conversation = sequelize.define('conversations', {
-  id: {
-    type: DataTypes.UUID,
-    defaultValue: DataTypes.UUIDV4,
-    primaryKey: true,
-  },
-  // Legacy schema support: participant columns
-  participant1_id: {
-    type: DataTypes.UUID,
-    allowNull: false,
-  },
-  participant2_id: {
-    type: DataTypes.UUID,
-    allowNull: false,
-  },
-  last_message_at: {
-    type: DataTypes.DATE,
-    allowNull: true,
-  },
-}, {
-  timestamps: true,
-  underscored: true,
-  indexes: [
-    {
-      fields: ['last_message_at'],
-      name: 'idx_conversations_last_message_at',
+const Conversation = sequelize.define(
+  "conversations",
+  {
+    id: {
+      type: DataTypes.UUID,
+      defaultValue: DataTypes.UUIDV4,
+      primaryKey: true,
     },
-    {
-      fields: ['created_at'],
-      name: 'idx_conversations_created_at',
+    // Legacy schema support: participant columns
+    participant1_id: {
+      type: DataTypes.UUID,
+      allowNull: false,
     },
-  ],
-});
+    participant2_id: {
+      type: DataTypes.UUID,
+      allowNull: false,
+    },
+    last_message_at: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+  },
+  {
+    timestamps: true,
+    underscored: true,
+    indexes: [
+      {
+        fields: ["last_message_at"],
+        name: "idx_conversations_last_message_at",
+      },
+      {
+        fields: ["created_at"],
+        name: "idx_conversations_created_at",
+      },
+    ],
+  },
+);
 
 export default Conversation;

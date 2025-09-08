@@ -12,9 +12,7 @@ describe("Auth: cookie-only transport", () => {
   });
 
   function toCookieHeader(cookiesArr) {
-    const arr = Array.isArray(cookiesArr)
-      ? cookiesArr
-      : [cookiesArr].filter(Boolean);
+    const arr = Array.isArray(cookiesArr) ? cookiesArr : [cookiesArr].filter(Boolean);
     return arr.map((c) => String(c).split(";")[0]).join("; ");
   }
 
@@ -37,9 +35,7 @@ describe("Auth: cookie-only transport", () => {
       status: "active",
     });
 
-    const { token: csrfToken, cookieHeader: csrfCookieHeader } = await getCsrf(
-      agent
-    );
+    const { token: csrfToken, cookieHeader: csrfCookieHeader } = await getCsrf(agent);
 
     const res = await agent
       .post("/api/v1/auth/login")

@@ -3,151 +3,151 @@
  * Provides consistent error messages, recovery suggestions, and retry mechanisms
  */
 
-import logger from '../config/logger.js';
+import logger from "../config/logger.js";
 
 // Error types and their user-friendly messages
 const ERROR_MESSAGES = {
   // Validation errors
   VALIDATION_ERROR: {
-    message: 'Please check your input and try again',
-    suggestion: 'Make sure all required fields are filled correctly',
+    message: "Please check your input and try again",
+    suggestion: "Make sure all required fields are filled correctly",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
   MISSING_REQUIRED_FIELD: {
-    message: 'Some required information is missing',
-    suggestion: 'Please fill in all required fields and try again',
+    message: "Some required information is missing",
+    suggestion: "Please fill in all required fields and try again",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
   INVALID_INPUT: {
-    message: 'The information provided is not valid',
-    suggestion: 'Please check your input format and try again',
+    message: "The information provided is not valid",
+    suggestion: "Please check your input format and try again",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
-  
+
   // Authentication errors
   AUTHENTICATION_FAILED: {
-    message: 'Authentication failed',
-    suggestion: 'Please log in again to continue',
+    message: "Authentication failed",
+    suggestion: "Please log in again to continue",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
   TOKEN_EXPIRED: {
-    message: 'Your session has expired',
-    suggestion: 'Please log in again to continue',
+    message: "Your session has expired",
+    suggestion: "Please log in again to continue",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
   PERMISSION_DENIED: {
-    message: 'You don\'t have permission to perform this action',
-    suggestion: 'Contact an administrator if you believe this is an error',
+    message: "You don't have permission to perform this action",
+    suggestion: "Contact an administrator if you believe this is an error",
     recoverable: false,
-    retryable: false
+    retryable: false,
   },
-  
+
   // Network and connection errors
   NETWORK_ERROR: {
-    message: 'Network connection issue',
-    suggestion: 'Please check your internet connection and try again',
+    message: "Network connection issue",
+    suggestion: "Please check your internet connection and try again",
     recoverable: true,
-    retryable: true
+    retryable: true,
   },
   CONNECTION_TIMEOUT: {
-    message: 'Connection timed out',
-    suggestion: 'The server is taking too long to respond. Please try again',
+    message: "Connection timed out",
+    suggestion: "The server is taking too long to respond. Please try again",
     recoverable: true,
-    retryable: true
+    retryable: true,
   },
   SERVER_UNAVAILABLE: {
-    message: 'Service temporarily unavailable',
-    suggestion: 'Please try again in a few moments',
+    message: "Service temporarily unavailable",
+    suggestion: "Please try again in a few moments",
     recoverable: true,
-    retryable: true
+    retryable: true,
   },
-  
+
   // Database errors
   DATABASE_ERROR: {
-    message: 'A database error occurred',
-    suggestion: 'Please try again. If the problem persists, contact support',
+    message: "A database error occurred",
+    suggestion: "Please try again. If the problem persists, contact support",
     recoverable: true,
-    retryable: true
+    retryable: true,
   },
   RECORD_NOT_FOUND: {
-    message: 'The requested item was not found',
-    suggestion: 'The item may have been deleted or moved',
+    message: "The requested item was not found",
+    suggestion: "The item may have been deleted or moved",
     recoverable: false,
-    retryable: false
+    retryable: false,
   },
   DUPLICATE_ENTRY: {
-    message: 'This item already exists',
-    suggestion: 'Please use a different name or identifier',
+    message: "This item already exists",
+    suggestion: "Please use a different name or identifier",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
-  
+
   // Messaging specific errors
   MESSAGE_NOT_FOUND: {
-    message: 'Message not found',
-    suggestion: 'The message may have been deleted',
+    message: "Message not found",
+    suggestion: "The message may have been deleted",
     recoverable: false,
-    retryable: false
+    retryable: false,
   },
   CONVERSATION_NOT_FOUND: {
-    message: 'Conversation not found',
-    suggestion: 'The conversation may have been deleted or you may not have access',
+    message: "Conversation not found",
+    suggestion: "The conversation may have been deleted or you may not have access",
     recoverable: false,
-    retryable: false
+    retryable: false,
   },
   MESSAGE_SEND_FAILED: {
-    message: 'Failed to send message',
-    suggestion: 'Please check your connection and try again',
+    message: "Failed to send message",
+    suggestion: "Please check your connection and try again",
     recoverable: true,
-    retryable: true
+    retryable: true,
   },
   RECIPIENT_NOT_FOUND: {
-    message: 'Recipient not found',
-    suggestion: 'Please check the recipient\'s username or ID',
+    message: "Recipient not found",
+    suggestion: "Please check the recipient's username or ID",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
-  
+
   // File upload errors
   FILE_TOO_LARGE: {
-    message: 'File is too large',
-    suggestion: 'Please choose a smaller file (max 10MB)',
+    message: "File is too large",
+    suggestion: "Please choose a smaller file (max 10MB)",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
   INVALID_FILE_TYPE: {
-    message: 'File type not supported',
-    suggestion: 'Please choose a supported file format',
+    message: "File type not supported",
+    suggestion: "Please choose a supported file format",
     recoverable: true,
-    retryable: false
+    retryable: false,
   },
-  
+
   // Rate limiting
   RATE_LIMIT_EXCEEDED: {
-    message: 'Too many requests',
-    suggestion: 'Please wait a moment before trying again',
+    message: "Too many requests",
+    suggestion: "Please wait a moment before trying again",
     recoverable: true,
-    retryable: true
+    retryable: true,
   },
-  
+
   // Generic errors
   INTERNAL_SERVER_ERROR: {
-    message: 'An unexpected error occurred',
-    suggestion: 'Please try again. If the problem persists, contact support',
+    message: "An unexpected error occurred",
+    suggestion: "Please try again. If the problem persists, contact support",
     recoverable: true,
-    retryable: true
+    retryable: true,
   },
   UNKNOWN_ERROR: {
-    message: 'Something went wrong',
-    suggestion: 'Please try again or contact support if the problem continues',
+    message: "Something went wrong",
+    suggestion: "Please try again or contact support if the problem continues",
     recoverable: true,
-    retryable: true
-  }
+    retryable: true,
+  },
 };
 
 /**
@@ -159,7 +159,7 @@ const ERROR_MESSAGES = {
  */
 function createUserFriendlyError(errorType, customMessage = null, context = {}) {
   const errorConfig = ERROR_MESSAGES[errorType] || ERROR_MESSAGES.UNKNOWN_ERROR;
-  
+
   const error = {
     success: false,
     error: {
@@ -169,18 +169,18 @@ function createUserFriendlyError(errorType, customMessage = null, context = {}) 
       recoverable: errorConfig.recoverable,
       retryable: errorConfig.retryable,
       timestamp: new Date().toISOString(),
-      ...context
-    }
+      ...context,
+    },
   };
-  
+
   // Log the error for debugging
   logger.warn(`User-friendly error: ${errorType}`, {
     message: error.error.message,
     context,
     recoverable: errorConfig.recoverable,
-    retryable: errorConfig.retryable
+    retryable: errorConfig.retryable,
   });
-  
+
   return error;
 }
 
@@ -190,12 +190,12 @@ function createUserFriendlyError(errorType, customMessage = null, context = {}) 
  * @param {string} [message] - Success message
  * @returns {Object} Formatted success response
  */
-function createUserFriendlySuccess(data, message = 'Operation completed successfully') {
+function createUserFriendlySuccess(data, message = "Operation completed successfully") {
   return {
     success: true,
     message,
     data,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
 }
 
@@ -211,39 +211,36 @@ async function retryOperation(operation, options = {}) {
     baseDelay = 1000,
     maxDelay = 10000,
     backoffFactor = 2,
-    retryCondition = (error) => true
+    retryCondition = (error) => true,
   } = options;
-  
+
   let lastError;
-  
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       return await operation();
     } catch (error) {
       lastError = error;
-      
+
       // Don't retry if this is the last attempt or if retry condition fails
       if (attempt === maxRetries || !retryCondition(error)) {
         break;
       }
-      
+
       // Calculate delay with exponential backoff
-      const delay = Math.min(
-        baseDelay * Math.pow(backoffFactor, attempt),
-        maxDelay
-      );
-      
+      const delay = Math.min(baseDelay * Math.pow(backoffFactor, attempt), maxDelay);
+
       logger.info(`Retrying operation in ${delay}ms (attempt ${attempt + 1}/${maxRetries})`, {
         error: error.message,
         attempt: attempt + 1,
         maxRetries,
-        delay
+        delay,
       });
-      
-      await new Promise(resolve => setTimeout(resolve, delay));
+
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
-  
+
   throw lastError;
 }
 
@@ -256,7 +253,7 @@ function isRetryableError(error) {
   if (error?.type && ERROR_MESSAGES[error.type]) {
     return ERROR_MESSAGES[error.type].retryable;
   }
-  
+
   // Check common retryable error patterns
   const retryablePatterns = [
     /network/i,
@@ -264,11 +261,11 @@ function isRetryableError(error) {
     /connection/i,
     /unavailable/i,
     /temporary/i,
-    /rate.?limit/i
+    /rate.?limit/i,
   ];
-  
-  const errorMessage = error?.message || error?.toString() || '';
-  return retryablePatterns.some(pattern => pattern.test(errorMessage));
+
+  const errorMessage = error?.message || error?.toString() || "";
+  return retryablePatterns.some((pattern) => pattern.test(errorMessage));
 }
 
 /**
@@ -281,42 +278,42 @@ function getUserFriendlyErrorMessage(error) {
   if (error?.error?.type && ERROR_MESSAGES[error.error.type]) {
     return error;
   }
-  
+
   // If it's an error object with a type
   if (error?.type && ERROR_MESSAGES[error.type]) {
     return createUserFriendlyError(error.type, error.message);
   }
-  
+
   // Try to match error message patterns
-  const errorMessage = error?.message || error?.toString() || 'Unknown error';
-  
+  const errorMessage = error?.message || error?.toString() || "Unknown error";
+
   // Network-related errors
   if (/network|connection|fetch/i.test(errorMessage)) {
-    return createUserFriendlyError('NETWORK_ERROR');
+    return createUserFriendlyError("NETWORK_ERROR");
   }
-  
+
   // Timeout errors
   if (/timeout/i.test(errorMessage)) {
-    return createUserFriendlyError('CONNECTION_TIMEOUT');
+    return createUserFriendlyError("CONNECTION_TIMEOUT");
   }
-  
+
   // Authentication errors
   if (/auth|token|unauthorized|forbidden/i.test(errorMessage)) {
-    return createUserFriendlyError('AUTHENTICATION_FAILED');
+    return createUserFriendlyError("AUTHENTICATION_FAILED");
   }
-  
+
   // Validation errors
   if (/validation|invalid|required/i.test(errorMessage)) {
-    return createUserFriendlyError('VALIDATION_ERROR');
+    return createUserFriendlyError("VALIDATION_ERROR");
   }
-  
+
   // Database errors
   if (/database|sql|query/i.test(errorMessage)) {
-    return createUserFriendlyError('DATABASE_ERROR');
+    return createUserFriendlyError("DATABASE_ERROR");
   }
-  
+
   // Default to unknown error
-  return createUserFriendlyError('UNKNOWN_ERROR', errorMessage);
+  return createUserFriendlyError("UNKNOWN_ERROR", errorMessage);
 }
 
 export {
@@ -325,5 +322,5 @@ export {
   createUserFriendlySuccess,
   retryOperation,
   isRetryableError,
-  getUserFriendlyErrorMessage
+  getUserFriendlyErrorMessage,
 };

@@ -14,8 +14,8 @@ export const savedQueryRateLimit = rateLimit({
     message: "Too many saved query requests, please try again later",
     error: {
       code: "RATE_LIMIT_EXCEEDED",
-      details: "Maximum 100 requests per 15 minutes"
-    }
+      details: "Maximum 100 requests per 15 minutes",
+    },
   },
   standardHeaders: true,
   legacyHeaders: false,
@@ -25,8 +25,8 @@ export const savedQueryRateLimit = rateLimit({
   },
   skip: (req) => {
     // Skip rate limiting for admin users
-    return req.user?.role === 'super_admin';
-  }
+    return req.user?.role === "super_admin";
+  },
 });
 
 /**
@@ -41,7 +41,7 @@ export const verifyQueryOwnership = async (req, res, next) => {
     if (!queryId) {
       return res.status(400).json({
         success: false,
-        message: "Query ID is required"
+        message: "Query ID is required",
       });
     }
 
@@ -49,15 +49,15 @@ export const verifyQueryOwnership = async (req, res, next) => {
     const savedQuery = await SavedQuery.findOne({
       where: {
         id: queryId,
-        user_id: userId
-      }
+        user_id: userId,
+      },
     });
 
     if (!savedQuery) {
       logger.warn(`Query access denied: User ${userId} attempted to access query ${queryId}`);
       return res.status(404).json({
         success: false,
-        message: "Saved query not found or access denied"
+        message: "Saved query not found or access denied",
       });
     }
 
@@ -68,10 +68,10 @@ export const verifyQueryOwnership = async (req, res, next) => {
     logger.error("Error verifying query ownership:", error);
     return res.status(500).json({
       success: false,
-      message: "Internal server error"
+      message: "Internal server error",
     });
   }
-};/**
+}; /**
  * 
 Middleware to verify admin access for saved query management
  * Allows admins to access any user's saved queries
@@ -85,17 +85,17 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
     if (!queryId) {
       return res.status(400).json({
         success: false,
-        message: "Query ID is required"
+        message: "Query ID is required",
       });
     }
 
     // Admin users can access any query
-    if (['super_admin', 'co_admin'].includes(userRole)) {
+    if (["super_admin", "co_admin"].includes(userRole)) {
       const savedQuery = await SavedQuery.findByPk(queryId);
       if (!savedQuery) {
         return res.status(404).json({
           success: false,
-          message: "Saved query not found"
+          message: "Saved query not found",
         });
       }
       req.savedQuery = savedQuery;
@@ -106,15 +106,15 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
     const savedQuery = await SavedQuery.findOne({
       where: {
         id: queryId,
-        user_id: userId
-      }
+        user_id: userId,
+      },
     });
 
     if (!savedQuery) {
       logger.warn(`Query access denied: User ${userId} attempted to access query ${queryId}`);
       return res.status(404).json({
         success: false,
-        message: "Saved query not found or access denied"
+        message: "Saved query not found or access denied",
       });
     }
 
@@ -124,7 +124,7 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
     logger.error("Error verifying query access:", error);
     return res.status(500).json({
       success: false,
-      message: "Internal server error"
+      message: "Internal server error",
     });
   }
 };
@@ -137,48 +137,48 @@ export const validateSavedQueryData = (req, res, next) => {
     const { name, description, reportParams, activeFilters, filterValues } = req.body;
 
     // Validate required fields for creation
-    if (req.method === 'POST') {
-      if (!name || typeof name !== 'string' || name.trim().length === 0) {
+    if (req.method === "POST") {
+      if (!name || typeof name !== "string" || name.trim().length === 0) {
         return res.status(400).json({
           success: false,
-          message: "Query name is required and must be a non-empty string"
+          message: "Query name is required and must be a non-empty string",
         });
       }
 
-      if (!reportParams || typeof reportParams !== 'object') {
+      if (!reportParams || typeof reportParams !== "object") {
         return res.status(400).json({
           success: false,
-          message: "Report parameters are required and must be an object"
+          message: "Report parameters are required and must be an object",
         });
       }
 
       if (!activeFilters || !Array.isArray(activeFilters)) {
         return res.status(400).json({
           success: false,
-          message: "Active filters are required and must be an array"
+          message: "Active filters are required and must be an array",
         });
       }
 
-      if (!filterValues || typeof filterValues !== 'object' || Array.isArray(filterValues)) {
+      if (!filterValues || typeof filterValues !== "object" || Array.isArray(filterValues)) {
         return res.status(400).json({
           success: false,
-          message: "Filter values are required and must be an object"
+          message: "Filter values are required and must be an object",
         });
       }
     }
 
     // Validate fields for updates (optional fields)
-    if (name !== undefined && (typeof name !== 'string' || name.trim().length === 0)) {
+    if (name !== undefined && (typeof name !== "string" || name.trim().length === 0)) {
       return res.status(400).json({
         success: false,
-        message: "Query name must be a non-empty string"
+        message: "Query name must be a non-empty string",
       });
     }
 
-    if (description !== undefined && typeof description !== 'string') {
+    if (description !== undefined && typeof description !== "string") {
       return res.status(400).json({
         success: false,
-        message: "Description must be a string"
+        message: "Description must be a string",
       });
     }
 
@@ -186,7 +186,7 @@ export const validateSavedQueryData = (req, res, next) => {
     if (name && name.length > 255) {
       return res.status(400).json({
         success: false,
-        message: "Query name must be less than 255 characters"
+        message: "Query name must be less than 255 characters",
       });
     }
 
@@ -194,7 +194,7 @@ export const validateSavedQueryData = (req, res, next) => {
     if (description && description.length > 1000) {
       return res.status(400).json({
         success: false,
-        message: "Description must be less than 1000 characters"
+        message: "Description must be less than 1000 characters",
       });
     }
 
@@ -203,7 +203,7 @@ export const validateSavedQueryData = (req, res, next) => {
     logger.error("Error validating saved query data:", error);
     return res.status(500).json({
       success: false,
-      message: "Internal server error"
+      message: "Internal server error",
     });
   }
 };
@@ -212,25 +212,14 @@ export const validateSavedQueryData = (req, res, next) => {
  * Combined middleware for saved query authentication and rate limiting
  * Use this for most saved query endpoints
  */
-export const savedQueryAuth = [
-  authenticate,
-  savedQueryRateLimit
-];
+export const savedQueryAuth = [authenticate, savedQueryRateLimit];
 
 /**
  * Combined middleware for saved query operations that require ownership verification
  */
-export const savedQueryOwnerAuth = [
-  authenticate,
-  savedQueryRateLimit,
-  verifyQueryOwnership
-];
+export const savedQueryOwnerAuth = [authenticate, savedQueryRateLimit, verifyQueryOwnership];
 
 /**
  * Combined middleware for saved query operations that allow admin access
  */
-export const savedQueryAdminAuth = [
-  authenticate,
-  savedQueryRateLimit,
-  verifyQueryAccessOrAdmin
-];
+export const savedQueryAdminAuth = [authenticate, savedQueryRateLimit, verifyQueryAccessOrAdmin];

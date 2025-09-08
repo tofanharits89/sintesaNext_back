@@ -9,40 +9,47 @@ import {
   getPersentaseRealisasiKL,
   getRealisasiKLPerFungsi,
 } from "../controllers/dashboardController.js";
+import { dailyPrivateAlignedCache } from "../middleware/cacheMiddleware.js";
 
 const router = express.Router();
 
 // All routes protected
-router.get("/quick-stats", authenticate, getQuickStats);
+router.get("/quick-stats", authenticate, dailyPrivateAlignedCache(), getQuickStats);
 router.get(
   "/realisasi-per-jenis-belanja",
   authenticate,
-  getRealisasiPerJenisBelanja
+  dailyPrivateAlignedCache(),
+  getRealisasiPerJenisBelanja,
 );
 router.get(
   "/realisasi-kl-pagu-program-terbesar",
   authenticate,
-  getRealisasiKLPaguProgramTerbesar
+  dailyPrivateAlignedCache(),
+  getRealisasiKLPaguProgramTerbesar,
 );
 router.get(
   "/tren-realisasi-bulanan-per-jenis-belanja",
   authenticate,
-  getTrenRealisasiBulananPerJenisBelanja
+  dailyPrivateAlignedCache(),
+  getTrenRealisasiBulananPerJenisBelanja,
 );
 router.get(
   "/realisasi-kl-pagu-terbesar",
   authenticate,
-  getRealisasiKLPaguTerbesar
+  dailyPrivateAlignedCache(),
+  getRealisasiKLPaguTerbesar,
 );
 router.get(
   "/persentase-realisasi-kl",
   authenticate,
-  getPersentaseRealisasiKL
+  dailyPrivateAlignedCache(),
+  getPersentaseRealisasiKL,
 );
 router.get(
   "/realisasi-kl-per-fungsi",
   authenticate,
-  getRealisasiKLPerFungsi
+  dailyPrivateAlignedCache(),
+  getRealisasiKLPerFungsi,
 );
 
 export default router;

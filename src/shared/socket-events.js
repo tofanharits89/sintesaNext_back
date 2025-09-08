@@ -187,8 +187,7 @@ export function validateMessageSend(payload) {
     typeof payload.content === "string" &&
     payload.content.trim().length > 0 &&
     payload.content.length <= 10000 &&
-    (!payload.type ||
-      ["text", "image", "file", "audio", "video"].includes(payload.type)) &&
+    (!payload.type || ["text", "image", "file", "audio", "video"].includes(payload.type)) &&
     (!payload.replyToId || typeof payload.replyToId === "string") &&
     (!payload.conversationId || typeof payload.conversationId === "string")
   );
@@ -201,9 +200,7 @@ export function validateMessageSend(payload) {
  */
 export function validateMessageRead(payload) {
   return (
-    payload &&
-    typeof payload.messageId === "string" &&
-    typeof payload.conversationId === "string"
+    payload && typeof payload.messageId === "string" && typeof payload.conversationId === "string"
   );
 }
 
@@ -224,8 +221,7 @@ export function validateConversationJoin(payload) {
 export function validateTypingStart(payload) {
   return (
     payload &&
-    (typeof payload.conversationId === "string" ||
-      typeof payload.recipientId === "string")
+    (typeof payload.conversationId === "string" || typeof payload.recipientId === "string")
   );
 }
 
@@ -237,7 +233,6 @@ export function validateTypingStart(payload) {
 export function validateTypingStop(payload) {
   return (
     payload &&
-    (typeof payload.conversationId === "string" ||
-      typeof payload.recipientId === "string")
+    (typeof payload.conversationId === "string" || typeof payload.recipientId === "string")
   );
 }

@@ -1,8 +1,4 @@
-import {
-  generateAccessToken,
-  generateRefreshToken,
-  verifyRefreshToken,
-} from "../utils/jwt.js";
+import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
 import crypto from "crypto";
 import { comparePassword } from "../utils/password.js";
 import { User, Session } from "../models/index.js";
@@ -11,12 +7,12 @@ import { Op } from "sequelize";
 import { getSocketInstance } from "../socket/socketHandlers.js";
 import { LoginHistoryService } from "../services/loginHistoryService.js";
 import { SessionService } from "../services/sessionService.js";
-import { 
-  ValidationError, 
-  AuthenticationError, 
-  RateLimitError, 
+import {
+  ValidationError,
+  AuthenticationError,
+  RateLimitError,
   NotFoundError,
-  DatabaseError 
+  DatabaseError,
 } from "../utils/standardErrors.js";
 import { createControllerError } from "../middleware/errorHandler.js";
 
@@ -53,14 +49,14 @@ export const login = async (req, res) => {
     // Validate input
     if (!username || !password) {
       throw new ValidationError("Username and password are required", {
-        field: !username ? "username" : "password"
+        field: !username ? "username" : "password",
       });
     }
 
     // Validate captcha if provided
     if (expectedCaptcha && captcha !== expectedCaptcha) {
       throw new ValidationError("Invalid captcha", {
-        field: "captcha"
+        field: "captcha",
       });
     }
 
@@ -84,7 +80,7 @@ export const login = async (req, res) => {
       const retryAfterMs = new Date(user.locked_until).getTime() - Date.now();
       logger.warn(`Login attempt blocked: Account locked - ${username}`);
       throw new RateLimitError("Too many failed attempts. Please try again later.", {
-        retryAfter: Math.ceil(retryAfterMs / 1000)
+        retryAfter: Math.ceil(retryAfterMs / 1000),
       });
     }
 
@@ -108,7 +104,7 @@ export const login = async (req, res) => {
         const exponent = Math.max(0, attempts - LOCKOUT_START_ATTEMPTS);
         const backoffMinutes = Math.min(
           LOCKOUT_MAX_MINUTES,
-          LOCKOUT_BASE_MINUTES * Math.pow(LOCKOUT_MULTIPLIER, exponent)
+          LOCKOUT_BASE_MINUTES * Math.pow(LOCKOUT_MULTIPLIER, exponent),
         );
         const lockedUntil = new Date(Date.now() + backoffMinutes * 60 * 1000);
         updates.locked_until = lockedUntil;
@@ -116,9 +112,7 @@ export const login = async (req, res) => {
 
       await user.update(updates);
 
-      logger.warn(
-        `Login attempt failed: Invalid password - ${username} (attempts=${attempts})`
-      );
+      logger.warn(`Login attempt failed: Invalid password - ${username} (attempts=${attempts})`);
       throw new AuthenticationError("Invalid username or password");
     }
 
@@ -136,18 +130,12 @@ export const login = async (req, res) => {
       const clientIp = Array.isArray(xff)
         ? xff[0]
         : typeof xff === "string"
-        ? xff.split(",")[0].trim()
-        : req.ip;
-      await LoginHistoryService.recordLogin(
-        user.id,
-        clientIp || req.ip,
-        req.headers["user-agent"]
-      );
+          ? xff.split(",")[0].trim()
+          : req.ip;
+      await LoginHistoryService.recordLogin(user.id, clientIp || req.ip, req.headers["user-agent"]);
       logger.info(`Login history recorded for user: ${username}`);
     } catch (historyError) {
-      logger.error(
-        `Failed to record login history for user ${username}: ${historyError.message}`
-      );
+      logger.error(`Failed to record login history for user ${username}: ${historyError.message}`);
       // Don't fail the login if history recording fails
     }
 
@@ -156,8 +144,8 @@ export const login = async (req, res) => {
     const fpIp = Array.isArray(xffHeaderLogin)
       ? xffHeaderLogin[0]
       : typeof xffHeaderLogin === "string"
-      ? xffHeaderLogin.split(",")[0].trim()
-      : req.ip;
+        ? xffHeaderLogin.split(",")[0].trim()
+        : req.ip;
     const fpUa = req.headers["user-agent"] || "";
     const fingerprint = crypto
       .createHash("sha256")
@@ -188,16 +176,13 @@ export const login = async (req, res) => {
     const sessionIp = Array.isArray(xffHeader)
       ? xffHeader[0]
       : typeof xffHeader === "string"
-      ? xffHeader.split(",")[0].trim()
-      : req.ip;
+        ? xffHeader.split(",")[0].trim()
+        : req.ip;
     const session = await Session.create({
       user_id: user.id,
       // Stop writing raw token fields; store only hashes
       token_hash: crypto.createHash("sha256").update(accessToken).digest("hex"),
-      refresh_token_hash: crypto
-        .createHash("sha256")
-        .update(refreshToken)
-        .digest("hex"),
+      refresh_token_hash: crypto.createHash("sha256").update(refreshToken).digest("hex"),
       user_agent: req.headers["user-agent"],
       ip_address: sessionIp || req.ip,
       expires_at: expiresAt,
@@ -261,12 +246,14 @@ export const login = async (req, res) => {
     });
   } catch (error) {
     // Re-throw standardized errors
-    if (error instanceof ValidationError || 
-        error instanceof AuthenticationError || 
-        error instanceof RateLimitError) {
+    if (
+      error instanceof ValidationError ||
+      error instanceof AuthenticationError ||
+      error instanceof RateLimitError
+    ) {
       throw error;
     }
-    
+
     logger.error(`Login error: ${error.message}`);
     throw createControllerError(error, "Login failed");
   }
@@ -286,19 +273,14 @@ export const logout = async (req, res) => {
 
     // If user is authenticated, delete all their sessions
     if (req.user) {
-      await Session.update(
-        { is_active: false },
-        { where: { user_id: req.user.id } }
-      );
+      await Session.update({ is_active: false }, { where: { user_id: req.user.id } });
       // Clear cache for user sessions
       SessionService.clearCache();
       // Proactively disconnect sockets for this user
       try {
         await SessionService.disconnectUserSockets(req.user.id, "USER_LOGOUT");
       } catch (e) {
-        logger.warn(
-          `Failed to disconnect sockets on logout for user ${req.user.id}: ${e.message}`
-        );
+        logger.warn(`Failed to disconnect sockets on logout for user ${req.user.id}: ${e.message}`);
       }
       logger.info(`User logged out: ${req.user.username}`);
     }
@@ -343,13 +325,12 @@ export const refreshToken = async (req, res) => {
     // Accept refresh token from request body (new clients)
     // or fall back to httpOnly cookies (frontend auto-refresh flow)
     const bodyToken = req?.body?.refreshToken;
-    const cookieToken =
-      req?.cookies?.refreshToken || req?.cookies?.refresh_token;
+    const cookieToken = req?.cookies?.refreshToken || req?.cookies?.refresh_token;
     const refreshToken = bodyToken || cookieToken;
 
     if (!refreshToken) {
       throw new ValidationError("Refresh token is required", {
-        field: "refreshToken"
+        field: "refreshToken",
       });
     }
 
@@ -368,8 +349,8 @@ export const refreshToken = async (req, res) => {
       const fpIp = Array.isArray(xffHeader)
         ? xffHeader[0]
         : typeof xffHeader === "string"
-        ? xffHeader.split(",")[0].trim()
-        : req.ip;
+          ? xffHeader.split(",")[0].trim()
+          : req.ip;
       const fpUa = req.headers["user-agent"] || "";
       const currentFp = crypto
         .createHash("sha256")
@@ -419,14 +400,8 @@ export const refreshToken = async (req, res) => {
     // Update session with new tokens using service and extend expiry (8 hours)
     await SessionService.updateSession(session.id, {
       // Stop writing raw token fields; store only hashes going forward
-      token_hash: crypto
-        .createHash("sha256")
-        .update(newAccessToken)
-        .digest("hex"),
-      refresh_token_hash: crypto
-        .createHash("sha256")
-        .update(newRefreshToken)
-        .digest("hex"),
+      token_hash: crypto.createHash("sha256").update(newAccessToken).digest("hex"),
+      refresh_token_hash: crypto.createHash("sha256").update(newRefreshToken).digest("hex"),
       last_activity: new Date(),
       expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
     });
@@ -459,11 +434,10 @@ export const refreshToken = async (req, res) => {
     });
   } catch (error) {
     // Re-throw standardized errors
-    if (error instanceof ValidationError || 
-        error instanceof AuthenticationError) {
+    if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;
     }
-    
+
     logger.error(`Refresh token error: ${error.message}`);
     throw createControllerError(error, "Token refresh failed");
   }
@@ -494,11 +468,10 @@ export const getMe = async (req, res) => {
     });
   } catch (error) {
     // Re-throw standardized errors
-    if (error instanceof AuthenticationError || 
-        error instanceof NotFoundError) {
+    if (error instanceof AuthenticationError || error instanceof NotFoundError) {
       throw error;
     }
-    
+
     logger.error(`Get me error: ${error.message}`);
     throw createControllerError(error, "Failed to get user information");
   }

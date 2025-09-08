@@ -14,4 +14,3 @@ router.get("/query", getInquiryHealth);
 router.post("/query", postInquiryQuery);
 
 export default router;
-

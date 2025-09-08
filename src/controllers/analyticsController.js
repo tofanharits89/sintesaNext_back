@@ -72,9 +72,7 @@ export const recordMenuUsage = async (req, res) => {
   try {
     const { menu, submenu, path } = req.body || {};
     if (!menu) {
-      return res
-        .status(400)
-        .json({ success: false, message: "menu is required" });
+      return res.status(400).json({ success: false, message: "menu is required" });
     }
 
     const userId = req.user?.id;
@@ -86,8 +84,8 @@ export const recordMenuUsage = async (req, res) => {
     const ip = Array.isArray(xff)
       ? xff[0]
       : typeof xff === "string"
-      ? xff.split(",")[0].trim()
-      : req.ip;
+        ? xff.split(",")[0].trim()
+        : req.ip;
 
     await MenuUsage.create({
       user_id: userId,
@@ -100,13 +98,11 @@ export const recordMenuUsage = async (req, res) => {
     return res.json({ success: true });
   } catch (error) {
     logger.error("Error recording menu usage:", error);
-    res
-      .status(500)
-      .json({
-        success: false,
-        message: "Failed to record menu usage",
-        error: error.message,
-      });
+    res.status(500).json({
+      success: false,
+      message: "Failed to record menu usage",
+      error: error.message,
+    });
   }
 };
 
@@ -118,10 +114,7 @@ export const getTopMenuUsage = async (req, res) => {
   try {
     const { month, limit = 50 } = req.query;
     const now = new Date();
-    const [y, m] = (
-      month ||
-      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
-    )
+    const [y, m] = (month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`)
       .split("-")
       .map(Number);
 
@@ -133,10 +126,7 @@ export const getTopMenuUsage = async (req, res) => {
       attributes: [
         "menu",
         "submenu",
-        [
-          MenuUsage.sequelize.fn("COUNT", MenuUsage.sequelize.col("id")),
-          "count",
-        ],
+        [MenuUsage.sequelize.fn("COUNT", MenuUsage.sequelize.col("id")), "count"],
       ],
       where: {
         created_at: { [Op.between]: [start, end] },
@@ -162,9 +152,7 @@ export const getTopMenuUsage = async (req, res) => {
     const parentMap = new Map();
     for (const item of topSubmenus) {
       if (!parentMap.has(item.menu)) parentMap.set(item.menu, []);
-      parentMap
-        .get(item.menu)
-        .push({ submenu: item.submenu, count: item.count });
+      parentMap.get(item.menu).push({ submenu: item.submenu, count: item.count });
     }
 
     const result = Array.from(parentMap.entries())
@@ -183,12 +171,10 @@ export const getTopMenuUsage = async (req, res) => {
     });
   } catch (error) {
     logger.error("Error getting top menu usage:", error);
-    res
-      .status(500)
-      .json({
-        success: false,
-        message: "Failed to get menu usage",
-        error: error.message,
-      });
+    res.status(500).json({
+      success: false,
+      message: "Failed to get menu usage",
+      error: error.message,
+    });
   }
 };

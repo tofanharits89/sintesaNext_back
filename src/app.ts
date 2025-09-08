@@ -19,7 +19,7 @@ import errorHandler, {
   csrfErrorHandler,
   rateLimitErrorHandler,
   jwtErrorHandler,
-  fileUploadErrorHandler
+  fileUploadErrorHandler,
 } from "./middleware/errorHandler.js";
 
 // Import cache middleware
@@ -88,7 +88,7 @@ const corsOptions = {
     "X-CSRF-Token",
     "x-csrf-token",
     "X-XSRF-TOKEN",
-    "x-xsrf-token"
+    "x-xsrf-token",
   ],
   exposedHeaders: ["X-Total-Count"],
 };
@@ -117,7 +117,7 @@ const compressionOptions = {
   threshold: 1024, // Only compress responses > 1KB
   filter: (req, res) => {
     // Don't compress if client doesn't accept encoding
-    if (req.headers['x-no-compression']) {
+    if (req.headers["x-no-compression"]) {
       return false;
     }
     // Use compression filter function
@@ -133,7 +133,7 @@ const compressionOptions = {
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
-  })
+  }),
 );
 app.use(cors(corsOptions));
 // Apply compression middleware early for optimal performance
@@ -184,7 +184,7 @@ app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req, res) => {
 
 // Health check endpoint with caching (before CSRF protection)
 app.get("/health", (req, res) => {
-  console.log('=== HEALTH ENDPOINT HIT ===');
+  console.log("=== HEALTH ENDPOINT HIT ===");
   res.status(200).json({
     status: "healthy",
     timestamp: new Date().toISOString(),
@@ -195,7 +195,7 @@ app.get("/health", (req, res) => {
 
 // Root endpoint with static caching (before CSRF protection)
 app.get("/", staticCache(), (req, res) => {
-  console.log('Root endpoint hit, about to send response');
+  console.log("Root endpoint hit, about to send response");
   res.json({
     name: "Sintesa Backend API",
     version: "1.0.0",
@@ -206,13 +206,13 @@ app.get("/", staticCache(), (req, res) => {
 
 // Simple test endpoint without middleware (before CSRF protection)
 app.get("/test-simple", (req, res) => {
-  console.log('Simple test endpoint hit');
+  console.log("Simple test endpoint hit");
   res.json({ message: "Simple test", timestamp: new Date().toISOString() });
 });
 
 // Test endpoint for compression and caching (before CSRF protection)
 app.get("/test-compression", staticCache(), (req, res) => {
-  console.log('Test compression endpoint hit');
+  console.log("Test compression endpoint hit");
   const largeData = {
     message: "This is a test endpoint for compression and caching",
     data: Array.from({ length: 100 }, (_, i) => ({
@@ -226,12 +226,12 @@ app.get("/test-compression", staticCache(), (req, res) => {
         properties: {
           color: `#${Math.floor(Math.random() * 16777215).toString(16)}`,
           size: Math.floor(Math.random() * 100) + 1,
-          weight: Math.floor(Math.random() * 1000) + 1
-        }
-      }
+          weight: Math.floor(Math.random() * 1000) + 1,
+        },
+      },
     })),
     timestamp: new Date().toISOString(),
-    totalItems: 100
+    totalItems: 100,
   };
   res.json(largeData);
 });
@@ -271,8 +271,6 @@ app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
 // Add alias route for frontend compatibility
 app.use("/api/satker", carisatkerRoutes);
 
-
-
 // Specific error handlers (order matters)
 app.use(csrfErrorHandler);
 app.use(rateLimitErrorHandler);
@@ -286,4 +284,3 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 export { app };
-

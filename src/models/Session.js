@@ -66,7 +66,7 @@ const Session = sequelize.define(
         fields: ["refresh_token_hash"],
       },
     ],
-  }
+  },
 );
 
 export default Session;

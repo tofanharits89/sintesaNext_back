@@ -1,5 +1,5 @@
-import fetch from 'node-fetch';
-import logger from '../config/logger.js';
+import fetch from "node-fetch";
+import logger from "../config/logger.js";
 
 // In-memory cache with TTL to avoid hammering external services
 const CACHE = new Map(); // ip -> { value: string|null, expiresAt: number }
@@ -9,33 +9,37 @@ const MAX_CACHE_SIZE = 1000;
 function normalizeIp(ip) {
   if (!ip) return null;
   // Strip IPv6 mapped IPv4 prefix ::ffff:
-  if (ip.startsWith('::ffff:')) return ip.substring(7);
+  if (ip.startsWith("::ffff:")) return ip.substring(7);
   // Strip brackets if any
-  return ip.replace(/^\[(.*)\]$/, '$1');
+  return ip.replace(/^\[(.*)\]$/, "$1");
 }
 
 function isPrivateIp(ip) {
   if (!ip) return true;
   // IPv6 loopback or local
-  if (ip === '::1' || ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd')) return true;
+  if (ip === "::1" || ip.startsWith("fe80:") || ip.startsWith("fc") || ip.startsWith("fd"))
+    return true;
   // Normalize potential IPv6-mapped IPv4
   const v4 = normalizeIp(ip);
   if (!v4) return true;
   // Simple private IPv4 ranges
   return (
-    v4.startsWith('10.') ||
-    v4.startsWith('127.') ||
-    v4.startsWith('192.168.') ||
+    v4.startsWith("10.") ||
+    v4.startsWith("127.") ||
+    v4.startsWith("192.168.") ||
     /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(v4)
   );
 }
 
 export function extractIpFromHeaders(headers = {}, fallbackAddress) {
   try {
-    const xfwd = headers['x-forwarded-for'] || headers['X-Forwarded-For'];
-    if (xfwd && typeof xfwd === 'string') {
+    const xfwd = headers["x-forwarded-for"] || headers["X-Forwarded-For"];
+    if (xfwd && typeof xfwd === "string") {
       // Header can contain a list of IPs: client, proxy1, proxy2
-      const candidates = xfwd.split(',').map((s) => normalizeIp(s.trim())).filter(Boolean);
+      const candidates = xfwd
+        .split(",")
+        .map((s) => normalizeIp(s.trim()))
+        .filter(Boolean);
       // Prefer first public IP
       for (const ip of candidates) {
         if (!isPrivateIp(ip)) return ip;
@@ -80,7 +84,7 @@ async function lookupWithIpwhois(ip) {
   if (data.region) parts.push(data.region);
   if (data.country_code) parts.push(data.country_code);
   else if (data.country) parts.push(data.country);
-  const text = parts.join(', ');
+  const text = parts.join(", ");
   return text || data.country || null;
 }
 
@@ -89,13 +93,13 @@ async function lookupWithIpApi(ip) {
   const resp = await fetch(url, { timeout: 5000 });
   if (!resp.ok) return null;
   const data = await resp.json().catch(() => null);
-  if (!data || data.status !== 'success') return null;
+  if (!data || data.status !== "success") return null;
   const parts = [];
   if (data.city) parts.push(data.city);
   if (data.regionName) parts.push(data.regionName);
   if (data.countryCode) parts.push(data.countryCode);
   else if (data.country) parts.push(data.country);
-  const text = parts.join(', ');
+  const text = parts.join(", ");
   return text || data.country || null;
 }
 
@@ -129,4 +133,3 @@ export async function lookupIpLocation(ip) {
     return null;
   }
 }
-

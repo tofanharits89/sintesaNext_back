@@ -1,19 +1,10 @@
 import { Op } from "sequelize";
 import { v4 as uuidv4 } from "uuid";
 import sequelize from "../../config/sequelize.js";
-import {
-  Conversation,
-  Message,
-  ConversationParticipant,
-  User,
-} from "../../models/index.js";
+import { Conversation, Message, ConversationParticipant, User } from "../../models/index.js";
 import logger from "../../config/logger.js";
 import { SOCKET_EVENTS } from "../../shared/socket-events.js";
-import {
-  isAdmin,
-  canMessageRole,
-  buildConversationDto,
-} from "../../utils/messagingShared.js";
+import { isAdmin, canMessageRole, buildConversationDto } from "../../utils/messagingShared.js";
 import SessionService from "../../services/sessionService.js";
 
 /**
@@ -36,7 +27,9 @@ export class MessagingHandler {
    */
   async _updateSessionActivity() {
     try {
-      const token = this.socket.handshake.auth?.token || this.socket.handshake.headers?.cookie?.match(/accessToken=([^;]+)/)?.[1];
+      const token =
+        this.socket.handshake.auth?.token ||
+        this.socket.handshake.headers?.cookie?.match(/accessToken=([^;]+)/)?.[1];
       if (token) {
         await SessionService.updateSessionActivity(token);
       }
@@ -55,47 +48,26 @@ export class MessagingHandler {
     });
 
     // Join conversation room
-    this.socket.on(
-      SOCKET_EVENTS.CONVERSATION_JOIN,
-      this.handleJoinConversation.bind(this)
-    );
+    this.socket.on(SOCKET_EVENTS.CONVERSATION_JOIN, this.handleJoinConversation.bind(this));
 
     // Leave conversation room
-    this.socket.on(
-      SOCKET_EVENTS.CONVERSATION_LEAVE,
-      this.handleLeaveConversation.bind(this)
-    );
+    this.socket.on(SOCKET_EVENTS.CONVERSATION_LEAVE, this.handleLeaveConversation.bind(this));
 
     // Send message
-    this.socket.on(
-      SOCKET_EVENTS.MESSAGE_SEND,
-      this.handleSendMessage.bind(this)
-    );
+    this.socket.on(SOCKET_EVENTS.MESSAGE_SEND, this.handleSendMessage.bind(this));
 
     // Mark messages as read
-    this.socket.on(
-      SOCKET_EVENTS.MESSAGE_READ,
-      this.handleMarkAsRead.bind(this)
-    );
+    this.socket.on(SOCKET_EVENTS.MESSAGE_READ, this.handleMarkAsRead.bind(this));
 
     // Mark messages as opened
-    this.socket.on(
-      SOCKET_EVENTS.MESSAGE_OPENED,
-      this.handleMarkAsOpened.bind(this)
-    );
+    this.socket.on(SOCKET_EVENTS.MESSAGE_OPENED, this.handleMarkAsOpened.bind(this));
 
     // Typing indicators
-    this.socket.on(
-      SOCKET_EVENTS.TYPING_START,
-      this.handleTypingStart.bind(this)
-    );
+    this.socket.on(SOCKET_EVENTS.TYPING_START, this.handleTypingStart.bind(this));
     this.socket.on(SOCKET_EVENTS.TYPING_STOP, this.handleTypingStop.bind(this));
 
     // Get conversations list
-    this.socket.on(
-      SOCKET_EVENTS.CONVERSATIONS_GET,
-      this.handleGetConversations.bind(this)
-    );
+    this.socket.on(SOCKET_EVENTS.CONVERSATIONS_GET, this.handleGetConversations.bind(this));
 
     logger.debug(`MessagingHandler initialized for user ${this.user.id}`);
   }
@@ -107,7 +79,7 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       logger.debug(`handleJoinConversation called`);
       const { conversationId } = data;
 
@@ -147,9 +119,7 @@ export class MessagingHandler {
 
       this.sendSuccess(callback, { conversationId });
 
-      logger.debug(
-        `User ${this.user.id} joined conversation ${conversationId}`
-      );
+      logger.debug(`User ${this.user.id} joined conversation ${conversationId}`);
     } catch (error) {
       logger.error("Error joining conversation:", error);
       this.sendError(callback, "Failed to join conversation");
@@ -163,7 +133,7 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       const { conversationId } = data;
 
       if (!conversationId) {
@@ -196,7 +166,7 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       const { recipientId, content, conversationId, tempId } = data;
 
       if (!content || content.trim().length === 0) {
@@ -204,10 +174,7 @@ export class MessagingHandler {
       }
 
       if (!recipientId && !conversationId) {
-        return this.sendError(
-          callback,
-          "Either recipientId or conversationId is required"
-        );
+        return this.sendError(callback, "Either recipientId or conversationId is required");
       }
 
       // Validate recipient permissions (policy shared with REST)
@@ -217,10 +184,7 @@ export class MessagingHandler {
           return this.sendError(callback, "Recipient not found");
         }
         if (!canMessageRole(this.user.role, recipient.role)) {
-          return this.sendError(
-            callback,
-            "You can only send messages to admin users"
-          );
+          return this.sendError(callback, "You can only send messages to admin users");
         }
       }
 
@@ -250,9 +214,7 @@ export class MessagingHandler {
         });
 
         if (participants.length > 0) {
-          conversation = await Conversation.findByPk(
-            participants[0].conversation_id
-          );
+          conversation = await Conversation.findByPk(participants[0].conversation_id);
         } else {
           // Create new conversation
           // Include participant1_id/participant2_id for legacy schema compatibility.
@@ -289,9 +251,7 @@ export class MessagingHandler {
           where: { conversation_id: conversationId },
           attributes: ["user_id"],
         });
-        actualRecipientId = participants.find(
-          (p) => p.user_id !== this.user.id
-        )?.user_id;
+        actualRecipientId = participants.find((p) => p.user_id !== this.user.id)?.user_id;
       }
 
       if (!actualRecipientId) {
@@ -343,9 +303,7 @@ export class MessagingHandler {
 
       // Best-effort: emit to conversation room
       try {
-        this.io
-          .to(`conversation:${conversation.id}`)
-          .emit(SOCKET_EVENTS.MESSAGE_NEW, messageData);
+        this.io.to(`conversation:${conversation.id}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageData);
       } catch (emitErr) {
         logger.warn("[MessagingHandler] Failed to emit message:new", {
           error: emitErr?.message,
@@ -354,16 +312,9 @@ export class MessagingHandler {
 
       // Best-effort: check if recipient is currently in the conversation room and mark opened
       try {
-        const recipientSocketId = this.getRecipientSocketInRoom(
-          conversation.id,
-          actualRecipientId
-        );
+        const recipientSocketId = this.getRecipientSocketInRoom(conversation.id, actualRecipientId);
         if (recipientSocketId) {
-          await this.markNewMessageAsOpened(
-            fullMessage.id,
-            conversation.id,
-            actualRecipientId
-          );
+          await this.markNewMessageAsOpened(fullMessage.id, conversation.id, actualRecipientId);
         }
       } catch (openedErr) {
         logger.warn("[MessagingHandler] Failed during opened-status handling", {
@@ -389,15 +340,12 @@ export class MessagingHandler {
             });
             participantsWithUsers = parts.map((p) => p.user).filter(Boolean);
           } catch (loadErr) {
-            logger.warn(
-              "[MessagingHandler] Failed loading participants for conversation:created",
-              { error: loadErr?.message }
-            );
+            logger.warn("[MessagingHandler] Failed loading participants for conversation:created", {
+              error: loadErr?.message,
+            });
           }
 
-          const otherParticipant = participantsWithUsers.find(
-            (u) => u && u.id !== this.user.id
-          );
+          const otherParticipant = participantsWithUsers.find((u) => u && u.id !== this.user.id);
 
           this.socket.emit("conversation:created", {
             tempId,
@@ -412,9 +360,7 @@ export class MessagingHandler {
         });
       }
 
-      logger.debug(
-        `Message sent by user ${this.user.id} in conversation ${conversation.id}`
-      );
+      logger.debug(`Message sent by user ${this.user.id} in conversation ${conversation.id}`);
     } catch (error) {
       logger.error("Error sending message:", error);
       this.sendError(callback, "Failed to send message");
@@ -428,7 +374,7 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       const { conversationId, messageIds } = data;
 
       logger.debug(`handleMarkAsOpened called`, {
@@ -438,10 +384,7 @@ export class MessagingHandler {
       });
 
       if (!conversationId || !messageIds || !Array.isArray(messageIds)) {
-        return this.sendError(
-          callback,
-          "conversationId and messageIds array are required"
-        );
+        return this.sendError(callback, "conversationId and messageIds array are required");
       }
 
       // Verify user is participant
@@ -470,11 +413,9 @@ export class MessagingHandler {
             OR JSON_EXTRACT(CAST(opened_status AS JSON), '$."${this.user.id}"') IS NULL
           )
         `,
-        { replacements: { ids: messageIds, convId: conversationId } }
+        { replacements: { ids: messageIds, convId: conversationId } },
       );
-      const idsNeedingOpen = Array.isArray(rowsForOpen)
-        ? rowsForOpen.map((r) => r.id)
-        : [];
+      const idsNeedingOpen = Array.isArray(rowsForOpen) ? rowsForOpen.map((r) => r.id) : [];
 
       const openedAtTs = new Date().toISOString();
       if (idsNeedingOpen.length > 0) {
@@ -496,7 +437,7 @@ export class MessagingHandler {
               ts: openedAtTs,
               userId: this.user.id,
             },
-          }
+          },
         );
       }
 
@@ -510,20 +451,16 @@ export class MessagingHandler {
       };
 
       logger.debug(`Emitting message:opened event`);
-      this.io
-        .to(`conversation:${conversationId}`)
-        .emit(SOCKET_EVENTS.MESSAGE_OPENED, {
-          userId: this.user.id,
-          messageIds: idsNeedingOpen,
-          conversationId,
-          openedAt: openedAtTs,
-        });
+      this.io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_OPENED, {
+        userId: this.user.id,
+        messageIds: idsNeedingOpen,
+        conversationId,
+        openedAt: openedAtTs,
+      });
 
       this.sendSuccess(callback, { updatedCount: idsNeedingOpen.length });
 
-      logger.debug(
-        `User ${this.user.id} marked ${idsNeedingOpen.length} messages as opened`
-      );
+      logger.debug(`User ${this.user.id} marked ${idsNeedingOpen.length} messages as opened`);
     } catch (error) {
       logger.error("Error marking messages as opened:", error);
       this.sendError(callback, "Failed to mark messages as opened");
@@ -558,7 +495,7 @@ export class MessagingHandler {
             OR JSON_EXTRACT(CAST(delivered_status AS JSON), '$."${userId}"') IS NULL
           )
         `,
-        { replacements: { convId: conversationId, userId, ts: deliveredAtTs } }
+        { replacements: { convId: conversationId, userId, ts: deliveredAtTs } },
       );
 
       // Fetch affected ids for event payload
@@ -570,7 +507,7 @@ export class MessagingHandler {
           AND sender_id <> :userId
           AND JSON_EXTRACT(CAST(delivered_status AS JSON), '$."${userId}"') = :ts
         `,
-        { replacements: { convId: conversationId, userId, ts: deliveredAtTs } }
+        { replacements: { convId: conversationId, userId, ts: deliveredAtTs } },
       );
       const deliveredIds = Array.isArray(affectedDelivered)
         ? affectedDelivered.map((r) => r.id)
@@ -597,10 +534,7 @@ export class MessagingHandler {
         });
       }
     } catch (error) {
-      console.error(
-        "[MessagingHandler] Error marking messages as delivered and opened:",
-        error
-      );
+      console.error("[MessagingHandler] Error marking messages as delivered and opened:", error);
     }
   }
 
@@ -672,14 +606,11 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       const { conversationId, messageIds } = data;
 
       if (!conversationId || !messageIds || !Array.isArray(messageIds)) {
-        return this.sendError(
-          callback,
-          "conversationId and messageIds array are required"
-        );
+        return this.sendError(callback, "conversationId and messageIds array are required");
       }
 
       // Verify user is participant
@@ -709,11 +640,9 @@ export class MessagingHandler {
             OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${this.user.id}"') IS NULL
           )
         `,
-        { replacements: { ids: messageIds, convId: conversationId } }
+        { replacements: { ids: messageIds, convId: conversationId } },
       );
-      const idsNeedingRead = Array.isArray(rowsForRead)
-        ? rowsForRead.map((r) => r.id)
-        : [];
+      const idsNeedingRead = Array.isArray(rowsForRead) ? rowsForRead.map((r) => r.id) : [];
 
       const readAtTs = new Date().toISOString();
       if (idsNeedingRead.length > 0) {
@@ -735,25 +664,21 @@ export class MessagingHandler {
               ts: readAtTs,
               userId: this.user.id,
             },
-          }
+          },
         );
       }
 
       // Notify all participants (including sender) about read status
-      this.io
-        .to(`conversation:${conversationId}`)
-        .emit(SOCKET_EVENTS.MESSAGE_READ, {
-          userId: this.user.id,
-          messageIds: idsNeedingRead,
-          conversationId,
-          readAt: readAtTs,
-        });
+      this.io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_READ, {
+        userId: this.user.id,
+        messageIds: idsNeedingRead,
+        conversationId,
+        readAt: readAtTs,
+      });
 
       this.sendSuccess(callback, { updatedCount: idsNeedingRead.length });
 
-      logger.debug(
-        `User ${this.user.id} marked ${idsNeedingRead.length} messages as read`
-      );
+      logger.debug(`User ${this.user.id} marked ${idsNeedingRead.length} messages as read`);
     } catch (error) {
       logger.error("Error marking messages as read:", error);
       this.sendError(callback, "Failed to mark messages as read");
@@ -767,7 +692,7 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       const { conversationId } = data;
 
       if (!conversationId) {
@@ -796,7 +721,7 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       const { conversationId } = data;
 
       if (!conversationId) {
@@ -825,7 +750,7 @@ export class MessagingHandler {
     try {
       // Update session activity
       await this._updateSessionActivity();
-      
+
       const conversations = await Conversation.findAll({
         include: [
           {
@@ -845,9 +770,7 @@ export class MessagingHandler {
             [Op.in]: await ConversationParticipant.findAll({
               where: { user_id: this.user.id },
               attributes: ["conversation_id"],
-            }).then((participants) =>
-              participants.map((p) => p.conversation_id)
-            ),
+            }).then((participants) => participants.map((p) => p.conversation_id)),
           },
         },
         attributes: ["id", "last_message_at", "updated_at"],
@@ -874,16 +797,15 @@ export class MessagingHandler {
             LEFT JOIN users u ON u.id = m.sender_id
             WHERE c.id IN (:convIds)
             `,
-            { replacements: { convIds: conversationIds } }
+            { replacements: { convIds: conversationIds } },
           );
           for (const r of rowsLast) {
             lastMsgByConv[r.conv_id] = buildLastMessageFromRow(r);
           }
         } catch (e) {
-          logger.warn(
-            "[MessagingHandler] Failed fetching last messages via last_message_id",
-            { error: e?.message }
-          );
+          logger.warn("[MessagingHandler] Failed fetching last messages via last_message_id", {
+            error: e?.message,
+          });
         }
       }
 
@@ -918,9 +840,7 @@ export class MessagingHandler {
 
       // Format conversations using shared DTO
       const formattedConversations = conversations.map((conversation) => {
-        const otherParticipant = conversation.participants.find(
-          (p) => p.user_id !== this.user.id
-        );
+        const otherParticipant = conversation.participants.find((p) => p.user_id !== this.user.id);
         const lm = lastMsgByConv[conversation.id] || null;
         return buildConversationDto({
           conversationId: conversation.id,

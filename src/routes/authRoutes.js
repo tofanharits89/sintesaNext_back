@@ -1,14 +1,16 @@
-import express from 'express';
-import rateLimit from 'express-rate-limit';
-import { 
-  login, 
-  logout, 
-  refreshToken, 
-  getMe, 
+import express from "express";
+import rateLimit from "express-rate-limit";
+import {
+  login,
+  logout,
+  refreshToken,
+  getMe,
   verifyToken,
-  validateSessionLight
-} from '../controllers/authController.js';
-import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
+  validateSessionLight,
+} from "../controllers/authController.js";
+import { authenticate, optionalAuthenticate } from "../middleware/auth.js";
+
+import { noCache } from "../middleware/cacheMiddleware.js";
 
 const router = express.Router();
 
@@ -20,9 +22,9 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     success: false,
-    message: 'Too many login attempts, please try again later',
-    error: { code: 'RATE_LIMIT_EXCEEDED' }
-  }
+    message: "Too many login attempts, please try again later",
+    error: { code: "RATE_LIMIT_EXCEEDED" },
+  },
 });
 
 const refreshLimiter = rateLimit({
@@ -32,22 +34,22 @@ const refreshLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     success: false,
-    message: 'Too many token refresh attempts, please slow down',
-    error: { code: 'RATE_LIMIT_EXCEEDED' }
-  }
+    message: "Too many token refresh attempts, please slow down",
+    error: { code: "RATE_LIMIT_EXCEEDED" },
+  },
 });
 
 // Public routes
-router.post('/login', loginLimiter, login);
-router.post('/refresh-token', refreshLimiter, refreshToken);
+router.post("/login", noCache(), loginLimiter, login);
+router.post("/refresh-token", noCache(), refreshLimiter, refreshToken);
 // Lightweight session validation for middleware (no DB session lookup)
-router.get('/session/validate', (req, res, next) => validateSessionLight(req, res));
+router.get("/session/validate", noCache(), (req, res, next) => validateSessionLight(req, res));
 
 // Optional auth routes
-router.post('/logout', optionalAuthenticate, logout);
+router.post("/logout", noCache(), optionalAuthenticate, logout);
 
 // Protected routes
-router.get('/me', authenticate, getMe);
-router.get('/verify', authenticate, verifyToken);
+router.get("/me", noCache(), authenticate, getMe);
+router.get("/verify", noCache(), authenticate, verifyToken);
 
 export default router;

@@ -1,5 +1,5 @@
-import { v4 as uuidv4 } from 'uuid';
-import logger from '../config/logger.js';
+import { v4 as uuidv4 } from "uuid";
+import logger from "../config/logger.js";
 
 /**
  * Base error class for all standardized errors
@@ -15,7 +15,7 @@ export class StandardError extends Error {
     this.field = field;
     this.timestamp = new Date().toISOString();
     this.requestId = uuidv4();
-    
+
     // Capture stack trace
     Error.captureStackTrace(this, this.constructor);
   }
@@ -31,14 +31,14 @@ export class StandardError extends Error {
         code: this.code,
         type: this.type,
         ...(this.details && { details: this.details }),
-        ...(this.field && { field: this.field })
+        ...(this.field && { field: this.field }),
       },
       timestamp: this.timestamp,
       ...(path && { path }),
-      requestId: this.requestId
+      requestId: this.requestId,
     };
 
-    if (includeStack && process.env.NODE_ENV !== 'production') {
+    if (includeStack && process.env.NODE_ENV !== "production") {
       response.error.stack = this.stack;
     }
 
@@ -51,23 +51,14 @@ export class StandardError extends Error {
  */
 export class ValidationError extends StandardError {
   constructor(message, field = null, details = null) {
-    super(
-      message,
-      'VALIDATION_ERROR',
-      'validation',
-      400,
-      details,
-      field
-    );
+    super(message, "VALIDATION_ERROR", "validation", 400, details, field);
   }
 
   static fromExpressValidator(errors) {
     const firstError = errors[0];
-    return new ValidationError(
-      firstError.msg,
-      firstError.path || firstError.param,
-      { validationErrors: errors }
-    );
+    return new ValidationError(firstError.msg, firstError.path || firstError.param, {
+      validationErrors: errors,
+    });
   }
 }
 
@@ -75,14 +66,8 @@ export class ValidationError extends StandardError {
  * Authentication Error - for auth failures
  */
 export class AuthenticationError extends StandardError {
-  constructor(message = 'Authentication failed', details = null) {
-    super(
-      message,
-      'AUTHENTICATION_ERROR',
-      'authentication',
-      401,
-      details
-    );
+  constructor(message = "Authentication failed", details = null) {
+    super(message, "AUTHENTICATION_ERROR", "authentication", 401, details);
   }
 }
 
@@ -90,14 +75,8 @@ export class AuthenticationError extends StandardError {
  * Authorization Error - for permission failures
  */
 export class AuthorizationError extends StandardError {
-  constructor(message = 'Access denied', details = null) {
-    super(
-      message,
-      'AUTHORIZATION_ERROR',
-      'authorization',
-      403,
-      details
-    );
+  constructor(message = "Access denied", details = null) {
+    super(message, "AUTHORIZATION_ERROR", "authorization", 403, details);
   }
 }
 
@@ -105,14 +84,8 @@ export class AuthorizationError extends StandardError {
  * Not Found Error - for resource not found
  */
 export class NotFoundError extends StandardError {
-  constructor(message = 'Resource not found', resource = null) {
-    super(
-      message,
-      'NOT_FOUND_ERROR',
-      'not_found',
-      404,
-      resource ? { resource } : null
-    );
+  constructor(message = "Resource not found", resource = null) {
+    super(message, "NOT_FOUND_ERROR", "not_found", 404, resource ? { resource } : null);
   }
 }
 
@@ -120,14 +93,8 @@ export class NotFoundError extends StandardError {
  * Conflict Error - for resource conflicts
  */
 export class ConflictError extends StandardError {
-  constructor(message = 'Resource conflict', details = null) {
-    super(
-      message,
-      'CONFLICT_ERROR',
-      'conflict',
-      409,
-      details
-    );
+  constructor(message = "Resource conflict", details = null) {
+    super(message, "CONFLICT_ERROR", "conflict", 409, details);
   }
 }
 
@@ -135,14 +102,8 @@ export class ConflictError extends StandardError {
  * Rate Limit Error - for rate limiting
  */
 export class RateLimitError extends StandardError {
-  constructor(message = 'Too many requests', details = null) {
-    super(
-      message,
-      'RATE_LIMIT_ERROR',
-      'rate_limit',
-      429,
-      details
-    );
+  constructor(message = "Too many requests", details = null) {
+    super(message, "RATE_LIMIT_ERROR", "rate_limit", 429, details);
   }
 }
 
@@ -150,36 +111,30 @@ export class RateLimitError extends StandardError {
  * Database Error - for database-related errors
  */
 export class DatabaseError extends StandardError {
-  constructor(message = 'Database operation failed', details = null) {
-    super(
-      message,
-      'DATABASE_ERROR',
-      'database',
-      500,
-      details
-    );
+  constructor(message = "Database operation failed", details = null) {
+    super(message, "DATABASE_ERROR", "database", 500, details);
   }
 
   static fromSequelizeError(error) {
-    let message = 'Database operation failed';
+    let message = "Database operation failed";
     let details = null;
 
     // Handle specific Sequelize errors
     switch (error.name) {
-      case 'SequelizeValidationError':
-        message = 'Database validation failed';
+      case "SequelizeValidationError":
+        message = "Database validation failed";
         details = { validationErrors: error.errors };
         break;
-      case 'SequelizeUniqueConstraintError':
-        message = 'Duplicate entry found';
+      case "SequelizeUniqueConstraintError":
+        message = "Duplicate entry found";
         details = { fields: error.fields };
         break;
-      case 'SequelizeForeignKeyConstraintError':
-        message = 'Foreign key constraint violation';
+      case "SequelizeForeignKeyConstraintError":
+        message = "Foreign key constraint violation";
         details = { table: error.table, fields: error.fields };
         break;
-      case 'SequelizeConnectionError':
-        message = 'Database connection failed';
+      case "SequelizeConnectionError":
+        message = "Database connection failed";
         break;
       default:
         details = { originalError: error.message };
@@ -193,14 +148,8 @@ export class DatabaseError extends StandardError {
  * External Service Error - for third-party service failures
  */
 export class ExternalServiceError extends StandardError {
-  constructor(message = 'External service error', service = null, details = null) {
-    super(
-      message,
-      'EXTERNAL_SERVICE_ERROR',
-      'external_service',
-      502,
-      { service, ...details }
-    );
+  constructor(message = "External service error", service = null, details = null) {
+    super(message, "EXTERNAL_SERVICE_ERROR", "external_service", 502, { service, ...details });
   }
 }
 
@@ -209,13 +158,7 @@ export class ExternalServiceError extends StandardError {
  */
 export class BusinessLogicError extends StandardError {
   constructor(message, details = null) {
-    super(
-      message,
-      'BUSINESS_LOGIC_ERROR',
-      'business_logic',
-      400,
-      details
-    );
+    super(message, "BUSINESS_LOGIC_ERROR", "business_logic", 400, details);
   }
 }
 
@@ -223,14 +166,8 @@ export class BusinessLogicError extends StandardError {
  * File Upload Error - for file upload issues
  */
 export class FileUploadError extends StandardError {
-  constructor(message = 'File upload failed', details = null) {
-    super(
-      message,
-      'FILE_UPLOAD_ERROR',
-      'file_upload',
-      400,
-      details
-    );
+  constructor(message = "File upload failed", details = null) {
+    super(message, "FILE_UPLOAD_ERROR", "file_upload", 400, details);
   }
 }
 
@@ -238,52 +175,49 @@ export class FileUploadError extends StandardError {
  * CSRF Error - for CSRF token issues
  */
 export class CSRFError extends StandardError {
-  constructor(message = 'Invalid CSRF token') {
-    super(
-      message,
-      'CSRF_ERROR',
-      'csrf',
-      403
-    );
+  constructor(message = "Invalid CSRF token") {
+    super(message, "CSRF_ERROR", "csrf", 403);
   }
 }
 
 /**
  * Helper function to create standardized error from any error
  */
-export function createStandardError(error, defaultMessage = 'An error occurred') {
+export function createStandardError(error, defaultMessage = "An error occurred") {
   // If it's already a StandardError, return as is
   if (error instanceof StandardError) {
     return error;
   }
 
   // Handle Sequelize errors
-  if (error.name && error.name.startsWith('Sequelize')) {
+  if (error.name && error.name.startsWith("Sequelize")) {
     return DatabaseError.fromSequelizeError(error);
   }
 
   // Handle JWT errors
-  if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
-    return new AuthenticationError('Invalid or expired token', { originalError: error.message });
+  if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {
+    return new AuthenticationError("Invalid or expired token", { originalError: error.message });
   }
 
   // Handle validation errors from express-validator
-  if (error.array && typeof error.array === 'function') {
+  if (error.array && typeof error.array === "function") {
     return ValidationError.fromExpressValidator(error.array());
   }
 
   // Handle CSRF errors
-  if (error.code === 'EBADCSRFTOKEN') {
+  if (error.code === "EBADCSRFTOKEN") {
     return new CSRFError();
   }
 
   // Default to generic StandardError
   return new StandardError(
     error.message || defaultMessage,
-    'INTERNAL_ERROR',
-    'internal',
+    "INTERNAL_ERROR",
+    "internal",
     error.status || error.statusCode || 500,
-    process.env.NODE_ENV !== 'production' ? { originalError: error.message, stack: error.stack } : null
+    process.env.NODE_ENV !== "production"
+      ? { originalError: error.message, stack: error.stack }
+      : null,
   );
 }
 
@@ -299,22 +233,22 @@ export function logError(error, req = null) {
     ...(req && {
       method: req.method,
       path: req.path,
-      userAgent: req.headers['user-agent'],
-      ip: req.ip
-    })
+      userAgent: req.headers["user-agent"],
+      ip: req.ip,
+    }),
   };
 
   // Log level based on error type
   if (error.statusCode >= 500) {
-    logger.error('Server Error:', logData);
+    logger.error("Server Error:", logData);
   } else if (error.statusCode >= 400) {
-    logger.warn('Client Error:', logData);
+    logger.warn("Client Error:", logData);
   } else {
-    logger.info('Error:', logData);
+    logger.info("Error:", logData);
   }
 
   // Log stack trace for server errors in development
-  if (error.statusCode >= 500 && process.env.NODE_ENV !== 'production') {
-    logger.error('Stack trace:', error.stack);
+  if (error.statusCode >= 500 && process.env.NODE_ENV !== "production") {
+    logger.error("Stack trace:", error.stack);
   }
 }

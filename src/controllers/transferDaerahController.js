@@ -21,7 +21,7 @@ export const getDauTransaksi = async (req, res) => {
     const kabkota = (req.query?.kabkota ?? req.query?.kdpemda ?? "").toString().trim();
     const bulan = req.query?.bulan !== undefined ? Number(req.query?.bulan) : undefined;
 
-    const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : 'all'}_${kppn || 'all'}_${kabkota || 'all'}_${Number.isFinite(bulan) ? bulan : 'all'}`;
+    const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : "all"}_${kppn || "all"}_${kabkota || "all"}_${Number.isFinite(bulan) ? bulan : "all"}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
@@ -29,7 +29,7 @@ export const getDauTransaksi = async (req, res) => {
 
     const whereClauses = [];
     const replacements = {};
- 
+
     if (Number.isFinite(thang)) {
       whereClauses.push("A.THANG = :thang");
       replacements.thang = thang;
@@ -82,7 +82,12 @@ export const getDauTransaksi = async (req, res) => {
         A.KDPEMDA
     `;
 
-    logger.info("Executing DAU Transaksi query", { thang: Number.isFinite(thang) ? thang : undefined, kppn: kppn || undefined, kabkota: kabkota || undefined, bulan: Number.isFinite(bulan) ? bulan : undefined });
+    logger.info("Executing DAU Transaksi query", {
+      thang: Number.isFinite(thang) ? thang : undefined,
+      kppn: kppn || undefined,
+      kabkota: kabkota || undefined,
+      bulan: Number.isFinite(bulan) ? bulan : undefined,
+    });
 
     const rows = await sequelizeTKD25.query(sql, {
       type: QueryTypes.SELECT,
@@ -201,9 +206,7 @@ export const createDauDetailTransaksi = async (req, res) => {
     // Invalidate DAU transaksi caches
     try {
       const keys = cache.keys();
-      keys
-        .filter((k) => k.startsWith("dau_transaksi_"))
-        .forEach((k) => cache.del(k));
+      keys.filter((k) => k.startsWith("dau_transaksi_")).forEach((k) => cache.del(k));
     } catch {}
 
     return res.status(201).json({ success: true, message: "Detail transaksi created" });
@@ -322,7 +325,9 @@ export const getDauPenundaanCabutByPemda = async (req, res) => {
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
-    logger.error(`Error fetching Penundaan & Pencabutan DAU: ${error.message}`, { stack: error.stack });
+    logger.error(`Error fetching Penundaan & Pencabutan DAU: ${error.message}`, {
+      stack: error.stack,
+    });
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
@@ -430,7 +435,10 @@ export const getRefKriteriaByJenis = async (req, res) => {
       WHERE id = :jenis
       ORDER BY id_kriteria
     `;
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements: { jenis } });
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { jenis },
+    });
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
@@ -460,11 +468,16 @@ export const getRefDasarPemotonganByKriteria = async (req, res) => {
       GROUP BY no_kmk
       ORDER BY no_kmk DESC
     `;
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements: { kriteria } });
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { kriteria },
+    });
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
-    logger.error(`Error fetching dasar pemotongan by kriteria: ${error.message}`, { stack: error.stack });
+    logger.error(`Error fetching dasar pemotongan by kriteria: ${error.message}`, {
+      stack: error.stack,
+    });
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
@@ -473,7 +486,7 @@ export const getRefDasarPemotonganByKriteria = async (req, res) => {
  * GET Kode Akun options
  * Query: kriteria (required)
  * Source: tkd25.ref_detail_potongan
-*/
+ */
 export const getRefKodeAkunOptions = async (req, res) => {
   try {
     const kriteria = (req.query?.kriteria || "").toString().trim();
@@ -491,7 +504,10 @@ export const getRefKodeAkunOptions = async (req, res) => {
       WHERE kriteria = :kriteria
       ORDER BY kdakun
     `;
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements: { kriteria } });
+    const rows = await sequelizeTKD25.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { kriteria },
+    });
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
@@ -552,9 +568,7 @@ export const getKmkDauList = async (req, res) => {
     logger.error(`Error fetching KMK DAU list: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -623,9 +637,7 @@ export const getKmkPencabutanByNoKmk = async (req, res) => {
     logger.error(`Error fetching KMK Pencabutan data: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -680,7 +692,7 @@ export const getKabKotaByNoKmk = async (req, res) => {
   try {
     const kppn = (req.query?.kppn || "").toString().trim();
 
-    const cacheKey = `kmk_kabkota_by_${kppn || 'all'}`;
+    const cacheKey = `kmk_kabkota_by_${kppn || "all"}`;
     const cached = cache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
@@ -702,7 +714,10 @@ export const getKabKotaByNoKmk = async (req, res) => {
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
-    logger.error(`Error fetching Kab/Kota by KPPN: ${error.message}`, { stack: error.stack, kppn: kppn || undefined });
+    logger.error(`Error fetching Kab/Kota by KPPN: ${error.message}`, {
+      stack: error.stack,
+      kppn: kppn || undefined,
+    });
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
@@ -736,7 +751,9 @@ export const getDasarPencabutanOptions = async (req, res) => {
       `;
       rows = await sequelizeTKD25.query(sqlNoKmk, { type: QueryTypes.SELECT });
     } catch (err1) {
-      logger.warn("Dasar Pencabutan query failed with no_kmk column, retrying kmktunda", { error: err1?.message });
+      logger.warn("Dasar Pencabutan query failed with no_kmk column, retrying kmktunda", {
+        error: err1?.message,
+      });
       const sqlKmktunda = `
         SELECT
           a.kmktunda AS kmktunda,
@@ -757,9 +774,7 @@ export const getDasarPencabutanOptions = async (req, res) => {
     logger.error(`Error fetching Dasar Pencabutan options: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -778,13 +793,10 @@ export const createKmkCabut = async (req, res) => {
       req.body || {};
 
     const errors = [];
-    if (!no_kmk || String(no_kmk).trim() === "")
-      errors.push("no_kmk is required");
+    if (!no_kmk || String(no_kmk).trim() === "") errors.push("no_kmk is required");
     const thangNum = Number(thangcabut);
-    if (!Number.isFinite(thangNum))
-      errors.push("thangcabut (year) must be a number");
-    if (!no_kmkcabut || String(no_kmkcabut).trim() === "")
-      errors.push("no_kmkcabut is required");
+    if (!Number.isFinite(thangNum)) errors.push("thangcabut (year) must be a number");
+    if (!no_kmkcabut || String(no_kmkcabut).trim() === "") errors.push("no_kmkcabut is required");
     if (!tglcabut || String(tglcabut).trim() === "")
       errors.push("tglcabut is required (YYYY-MM-DD)");
 
@@ -804,9 +816,7 @@ export const createKmkCabut = async (req, res) => {
     }
 
     if (errors.length) {
-      return res
-        .status(400)
-        .json({ success: false, message: errors.join(", ") });
+      return res.status(400).json({ success: false, message: errors.join(", ") });
     }
 
     // Fetch uraian from dasar penundaan (ref_kmk_dau jenis='2') using provided no_kmk (dasar penundaan)
@@ -820,11 +830,13 @@ export const createKmkCabut = async (req, res) => {
         ORDER BY a.id DESC
         LIMIT 1
         `,
-        { type: QueryTypes.SELECT, replacements: { no_kmk: String(no_kmk).trim() } }
+        { type: QueryTypes.SELECT, replacements: { no_kmk: String(no_kmk).trim() } },
       );
       uraianDasar = rowsUraian?.[0]?.uraian ?? null;
     } catch (e) {
-      logger.warn("Failed to fetch uraian from dasar penundaan; proceeding with null", { error: e?.message });
+      logger.warn("Failed to fetch uraian from dasar penundaan; proceeding with null", {
+        error: e?.message,
+      });
     }
 
     // Insert pencabutan as a new KMK row in the main table ref_kmk_dau (jenis = '3')
@@ -873,21 +885,15 @@ export const createKmkCabut = async (req, res) => {
     try {
       cache.del("kmk_penundaan_list");
       const keys = cache.keys();
-      keys
-        .filter((k) => k.startsWith("kmk_dau_list_"))
-        .forEach((k) => cache.del(k));
+      keys.filter((k) => k.startsWith("kmk_dau_list_")).forEach((k) => cache.del(k));
     } catch {}
 
-    return res
-      .status(201)
-      .json({ success: true, message: "KMK pencabutan created" });
+    return res.status(201).json({ success: true, message: "KMK pencabutan created" });
   } catch (error) {
     logger.error(`Error creating KMK pencabutan: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -913,17 +919,13 @@ export const deleteKmkDau = async (req, res) => {
     // Invalidate list caches
     try {
       const keys = cache.keys();
-      keys
-        .filter((k) => k.startsWith("kmk_dau_list_"))
-        .forEach((k) => cache.del(k));
+      keys.filter((k) => k.startsWith("kmk_dau_list_")).forEach((k) => cache.del(k));
     } catch {}
 
     return res.json({ success: true, message: "KMK DAU deleted" });
   } catch (error) {
     logger.error(`Error deleting KMK DAU: ${error.message}`, { stack: error.stack });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -940,32 +942,18 @@ export const deleteKmkDau = async (req, res) => {
  */
 export const createKmkDau = async (req, res) => {
   try {
-    const {
-      jenis,
-      kriteria,
-      thang,
-      tgl_kmk,
-      no_kmk,
-      uraian,
-      filekmk,
-    } = req.body || {};
+    const { jenis, kriteria, thang, tgl_kmk, no_kmk, uraian, filekmk } = req.body || {};
 
     // Basic validation
     const errors = [];
     if (jenis === undefined || jenis === null || String(jenis).trim() === "")
       errors.push("jenis is required");
-    if (
-      kriteria === undefined ||
-      kriteria === null ||
-      String(kriteria).trim() === ""
-    )
+    if (kriteria === undefined || kriteria === null || String(kriteria).trim() === "")
       errors.push("kriteria is required");
     const thangNum = Number(thang);
     if (!Number.isFinite(thangNum)) errors.push("thang (year) must be a number");
-    if (!tgl_kmk || String(tgl_kmk).trim() === "")
-      errors.push("tgl_kmk is required (YYYY-MM-DD)");
-    if (!no_kmk || String(no_kmk).trim() === "")
-      errors.push("no_kmk is required");
+    if (!tgl_kmk || String(tgl_kmk).trim() === "") errors.push("tgl_kmk is required (YYYY-MM-DD)");
+    if (!no_kmk || String(no_kmk).trim() === "") errors.push("no_kmk is required");
 
     if (errors.length) {
       return res.status(400).json({ success: false, message: errors.join(", ") });
@@ -977,8 +965,8 @@ export const createKmkDau = async (req, res) => {
     const storedFilePath = uploaded
       ? `/transfer-daerah/dau/kmk/file/${uploaded.filename}`
       : filekmk
-      ? String(filekmk)
-      : null;
+        ? String(filekmk)
+        : null;
 
     const sql = `
       INSERT INTO tkd25.ref_kmk_dau (
@@ -1011,9 +999,7 @@ export const createKmkDau = async (req, res) => {
     // Invalidate related caches (only the KMK DAU list ones)
     try {
       const keys = cache.keys();
-      keys
-        .filter((k) => k.startsWith("kmk_dau_list_"))
-        .forEach((k) => cache.del(k));
+      keys.filter((k) => k.startsWith("kmk_dau_list_")).forEach((k) => cache.del(k));
     } catch (e) {
       logger.warn("Failed to invalidate cache keys for KMK DAU list", {
         error: e?.message,
@@ -1023,9 +1009,7 @@ export const createKmkDau = async (req, res) => {
     return res.status(201).json({ success: true, message: "KMK DAU created" });
   } catch (error) {
     logger.error(`Error creating KMK DAU: ${error.message}`, { stack: error.stack });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -1063,9 +1047,7 @@ export const getKmkPenundaanList = async (req, res) => {
     logger.error(`Error fetching KMK Penundaan list: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -1106,9 +1088,7 @@ export const getDasarPenundaanOptions = async (req, res) => {
     logger.error(`Error fetching Dasar Penundaan options: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -1191,9 +1171,7 @@ export const getKmkPotonganList = async (req, res) => {
     logger.error(`Error fetching KMK Potongan: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -1261,8 +1239,6 @@ export const getKmkPemotonganList = async (req, res) => {
     logger.error(`Error fetching KMK Pemotongan: ${error.message}`, {
       stack: error.stack,
     });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };

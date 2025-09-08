@@ -28,14 +28,9 @@ export const initializeSocket = (server, corsOptions = {}) => {
 
     // Initialize or configure specialized handlers that require the io instance.
     try {
-      if (
-        typeof notificationHandler.initialize === "function" &&
-        !notificationHandler.io
-      ) {
+      if (typeof notificationHandler.initialize === "function" && !notificationHandler.io) {
         notificationHandler.initialize(io, socketCore.getConnectionManager());
-        logger.debug(
-          "NotificationHandler initialized and attached to SocketCore"
-        );
+        logger.debug("NotificationHandler initialized and attached to SocketCore");
       } else if (notificationHandler.io) {
         logger.debug("NotificationHandler already initialized, skipping");
       }
@@ -57,26 +52,18 @@ export const initializeSocket = (server, corsOptions = {}) => {
             });
           } else if (typeof notificationHandler.setup === "function") {
             // fallback: call setup with similar signature
-            notificationHandler.setup(
-              ioInstance,
-              socket,
-              user,
-              connectionManager
-            );
+            notificationHandler.setup(ioInstance, socket, user, connectionManager);
           } else {
             // no-op if handler does not provide a socket-level registration function
             logger.debug(
-              "NotificationHandler has no registerHandlers or setup method; skipping per-socket registration"
+              "NotificationHandler has no registerHandlers or setup method; skipping per-socket registration",
             );
           }
         },
       });
       logger.debug("Registered notification handler with SocketCore");
     } catch (err) {
-      logger.error(
-        "Failed to register notification handler with SocketCore:",
-        err
-      );
+      logger.error("Failed to register notification handler with SocketCore:", err);
     }
 
     // Register messaging handler
@@ -88,10 +75,7 @@ export const initializeSocket = (server, corsOptions = {}) => {
       });
       logger.debug("Registered messaging handler with SocketCore");
     } catch (err) {
-      logger.error(
-        "Failed to register messaging handler with SocketCore:",
-        err
-      );
+      logger.error("Failed to register messaging handler with SocketCore:", err);
     }
 
     // Auth handler registration disabled - handshake handling consolidated in SocketCore
@@ -102,17 +86,13 @@ export const initializeSocket = (server, corsOptions = {}) => {
         setup: (ioInstance, socket, user, connectionManager) => {
           // Handshake handling is now consolidated in SocketCore._setupHandshakeHandling
           // AuthHandler.setupHandshakeHandler is disabled to avoid duplicate handshake logic
-          logger.debug(
-            "Auth handler setup - handshake handling managed by SocketCore"
-          );
+          logger.debug("Auth handler setup - handshake handling managed by SocketCore");
 
           // Note: If other auth-related per-socket setup is needed in the future,
           // it can be added here without the handshake handling
         },
       });
-      logger.debug(
-        "Registered auth adapter with SocketCore (handshake handling disabled)"
-      );
+      logger.debug("Registered auth adapter with SocketCore (handshake handling disabled)");
     } catch (err) {
       logger.error("Failed to register auth adapter with SocketCore:", err);
     }

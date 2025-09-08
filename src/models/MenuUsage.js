@@ -45,8 +45,7 @@ const MenuUsage = sequelize.define(
       { fields: ["created_at"] },
       { fields: ["user_id", "created_at"] },
     ],
-  }
+  },
 );
 
 export default MenuUsage;
-

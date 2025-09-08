@@ -142,13 +142,11 @@ const SavedQuery = sequelize.define(
         });
 
         if (existingQuery) {
-          throw new Error(
-            "A query with this name already exists for this user in this scope"
-          );
+          throw new Error("A query with this name already exists for this user in this scope");
         }
       },
     },
-  }
+  },
 );
 
 // Instance methods

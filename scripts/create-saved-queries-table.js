@@ -1,32 +1,32 @@
 #!/usr/bin/env node
 
-import mysql from 'mysql2/promise';
-import dotenv from 'dotenv';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import mysql from "mysql2/promise";
+import dotenv from "dotenv";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // Load environment variables
-dotenv.config({ path: join(__dirname, '../.env') });
+dotenv.config({ path: join(__dirname, "../.env") });
 
 async function createSavedQueriesTable() {
   let connection;
-  
+
   try {
-    console.log('🚀 Creating saved_queries table...');
-    
+    console.log("🚀 Creating saved_queries table...");
+
     connection = await mysql.createConnection({
-      host: process.env.DB_HOST || 'localhost',
+      host: process.env.DB_HOST || "localhost",
       port: parseInt(process.env.DB_PORT) || 3399,
-      user: process.env.DB_USER || 'root',
-      password: process.env.DB_PASSWORD || 'pdpsipa2025',
-      database: process.env.DB_NAME || 'v3_next'
+      user: process.env.DB_USER || "root",
+      password: process.env.DB_PASSWORD || "pdpsipa2025",
+      database: process.env.DB_NAME || "v3_next",
     });
-    
-    console.log('✅ Database connection established');
-    
+
+    console.log("✅ Database connection established");
+
     // Create the table
     const createTableSQL = `
       CREATE TABLE IF NOT EXISTS saved_queries (
@@ -44,32 +44,32 @@ async function createSavedQueriesTable() {
           UNIQUE KEY unique_user_query_name (user_id, name)
       )
     `;
-    
+
     await connection.execute(createTableSQL);
-    console.log('✅ saved_queries table created');
-    
+    console.log("✅ saved_queries table created");
+
     // Create indexes
     const indexes = [
-      'CREATE INDEX idx_saved_queries_user_id ON saved_queries(user_id)',
-      'CREATE INDEX idx_saved_queries_created_at ON saved_queries(created_at DESC)',
-      'CREATE INDEX idx_saved_queries_name ON saved_queries(name)'
+      "CREATE INDEX idx_saved_queries_user_id ON saved_queries(user_id)",
+      "CREATE INDEX idx_saved_queries_created_at ON saved_queries(created_at DESC)",
+      "CREATE INDEX idx_saved_queries_name ON saved_queries(name)",
     ];
-    
+
     for (const indexSQL of indexes) {
       try {
         await connection.execute(indexSQL);
       } catch (error) {
-        if (error.code !== 'ER_DUP_KEYNAME') {
+        if (error.code !== "ER_DUP_KEYNAME") {
           throw error;
         }
         // Index already exists, continue
       }
     }
-    console.log('✅ Indexes created');
-    
+    console.log("✅ Indexes created");
+
     // Create trigger (skip for now as MySQL handles ON UPDATE CURRENT_TIMESTAMP automatically)
-    console.log('✅ Trigger handled by MySQL ON UPDATE CURRENT_TIMESTAMP');
-    
+    console.log("✅ Trigger handled by MySQL ON UPDATE CURRENT_TIMESTAMP");
+
     // Insert sample data
     const sampleDataSQL = `
       INSERT IGNORE INTO saved_queries (id, name, description, report_params, active_filters, filter_values, user_id)
@@ -92,29 +92,28 @@ async function createSavedQueriesTable() {
       WHERE u.username = 'superadmin'
       LIMIT 1
     `;
-    
+
     await connection.execute(sampleDataSQL);
-    console.log('✅ Sample data inserted');
-    
+    console.log("✅ Sample data inserted");
+
     // Verify table creation
     const [tables] = await connection.execute("SHOW TABLES LIKE 'saved_queries'");
     if (tables.length > 0) {
-      console.log('✅ saved_queries table verified');
-      
-      const [count] = await connection.execute('SELECT COUNT(*) as count FROM saved_queries');
+      console.log("✅ saved_queries table verified");
+
+      const [count] = await connection.execute("SELECT COUNT(*) as count FROM saved_queries");
       console.log(`📊 Sample records: ${count[0].count}`);
     }
-    
-    console.log('🎉 Migration completed successfully!');
-    
+
+    console.log("🎉 Migration completed successfully!");
   } catch (error) {
-    console.error('❌ Migration failed:', error.message);
-    console.error('Error code:', error.code);
+    console.error("❌ Migration failed:", error.message);
+    console.error("Error code:", error.code);
     process.exit(1);
   } finally {
     if (connection) {
       await connection.end();
-      console.log('🔌 Database connection closed');
+      console.log("🔌 Database connection closed");
     }
   }
 }

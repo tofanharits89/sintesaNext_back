@@ -1,4 +1,4 @@
-import logger from './logger.js';
+import logger from "./logger.js";
 
 // In-memory database (in production, replace with actual database)
 class Database {
@@ -92,7 +92,7 @@ class Database {
     ];
 
     // Store users
-    testUsers.forEach(user => {
+    testUsers.forEach((user) => {
       this.users.set(user.id, user);
     });
 
@@ -113,11 +113,11 @@ class Database {
   }
 
   getUserByUsername(username) {
-    return Array.from(this.users.values()).find(u => u.username === username);
+    return Array.from(this.users.values()).find((u) => u.username === username);
   }
 
   getUserByEmail(email) {
-    return Array.from(this.users.values()).find(u => u.email === email);
+    return Array.from(this.users.values()).find((u) => u.email === email);
   }
 
   createUser(userData) {
@@ -135,7 +135,7 @@ class Database {
   updateUser(id, updates) {
     const user = this.users.get(id);
     if (!user) return null;
-    
+
     const updatedUser = {
       ...user,
       ...updates,
@@ -206,7 +206,7 @@ class Database {
 
   // Message methods
   getMessagesForUser(userId) {
-    return Array.from(this.messages.values()).filter(m => m.userId === userId);
+    return Array.from(this.messages.values()).filter((m) => m.userId === userId);
   }
 
   createMessage(messageData) {
@@ -241,8 +241,8 @@ class Database {
   }
 
   getNotificationsForUser(username) {
-    return Array.from(this.notifications.values()).filter(n => {
-      if (n.recipients === 'all') return true;
+    return Array.from(this.notifications.values()).filter((n) => {
+      if (n.recipients === "all") return true;
       return n.recipients.includes(username);
     });
   }

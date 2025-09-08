@@ -1,6 +1,6 @@
-import { Op } from 'sequelize';
-import Carisatker from '../models/Carisatker.js';
-import logger from '../config/logger.js';
+import { Op } from "sequelize";
+import Carisatker from "../models/Carisatker.js";
+import logger from "../config/logger.js";
 
 /**
  * Get all Carisatker with optional search functionality
@@ -9,13 +9,13 @@ import logger from '../config/logger.js';
 export const getAllCarisatker = async (req, res) => {
   try {
     const { search, limit = 20 } = req.query;
-    
+
     // Build where clause for search
     const whereClause = {};
     if (search) {
       whereClause[Op.or] = [
         { kdsatker: { [Op.like]: `%${search}%` } },
-        { nmsatker: { [Op.like]: `%${search}%` } }
+        { nmsatker: { [Op.like]: `%${search}%` } },
       ];
     }
 
@@ -25,7 +25,7 @@ export const getAllCarisatker = async (req, res) => {
     const carisatkerData = await Carisatker.findAll({
       where: whereClause,
       limit: parsedLimit,
-      order: [['kdsatker', 'ASC']],
+      order: [["kdsatker", "ASC"]],
     });
 
     logger.info(`Retrieved ${carisatkerData.length} carisatker records`, {
@@ -39,7 +39,7 @@ export const getAllCarisatker = async (req, res) => {
       data: carisatkerData,
     });
   } catch (error) {
-    logger.error('Error retrieving carisatker data:', {
+    logger.error("Error retrieving carisatker data:", {
       error: error.message,
       stack: error.stack,
       userId: req.user?.id,
@@ -47,8 +47,8 @@ export const getAllCarisatker = async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: 'Failed to retrieve carisatker data',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error',
+      message: "Failed to retrieve carisatker data",
+      error: process.env.NODE_ENV === "development" ? error.message : "Internal server error",
     });
   }
 };
@@ -64,7 +64,7 @@ export const getCarisatkerByCode = async (req, res) => {
     if (!kdsatker) {
       return res.status(400).json({
         success: false,
-        message: 'Kdsatker parameter is required',
+        message: "Kdsatker parameter is required",
       });
     }
 
@@ -75,7 +75,7 @@ export const getCarisatkerByCode = async (req, res) => {
     if (!carisatkerData) {
       return res.status(404).json({
         success: false,
-        message: 'Carisatker not found',
+        message: "Carisatker not found",
       });
     }
 
@@ -88,7 +88,7 @@ export const getCarisatkerByCode = async (req, res) => {
       data: carisatkerData,
     });
   } catch (error) {
-    logger.error('Error retrieving carisatker by code:', {
+    logger.error("Error retrieving carisatker by code:", {
       error: error.message,
       stack: error.stack,
       kdsatker: req.params.kdsatker,
@@ -97,8 +97,8 @@ export const getCarisatkerByCode = async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: 'Failed to retrieve carisatker data',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error',
+      message: "Failed to retrieve carisatker data",
+      error: process.env.NODE_ENV === "development" ? error.message : "Internal server error",
     });
   }
 };

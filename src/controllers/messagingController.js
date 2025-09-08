@@ -1,12 +1,7 @@
 import { Op } from "sequelize";
 import { v4 as uuidv4 } from "uuid";
 import sequelize from "../config/sequelize.js";
-import {
-  Conversation,
-  Message,
-  ConversationParticipant,
-  User,
-} from "../models/index.js";
+import { Conversation, Message, ConversationParticipant, User } from "../models/index.js";
 import logger from "../config/logger.js";
 import {
   sanitizeMessageContent,
@@ -63,10 +58,7 @@ export const getConversations = async (req, res) => {
     const userId = req.user.id;
 
     // Pagination params: default limit 20, cap at 50
-    const { limit: rawLimit } = sanitizePaginationParams(
-      undefined,
-      req.query.limit
-    );
+    const { limit: rawLimit } = sanitizePaginationParams(undefined, req.query.limit);
     const limit = Math.min(Math.max(rawLimit || 20, 1), 50);
     const cursor = req.query.cursor; // expect ISO timestamp for last_message_at
 
@@ -143,7 +135,7 @@ export const getConversations = async (req, res) => {
       LEFT JOIN users u ON u.id = m.sender_id
       WHERE c.id IN (:convIds)
       `,
-      { replacements: { convIds: conversationIds } }
+      { replacements: { convIds: conversationIds } },
     );
     const lastMsgByConv = {};
     for (const r of rowsLast) {
@@ -157,7 +149,7 @@ export const getConversations = async (req, res) => {
       const [rows] = await sequelize.query(
         `SELECT conversation_id, unread_count FROM unread_counters
          WHERE user_id = :userId AND conversation_id IN (:convIds)`,
-        { replacements: { userId, convIds: conversationIds } }
+        { replacements: { userId, convIds: conversationIds } },
       );
       if (Array.isArray(rows)) {
         usedDenorm = true;
@@ -197,10 +189,7 @@ export const getConversations = async (req, res) => {
             conversation_id: { [Op.in]: conversationIds },
             recipient_id: userId,
             is_deleted: false,
-            [Op.or]: [
-              { read_status: null },
-              { read_status: { [Op.notLike]: `%"${userId}":%` } },
-            ],
+            [Op.or]: [{ read_status: null }, { read_status: { [Op.notLike]: `%"${userId}":%` } }],
           },
           group: ["conversation_id"],
           raw: true,
@@ -226,8 +215,7 @@ export const getConversations = async (req, res) => {
 
     const nextCursor =
       formattedConversations.length > 0
-        ? formattedConversations[formattedConversations.length - 1]
-            .lastMessageAt
+        ? formattedConversations[formattedConversations.length - 1].lastMessageAt
         : null;
 
     const durationMs = msSince(t0);
@@ -266,10 +254,7 @@ export const getMessages = async (req, res) => {
     const t0 = nowNs();
     const { conversationId } = req.params;
     const userId = req.user.id;
-    const { page, limit } = sanitizePaginationParams(
-      req.query.page,
-      req.query.limit
-    );
+    const { page, limit } = sanitizePaginationParams(req.query.page, req.query.limit);
     const offset = (page - 1) * limit;
     const before = req.query.before; // ISO timestamp or date string
 
@@ -387,7 +372,7 @@ export const getUnreadCount = async (req, res) => {
         `SELECT conversation_id, unread_count
          FROM unread_counters
          WHERE user_id = :userId`,
-        { replacements: { userId } }
+        { replacements: { userId } },
       );
       if (Array.isArray(rows) && rows.length > 0) {
         rows.forEach((r) => {
@@ -414,10 +399,7 @@ export const getUnreadCount = async (req, res) => {
         where: {
           recipient_id: userId,
           is_deleted: false,
-          [Op.or]: [
-            { opened_status: null },
-            { opened_status: { [Op.notLike]: `%"${userId}":%` } },
-          ],
+          [Op.or]: [{ opened_status: null }, { opened_status: { [Op.notLike]: `%"${userId}":%` } }],
         },
         group: ["conversation_id"],
         raw: true,
@@ -432,10 +414,7 @@ export const getUnreadCount = async (req, res) => {
         where: {
           recipient_id: userId,
           is_deleted: false,
-          [Op.or]: [
-            { read_status: null },
-            { read_status: { [Op.notLike]: `%"${userId}":%` } },
-          ],
+          [Op.or]: [{ read_status: null }, { read_status: { [Op.notLike]: `%"${userId}":%` } }],
         },
         group: ["conversation_id"],
         raw: true,
@@ -476,9 +455,7 @@ export const sendMessage = async (req, res) => {
     try {
       content = sanitizeMessageContent(rawContent);
       recipientId = rawRecipientId ? sanitizeUserId(rawRecipientId) : null;
-      conversationId = rawConversationId
-        ? sanitizeConversationId(rawConversationId)
-        : null;
+      conversationId = rawConversationId ? sanitizeConversationId(rawConversationId) : null;
     } catch (e) {
       return res.status(400).json({ success: false, error: e.message });
     }
@@ -547,9 +524,7 @@ export const sendMessage = async (req, res) => {
       });
 
       if (existingParticipants.length > 0) {
-        conversation = await Conversation.findByPk(
-          existingParticipants[0].conversation_id
-        );
+        conversation = await Conversation.findByPk(existingParticipants[0].conversation_id);
       } else {
         // Create new conversation (support legacy schema with participant1_id/participant2_id)
         const newId = uuidv4();
@@ -558,7 +533,7 @@ export const sendMessage = async (req, res) => {
           await sequelize.query(
             `INSERT INTO conversations (id, participant1_id, participant2_id, created_at, updated_at)
              VALUES (:id, :p1, :p2, NOW(), NOW())`,
-            { replacements: { id: newId, p1: senderId, p2: recipientId } }
+            { replacements: { id: newId, p1: senderId, p2: recipientId } },
           );
           conversation = await Conversation.findByPk(newId);
         } catch (e) {
@@ -568,9 +543,7 @@ export const sendMessage = async (req, res) => {
 
         // Add participants (modern schema). Wrap in try/catch in case table doesn't exist in legacy DB.
         try {
-          const senderIsAdmin = ["super_admin", "co_admin"].includes(
-            req.user.role
-          );
+          const senderIsAdmin = ["super_admin", "co_admin"].includes(req.user.role);
           const recipientRole = recipient?.role || "user";
           await ConversationParticipant.bulkCreate([
             {
@@ -583,9 +556,7 @@ export const sendMessage = async (req, res) => {
               id: uuidv4(),
               conversation_id: conversation.id,
               user_id: recipientId,
-              user_type: ["super_admin", "co_admin"].includes(recipientRole)
-                ? "admin"
-                : "user",
+              user_type: ["super_admin", "co_admin"].includes(recipientRole) ? "admin" : "user",
             },
           ]);
         } catch {}
@@ -600,9 +571,7 @@ export const sendMessage = async (req, res) => {
         where: { conversation_id: conversationId },
         attributes: ["user_id"],
       });
-      actualRecipientId = participants.find(
-        (p) => p.user_id !== senderId
-      )?.user_id;
+      actualRecipientId = participants.find((p) => p.user_id !== senderId)?.user_id;
     }
 
     if (!actualRecipientId) {
@@ -636,7 +605,7 @@ export const sendMessage = async (req, res) => {
         `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, updated_at)
          VALUES (:id1, :conv, :u1, 0, NOW())
          ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)`,
-        { replacements: { id1: uuidv4(), conv: conversation.id, u1: senderId } }
+        { replacements: { id1: uuidv4(), conv: conversation.id, u1: senderId } },
       );
       await sequelize.query(
         `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, updated_at)
@@ -648,7 +617,7 @@ export const sendMessage = async (req, res) => {
             conv: conversation.id,
             u2: actualRecipientId,
           },
-        }
+        },
       );
       // Increment recipient's counter
       await sequelize.query(
@@ -657,13 +626,12 @@ export const sendMessage = async (req, res) => {
          WHERE conversation_id = :conv AND user_id = :recipient`,
         {
           replacements: { conv: conversation.id, recipient: actualRecipientId },
-        }
+        },
       );
     } catch (e) {
-      logger.debug(
-        "unread_counters table not updated on send (likely absent)",
-        { error: e?.message }
-      );
+      logger.debug("unread_counters table not updated on send (likely absent)", {
+        error: e?.message,
+      });
     }
 
     // Load message with sender info
@@ -784,13 +752,12 @@ export const markAsOpened = async (req, res) => {
               convId: conversationId,
               userId,
             },
-          }
+          },
         );
       } catch (e) {
-        logger.debug(
-          "unread_counters table not updated on markAsOpened (likely absent)",
-          { error: e?.message }
-        );
+        logger.debug("unread_counters table not updated on markAsOpened (likely absent)", {
+          error: e?.message,
+        });
       }
     }
 
@@ -881,13 +848,12 @@ export const markAsRead = async (req, res) => {
               convId: conversationId,
               userId,
             },
-          }
+          },
         );
       } catch (e) {
-        logger.debug(
-          "unread_counters table not updated on markAsRead (likely absent)",
-          { error: e?.message }
-        );
+        logger.debug("unread_counters table not updated on markAsRead (likely absent)", {
+          error: e?.message,
+        });
       }
     }
 
