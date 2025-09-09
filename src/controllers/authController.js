@@ -100,9 +100,11 @@ export const login = async (req, res) => {
         LOCKOUT_MAX_MINUTES,
       } = await import("../config/auth.js");
 
-      if (attempts >= LOCKOUT_START_ATTEMPTS) {
+      let backoffMinutes = 0;
+      // Apply lockout only after exceeding the start threshold (not on reaching it)
+      if (attempts > LOCKOUT_START_ATTEMPTS) {
         const exponent = Math.max(0, attempts - LOCKOUT_START_ATTEMPTS);
-        const backoffMinutes = Math.min(
+        backoffMinutes = Math.min(
           LOCKOUT_MAX_MINUTES,
           LOCKOUT_BASE_MINUTES * Math.pow(LOCKOUT_MULTIPLIER, exponent),
         );
@@ -113,6 +115,15 @@ export const login = async (req, res) => {
       await user.update(updates);
 
       logger.warn(`Login attempt failed: Invalid password - ${username} (attempts=${attempts})`);
+
+      // If lockout was applied on this attempt, signal rate limit (429) immediately with retryAfter
+      if (updates.locked_until) {
+        const retryAfter = Math.ceil((updates.locked_until.getTime() - Date.now()) / 1000);
+        throw new RateLimitError("Too many failed attempts. Please try again later.", {
+          retryAfter,
+        });
+      }
+
       throw new AuthenticationError("Invalid username or password");
     }
 

@@ -911,11 +911,16 @@ export class SocketCore {
       clearInterval(this.cleanupInterval);
     }
 
-    this.cleanupInterval = setInterval(() => {
-      if (!this.isShuttingDown) {
-        this.connectionManager.performPeriodicCleanup();
-      }
-    }, this.config.CLEANUP_INTERVAL);
+    // In test environment, avoid background intervals to prevent open handles in Jest
+    if (process.env.NODE_ENV === "test") {
+      this.cleanupInterval = null;
+    } else {
+      this.cleanupInterval = setInterval(() => {
+        if (!this.isShuttingDown) {
+          this.connectionManager.performPeriodicCleanup();
+        }
+      }, this.config.CLEANUP_INTERVAL);
+    }
 
     logger.info("Initialized periodic cleanup for socket core");
   }

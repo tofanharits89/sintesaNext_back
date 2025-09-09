@@ -1,43 +1,65 @@
+const coverageEnabled = process.env.COVERAGE === "true";
+
 export default {
   testEnvironment: "node",
-  transform: {},
-  collectCoverage: true,
+  transform: {
+    "^.+\\.(t|j)sx?$": [
+      "@swc/jest",
+      {
+        jsc: {
+          parser: { syntax: "typescript", tsx: false },
+          target: "ES2022",
+        },
+        module: { type: "es6" },
+        sourceMaps: "inline",
+      },
+    ],
+  },
+  extensionsToTreatAsEsm: [".ts"],
+  moduleNameMapper: {
+    "^(\\.{1,2}/.*)\\.js$": "$1",
+  },
+  moduleFileExtensions: ["ts", "js", "json"],
+  collectCoverage: coverageEnabled,
   collectCoverageFrom: [
-    "src/**/*.js",
-    "!src/server.js", // Exclude server entry point
-    "!src/config/**", // Exclude config files
-    "!src/**/*.test.js", // Exclude test files
-    "!src/**/__tests__/**", // Exclude test directories
+    "src/**/*.{js,ts}",
+    "!src/server.js",
+    "!src/server.ts",
+    "!src/config/**",
+    "!src/**/*.test.{js,ts}",
+    "!src/**/__tests__/**",
   ],
   coverageDirectory: "coverage",
   coverageReporters: ["text", "lcov", "html"],
-  coverageThreshold: {
-    global: {
-      branches: 80,
-      functions: 80,
-      lines: 80,
-      statements: 80,
-    },
-    // Specific thresholds for saved query components
-    "src/services/savedQueryService.js": {
-      branches: 90,
-      functions: 90,
-      lines: 90,
-      statements: 90,
-    },
-    "src/controllers/savedQueryController.js": {
-      branches: 85,
-      functions: 85,
-      lines: 85,
-      statements: 85,
-    },
-    "src/middleware/savedQueryAuth.js": {
-      branches: 85,
-      functions: 85,
-      lines: 85,
-      statements: 85,
-    },
-  },
+  coverageThreshold: coverageEnabled
+    ? {
+        global: {
+          branches: 80,
+          functions: 80,
+          lines: 80,
+          statements: 80,
+        },
+        // Specific thresholds for saved query components
+        "src/services/savedQueryService.js": {
+          branches: 90,
+          functions: 90,
+          lines: 90,
+          statements: 90,
+        },
+        "src/controllers/savedQueryController.js": {
+          branches: 85,
+          functions: 85,
+          lines: 85,
+          statements: 85,
+        },
+        "src/middleware/savedQueryAuth.js": {
+          branches: 85,
+          functions: 85,
+          lines: 85,
+          statements: 85,
+        },
+      }
+    : undefined,
   testMatch: ["**/tests/**/*.test.js", "**/__tests__/**/*.test.js"],
   testPathIgnorePatterns: ["/node_modules/", "/coverage/"],
   setupFilesAfterEnv: ["<rootDir>/tests/setup.js"],

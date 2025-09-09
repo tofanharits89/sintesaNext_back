@@ -25,6 +25,30 @@ export const initializeSocket = (server, corsOptions = {}) => {
 
     // Initialize Socket.IO core (authentication middleware, connection manager, cleanup, etc.)
     const io = socketCore.initialize(server, corsOptions);
+    // Ensure proper shutdown clears background intervals (useful for tests calling io.close())
+    try {
+      const originalClose = io.close.bind(io);
+      let shuttingDown = false;
+      io.close = (...args) => {
+        if (!shuttingDown) {
+          shuttingDown = true;
+          try {
+            // socketCore.shutdown() will call io.close() internally
+            socketCore.shutdown();
+          } catch (e) {
+            logger?.warn?.("Error during socketCore shutdown on io.close():", e?.message || e);
+          }
+          // Do not call originalClose here; shutdown will invoke it once
+          return;
+        }
+        return originalClose(...args);
+      };
+    } catch (patchErr) {
+      logger?.warn?.(
+        "Failed to patch io.close() for shutdown cleanup:",
+        patchErr?.message || patchErr,
+      );
+    }
 
     // Initialize or configure specialized handlers that require the io instance.
     try {

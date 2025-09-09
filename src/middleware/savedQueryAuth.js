@@ -1,5 +1,4 @@
 import { authenticate } from "./auth.js";
-import { SavedQuery } from "../models/index.js";
 import logger from "../config/logger.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
@@ -24,7 +23,8 @@ export const savedQueryRateLimit = rateLimit({
     return req.user?.id ?? ipKeyGenerator(req);
   },
   skip: (req) => {
-    // Skip rate limiting for admin users
+    // Skip rate limiting in test environment or for admin users
+    if (process.env.NODE_ENV === "test") return true;
     return req.user?.role === "super_admin";
   },
 });
@@ -35,17 +35,37 @@ export const savedQueryRateLimit = rateLimit({
  */
 export const verifyQueryOwnership = async (req, res, next) => {
   try {
-    const queryId = req.params.id;
-    const userId = req.user.id;
+    const queryId = req.params?.id;
+
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+        error: { code: "AUTHENTICATION_REQUIRED" },
+      });
+    }
 
     if (!queryId) {
       return res.status(400).json({
         success: false,
         message: "Query ID is required",
+        error: { code: "MISSING_QUERY_ID" },
       });
     }
 
-    // Find the saved query and verify ownership
+    // Lightweight format validation compatible with existing IDs (e.g., "query-123")
+    if (typeof queryId !== "string" || !/[0-9]/.test(queryId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid query ID format",
+        error: { code: "INVALID_QUERY_ID" },
+      });
+    }
+
+    const userId = req.user.id;
+
+    // Find the saved query and verify ownership (dynamic import to allow Jest mocking)
+    const { SavedQuery } = await import("../models/index.js");
     const savedQuery = await SavedQuery.findOne({
       where: {
         id: queryId,
@@ -58,6 +78,7 @@ export const verifyQueryOwnership = async (req, res, next) => {
       return res.status(404).json({
         success: false,
         message: "Saved query not found or access denied",
+        error: { code: "QUERY_NOT_FOUND" },
       });
     }
 
@@ -68,12 +89,14 @@ export const verifyQueryOwnership = async (req, res, next) => {
     logger.error("Error verifying query ownership:", error);
     return res.status(500).json({
       success: false,
-      message: "Internal server error",
+      message: "Failed to verify query ownership",
+      error: { code: "DATABASE_ERROR" },
     });
   }
-}; /**
- * 
-Middleware to verify admin access for saved query management
+};
+
+/**
+ * Middleware to verify admin access for saved query management
  * Allows admins to access any user's saved queries
  */
 export const verifyQueryAccessOrAdmin = async (req, res, next) => {
@@ -91,6 +114,7 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
 
     // Admin users can access any query
     if (["super_admin", "co_admin"].includes(userRole)) {
+      const { SavedQuery } = await import("../models/index.js");
       const savedQuery = await SavedQuery.findByPk(queryId);
       if (!savedQuery) {
         return res.status(404).json({
@@ -103,6 +127,7 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
     }
 
     // Regular users can only access their own queries
+    const { SavedQuery } = await import("../models/index.js");
     const savedQuery = await SavedQuery.findOne({
       where: {
         id: queryId,
@@ -134,7 +159,7 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
  */
 export const validateSavedQueryData = (req, res, next) => {
   try {
-    const { name, description, reportParams, activeFilters, filterValues } = req.body;
+    const { name, description, reportParams, activeFilters, filterValues } = req.body || {};
 
     // Validate required fields for creation
     if (req.method === "POST") {

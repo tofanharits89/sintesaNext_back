@@ -1,9 +1,7 @@
 import { jest } from "@jest/globals";
-import { SavedQueryController } from "../src/controllers/savedQueryController.js";
-import { SavedQueryService } from "../src/services/savedQueryService.js";
 
-// Mock the SavedQueryService
-jest.mock("../src/services/savedQueryService.js", () => ({
+// ESM-friendly mocking: declare mock BEFORE importing the module under test
+await jest.unstable_mockModule("../src/services/savedQueryService.js", () => ({
   SavedQueryService: {
     createQuery: jest.fn(),
     getUserQueries: jest.fn(),
@@ -15,6 +13,9 @@ jest.mock("../src/services/savedQueryService.js", () => ({
     isNameExists: jest.fn(),
   },
 }));
+
+const { SavedQueryController } = await import("../src/controllers/savedQueryController.js");
+const { SavedQueryService } = await import("../src/services/savedQueryService.js");
 
 describe("SavedQueryController", () => {
   let req, res;
@@ -67,6 +68,7 @@ describe("SavedQueryController", () => {
         activeFilters: ["filter1"],
         filterValues: { filter1: "value1" },
         userId: "user-123",
+        scope: "general",
       });
 
       expect(res.status).toHaveBeenCalledWith(201);
@@ -259,16 +261,10 @@ describe("SavedQueryController", () => {
     });
 
     test("should handle errors", async () => {
-      // Simulate an error in the controller
-      req.savedQuery = undefined;
+      // Directly test error handler behavior for unexpected errors
+      const error = new Error("Unexpected error");
 
-      // Mock an error being thrown
-      const originalGetQueryById = SavedQueryController.getQueryById;
-      SavedQueryController.getQueryById = jest.fn().mockImplementation(() => {
-        throw new Error("Unexpected error");
-      });
-
-      await SavedQueryController.getQueryById(req, res);
+      SavedQueryController.handleError(res, error, "Failed to retrieve saved query");
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
@@ -278,9 +274,6 @@ describe("SavedQueryController", () => {
           code: "INTERNAL_SERVER_ERROR",
         },
       });
-
-      // Restore original method
-      SavedQueryController.getQueryById = originalGetQueryById;
     });
   });
 
@@ -552,6 +545,7 @@ describe("SavedQueryController", () => {
         "user-123",
         "Test Query",
         undefined,
+        "general",
       );
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
@@ -573,6 +567,7 @@ describe("SavedQueryController", () => {
         "user-123",
         "Test Query",
         "query-123",
+        "general",
       );
       expect(res.json).toHaveBeenCalledWith({
         success: true,
@@ -593,6 +588,7 @@ describe("SavedQueryController", () => {
         "user-123",
         "Test Query",
         undefined,
+        "general",
       );
       expect(res.json).toHaveBeenCalledWith({
         success: true,

@@ -510,9 +510,14 @@ export class ConnectionManager {
       clearInterval(this.cleanupInterval);
     }
 
-    this.cleanupInterval = setInterval(() => {
-      this.performPeriodicCleanup();
-    }, this.CLEANUP_INTERVAL);
+    // In test environment, skip creating background intervals to avoid open handles in Jest
+    if (process.env.NODE_ENV === "test") {
+      this.cleanupInterval = null;
+    } else {
+      this.cleanupInterval = setInterval(() => {
+        this.performPeriodicCleanup();
+      }, this.CLEANUP_INTERVAL);
+    }
 
     logger.info("Initialized periodic cleanup for connection manager");
   }
