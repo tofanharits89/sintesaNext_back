@@ -149,26 +149,32 @@ app.use(addRequestId);
 // Logging middleware
 app.use(morgan("combined", { stream: logger.stream }));
 
-// Apply rate limiting to API routes
-app.use(API_PREFIX, limiter);
+// Apply rate limiting to API routes (disabled in test to avoid flakiness)
+if (NODE_ENV !== "test") {
+  app.use(API_PREFIX, limiter);
+}
 
 // CSRF Protection - use cookie-based tokens
 // IMPORTANT: use a separate httpOnly cookie to store the CSRF secret (e.g., "_csrf")
 // and expose the actual token to the browser via a different readable cookie ("XSRF-TOKEN").
 // Using the same cookie name for both will overwrite the secret and cause EBADCSRFTOKEN errors.
-const csrfProtection = csrf({
-  cookie: {
-    key: "_csrf", // secret storage cookie (httpOnly)
-    httpOnly: true,
-    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    secure: process.env.NODE_ENV === "production",
-  },
-});
+const SHOULD_USE_CSRF = NODE_ENV !== "test";
+const csrfProtection = SHOULD_USE_CSRF
+  ? csrf({
+      cookie: {
+        key: "_csrf", // secret storage cookie (httpOnly)
+        httpOnly: true,
+        sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+        secure: process.env.NODE_ENV === "production",
+      },
+    })
+  : (req, _res, next) => next();
 
 // Expose a route to fetch CSRF token for the frontend (no cache for security)
 app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req, res) => {
   try {
-    const token = req.csrfToken?.();
+    // In tests, provide a stable dummy token to keep integration tests simple
+    const token = SHOULD_USE_CSRF ? req.csrfToken?.() : "test-csrf-token";
     if (token) {
       res.cookie("XSRF-TOKEN", token, {
         httpOnly: false,

@@ -1,14 +1,12 @@
 import { jest } from "@jest/globals";
-import { validateSavedQueryData, verifyQueryOwnership } from "../src/middleware/savedQueryAuth.js";
+// ESM-friendly mocking and dynamic import of the module under test will be set up below
 
 // Mock the SavedQuery model
 const mockSavedQuery = {
   findOne: jest.fn(),
 };
 
-jest.mock("../src/models/index.js", () => ({
-  SavedQuery: mockSavedQuery,
-}));
+let validateSavedQueryData, verifyQueryOwnership;
 
 describe("SavedQuery Middleware", () => {
   let req, res, next;
@@ -34,6 +32,9 @@ describe("SavedQuery Middleware", () => {
   });
 
   describe("validateSavedQueryData", () => {
+    beforeAll(async () => {
+      ({ validateSavedQueryData } = await import("../src/middleware/savedQueryAuth.js"));
+    });
     describe("POST request validation", () => {
       beforeEach(() => {
         req.method = "POST";
@@ -419,6 +420,25 @@ describe("SavedQuery Middleware", () => {
   });
 
   describe("verifyQueryOwnership", () => {
+    beforeAll(async () => {
+      await jest.resetModules();
+      await jest.unstable_mockModule("../src/models/index.js", () => ({
+        User: { findByPk: jest.fn() },
+        Session: {},
+        Conversation: {},
+        Message: {},
+        ConversationParticipant: {},
+        Notification: {},
+        NotificationRead: {},
+        UserLoginHistory: {},
+        MenuUsage: {},
+        Carisatker: {},
+        SavedQuery: mockSavedQuery,
+        syncModels: jest.fn(),
+        validateAssociations: jest.fn(),
+      }));
+      ({ verifyQueryOwnership } = await import("../src/middleware/savedQueryAuth.js"));
+    });
     beforeEach(() => {
       req.params.id = "query-123";
       req.user.id = "user-123";

@@ -1,0 +1,191 @@
+import { createErrorResponse } from "../utils/responseUtils.js";
+import { createUserFriendlyError } from "../utils/errorHandling.js";
+import {
+  StandardError,
+  createStandardError,
+  logError,
+  ValidationError,
+  AuthenticationError,
+  AuthorizationError,
+  NotFoundError,
+  ConflictError,
+  RateLimitError,
+  DatabaseError,
+  ExternalServiceError,
+  BusinessLogicError,
+  FileUploadError,
+  CSRFError,
+} from "../utils/standardErrors.js";
+import logger from "../config/logger.js";
+import { validationResult } from "express-validator";
+import { v4 as uuidv4 } from "uuid";
+
+export function errorHandler(err: any, req: any, res: any, next: any) {
+  let standardError = err instanceof StandardError ? err : createStandardError(err);
+
+  if (!standardError.requestId && req.id) {
+    standardError.requestId = req.id;
+  }
+
+  logError(standardError, req);
+
+  const userFriendlyError = createUserFriendlyError(standardError.type, standardError.message, {
+    field: standardError.field,
+    details: standardError.details,
+  });
+
+  const errorResponse: any = createErrorResponse(
+    userFriendlyError.message,
+    standardError.code,
+    {
+      type: standardError.type,
+      ...(standardError.field && { field: standardError.field }),
+      ...(process.env.NODE_ENV !== "production" &&
+        standardError.details && { details: standardError.details }),
+      ...(process.env.NODE_ENV !== "production" && { stack: (standardError as any).stack }),
+    },
+    standardError.requestId,
+  );
+
+  errorResponse.path = req.originalUrl || req.path;
+  errorResponse.timestamp = standardError.timestamp;
+
+  const statusCode = (standardError as any).statusCode || 500;
+
+  const retryAfterVal =
+    (standardError as any)?.details?.retryAfter || (standardError as any).retryAfter;
+  if ((statusCode === 429 || standardError.type === "rate_limit") && retryAfterVal) {
+    try {
+      res.setHeader("Retry-After", String(retryAfterVal));
+    } catch {}
+    errorResponse.retryAfter = retryAfterVal;
+  }
+
+  res.status(statusCode).json(errorResponse);
+}
+
+export function asyncHandler(fn: any) {
+  return (req: any, res: any, next: any) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+export function handleValidationErrors(req: any, res: any, next: any) {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    const validationError = ValidationError.fromExpressValidator(errors.array());
+    return next(validationError);
+  }
+  next();
+}
+
+export function notFoundHandler(req: any, res: any, next: any) {
+  const notFoundError = new NotFoundError(`Route ${req.method} ${req.originalUrl} not found`, {
+    method: req.method,
+    path: req.originalUrl,
+  });
+  next(notFoundError);
+}
+
+export function csrfErrorHandler(err: any, req: any, res: any, next: any) {
+  if (err.code === "EBADCSRFTOKEN") {
+    const csrfError = new CSRFError("Invalid CSRF token. Please refresh the page and try again.");
+    return next(csrfError);
+  }
+  next(err);
+}
+
+export function rateLimitErrorHandler(err: any, req: any, res: any, next: any) {
+  if (err.status === 429 || err.statusCode === 429) {
+    const rateLimitError = new RateLimitError("Too many requests. Please try again later.", {
+      retryAfter: err.retryAfter || 900,
+      limit: err.limit,
+      remaining: err.remaining,
+    });
+    return next(rateLimitError);
+  }
+  next(err);
+}
+
+export function databaseErrorHandler(err: any, req: any, res: any, next: any) {
+  if (err.name && err.name.startsWith("Sequelize")) {
+    const dbError = DatabaseError.fromSequelizeError(err);
+    return next(dbError);
+  }
+  next(err);
+}
+
+export function jwtErrorHandler(err: any, req: any, res: any, next: any) {
+  if (err.name === "JsonWebTokenError") {
+    const authError = new AuthenticationError("Invalid authentication token", {
+      reason: "malformed_token",
+    });
+    return next(authError);
+  }
+  if (err.name === "TokenExpiredError") {
+    const authError = new AuthenticationError("Authentication token has expired", {
+      reason: "expired_token",
+      expiredAt: err.expiredAt,
+    });
+    return next(authError);
+  }
+  next(err);
+}
+
+export function fileUploadErrorHandler(err: any, req: any, res: any, next: any) {
+  if (err.code === "LIMIT_FILE_SIZE") {
+    const uploadError = new FileUploadError("File size exceeds the maximum allowed limit", {
+      maxSize: err.limit,
+      field: err.field,
+    });
+    return next(uploadError);
+  }
+  if (err.code === "LIMIT_FILE_COUNT") {
+    const uploadError = new FileUploadError("Too many files uploaded", {
+      maxCount: err.limit,
+      field: err.field,
+    });
+    return next(uploadError);
+  }
+  if (err.code === "LIMIT_UNEXPECTED_FILE") {
+    const uploadError = new FileUploadError("Unexpected file field", { field: err.field });
+    return next(uploadError);
+  }
+  next(err);
+}
+
+export function createControllerError(
+  type: any,
+  message: string,
+  statusCode = 500,
+  details: any = null,
+  field: string | null = null,
+) {
+  const ErrorClass = getErrorClassByType(type);
+  return new ErrorClass(message, details, field);
+}
+
+function getErrorClassByType(type: string) {
+  const errorMap: Record<string, any> = {
+    validation: ValidationError,
+    authentication: AuthenticationError,
+    authorization: AuthorizationError,
+    not_found: NotFoundError,
+    conflict: ConflictError,
+    rate_limit: RateLimitError,
+    database: DatabaseError,
+    external_service: ExternalServiceError,
+    business_logic: BusinessLogicError,
+    file_upload: FileUploadError,
+    csrf: CSRFError,
+  };
+  return errorMap[type] || StandardError;
+}
+
+export function addRequestId(req: any, res: any, next: any) {
+  req.id = req.headers["x-request-id"] || uuidv4();
+  res.setHeader("X-Request-ID", req.id);
+  next();
+}
+
+export default errorHandler;

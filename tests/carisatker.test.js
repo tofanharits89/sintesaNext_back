@@ -1,6 +1,7 @@
 import request from "supertest";
 import { app } from "../src/app.js";
 import sequelize from "../src/config/sequelize.js";
+import Carisatker from "../src/models/Carisatker.js";
 
 describe("Carisatker API", () => {
   let authToken;
@@ -9,9 +10,22 @@ describe("Carisatker API", () => {
     // Connect to test database
     await sequelize.authenticate();
 
-    // You would typically create a test user and get auth token here
-    // For now, we'll assume you have a valid token
-    authToken = "your-test-jwt-token";
+    // Ensure a known Carisatker record exists for lookup tests
+    await Carisatker.findOrCreate({
+      where: { kdsatker: "000017" },
+      defaults: {
+        nmsatker: "SEKRETARIAT JENDERAL",
+        kddept: "015",
+        nmdept: "KEMENTERIAN KEUANGAN",
+      },
+    });
+
+    // Issue a valid JWT for the seeded test user
+    authToken = global.testUtils.issueToken({
+      userId: "39469013-df11-4d72-9f9c-6caa89fb70e5",
+      username: "user",
+      role: "lainnya",
+    });
   });
 
   afterAll(async () => {
