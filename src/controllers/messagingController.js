@@ -17,11 +17,27 @@ import {
   canMessageRole,
   buildLastMessageFromRow,
 } from "../utils/messagingShared.js";
+import { rateLimiter } from "../services/rateLimitService.js";
+import {
+  incrementUnreadCount,
+  decrementUnreadCount,
+  resetUnreadCount,
+  initializeUnreadCounters,
+  syncUnreadCount,
+  recalculateUnreadCount,
+} from "../utils/unreadCountManager.js";
+import crypto from "crypto";
 
 // Simple timing utilities for slow query logging
 const SLOW_QUERY_MS = Number(process.env.MESSAGING_SLOW_MS ?? 300);
 const nowNs = () => process.hrtime.bigint();
 const msSince = (startNs) => Number((nowNs() - startNs) / 1000000n);
+
+// Helper function to generate message hash for deduplication
+const generateMessageHash = (content, senderId, clientTimestamp) => {
+  const data = `${content}:${senderId}:${clientTimestamp || Date.now()}`;
+  return crypto.createHash('sha256').update(data).digest('hex').substring(0, 32);
+};
 
 // Check if a user participates in a conversation, supporting both modern and legacy schemas
 async function isUserParticipant(conversationId, userId) {
@@ -119,10 +135,12 @@ export const getConversations = async (req, res) => {
     }
 
     // Step 4: Fetch last message via last_message_id join (fast path)
+    console.log('🔍 [DEBUG] Fetching last messages for conversations:', conversationIds);
     const [rowsLast] = await sequelize.query(
       `
       SELECT
         c.id AS conv_id,
+        c.last_message_id AS conv_last_msg_id,
         m.id AS msg_id,
         m.content AS msg_content,
         m.created_at AS msg_created_at,
@@ -137,31 +155,79 @@ export const getConversations = async (req, res) => {
       `,
       { replacements: { convIds: conversationIds } },
     );
+    console.log('🔍 [DEBUG] Raw last message query results:', JSON.stringify(rowsLast, null, 2));
     const lastMsgByConv = {};
     for (const r of rowsLast) {
-      lastMsgByConv[r.conv_id] = buildLastMessageFromRow(r);
+      const lastMsg = buildLastMessageFromRow(r);
+      console.log(`🔍 [DEBUG] Conversation ${r.conv_id}: last_message_id=${r.conv_last_msg_id}, built lastMessage:`, lastMsg);
+      lastMsgByConv[r.conv_id] = lastMsg;
     }
 
-    // Step 5: Unread counts via unread_counters if available; else fallback compute but for limited convIds only
+    // Step 5: Enhanced unread counts with proper JSON handling and consistency checks
     const unreadCountMap = {};
     let usedDenorm = false;
+    
+    // Try denormalized unread_counters table first
     try {
       const [rows] = await sequelize.query(
         `SELECT conversation_id, unread_count FROM unread_counters
          WHERE user_id = :userId AND conversation_id IN (:convIds)`,
         { replacements: { userId, convIds: conversationIds } },
       );
-      if (Array.isArray(rows)) {
+      if (Array.isArray(rows) && rows.length > 0) {
         usedDenorm = true;
         rows.forEach((r) => {
-          unreadCountMap[r.conversation_id] = Number(r.unread_count) || 0;
+          unreadCountMap[r.conversation_id] = Math.max(0, Number(r.unread_count) || 0);
         });
       }
-    } catch {}
+    } catch (e) {
+      logger.debug("unread_counters table not available, falling back to computed counts");
+    }
 
+    // Fallback: compute unread using is_read boolean field
+    if (!usedDenorm && conversationIds.length > 0) {
+      try {
+        // Use direct SQL query with is_read boolean field
+        const [unreadRows] = await sequelize.query(
+          `SELECT conversation_id, COUNT(*) as unread_count
+           FROM messages 
+           WHERE conversation_id IN (:convIds) 
+             AND recipient_id = :userId 
+             AND is_read = 0 
+             AND is_deleted = 0
+           GROUP BY conversation_id`,
+          {
+            replacements: { convIds: conversationIds, userId },
+            type: sequelize.QueryTypes.SELECT
+          }
+        );
+
+        unreadRows.forEach((item) => {
+          const c = item.conversation_id;
+          const n = Math.max(0, parseInt(item.unread_count) || 0);
+          unreadCountMap[c] = n;
+        });
+
+        // Ensure all conversations have a count (default to 0)
+        conversationIds.forEach(convId => {
+          if (!(convId in unreadCountMap)) {
+            unreadCountMap[convId] = 0;
+          }
+        });
+      } catch (error) {
+        logger.warn("Failed to compute unread counts using is_read field", { error: error.message });
+        // Set all to 0 as fallback
+        conversationIds.forEach(convId => {
+          unreadCountMap[convId] = 0;
+        });
+      }
+    }
+
+    // Fallback to computed counts with improved JSON handling
     if (!usedDenorm) {
       let unreadCounts;
       try {
+        // Use read_status for unread count calculation
         unreadCounts = await Message.findAll({
           attributes: [
             "conversation_id",
@@ -172,38 +238,36 @@ export const getConversations = async (req, res) => {
             recipient_id: userId,
             is_deleted: false,
             [Op.or]: [
-              { opened_status: null },
-              { opened_status: { [Op.notLike]: `%"${userId}":%` } },
-            ],
+              { read_status: null },
+              { read_status: {} },
+              sequelize.literal(`JSON_EXTRACT(read_status, '$."{userId}"') IS NULL`)
+            ]
           },
           group: ["conversation_id"],
           raw: true,
         });
-      } catch {
-        unreadCounts = await Message.findAll({
-          attributes: [
-            "conversation_id",
-            [sequelize.fn("COUNT", sequelize.col("id")), "unread_count"],
-          ],
-          where: {
-            conversation_id: { [Op.in]: conversationIds },
-            recipient_id: userId,
-            is_deleted: false,
-            [Op.or]: [{ read_status: null }, { read_status: { [Op.notLike]: `%"${userId}":%` } }],
-          },
-          group: ["conversation_id"],
-          raw: true,
-        });
+      } catch (readError) {
+        logger.warn("read_status query failed", { readError });
+        unreadCounts = [];
       }
+      
       unreadCounts.forEach((item) => {
-        unreadCountMap[item.conversation_id] = parseInt(item.unread_count) || 0;
+        unreadCountMap[item.conversation_id] = Math.max(0, parseInt(item.unread_count) || 0);
       });
     }
 
-    // Step 6: Format response with projection (aligned with socket)
+    // Ensure all conversations have an unread count (default to 0)
+    conversationIds.forEach(convId => {
+      if (!(convId in unreadCountMap)) {
+        unreadCountMap[convId] = 0;
+      }
+    });
+
+    // Step 6: Format response with proper ordering and projection
     const formattedConversations = conversations.map((c) => {
       const lm = lastMsgByConv[c.id] || null;
-      return buildConversationDto({
+      console.log(`🔍 [DEBUG] Formatting conversation ${c.id}: lastMessage=${JSON.stringify(lm)}, lastMessageAt=${c.last_message_at}`);
+      const dto = buildConversationDto({
         conversationId: c.id,
         otherParticipant: otherUserByConv[c.id] || null,
         lastMessage: lm,
@@ -211,6 +275,15 @@ export const getConversations = async (req, res) => {
         updatedAt: c.updated_at,
         unreadCount: unreadCountMap[c.id] || 0,
       });
+      console.log(`🔍 [DEBUG] Final DTO for conversation ${c.id}:`, JSON.stringify(dto, null, 2));
+      return dto;
+    });
+
+    // Ensure conversations are properly sorted by lastMessageAt (most recent first)
+    formattedConversations.sort((a, b) => {
+      const aTime = new Date(a.lastMessageAt || a.updatedAt || 0).getTime();
+      const bTime = new Date(b.lastMessageAt || b.updatedAt || 0).getTime();
+      return bTime - aTime; // Descending order (newest first)
     });
 
     const nextCursor =
@@ -295,7 +368,6 @@ export const getMessages = async (req, res) => {
 
       // For sender: check recipient's flags; for recipient: check their own
       const readCheckUserId = isSender ? otherUserId : userId;
-      const openedCheckUserId = isSender ? otherUserId : userId;
       const deliveredCheckUserId = isSender ? otherUserId : userId;
 
       return {
@@ -306,8 +378,7 @@ export const getMessages = async (req, res) => {
         senderType: message.sender_type,
         isRead: !!message.read_status[readCheckUserId],
         readAt: message.read_status[readCheckUserId] || null,
-        isOpened: !!message.opened_status[openedCheckUserId],
-        openedAt: message.opened_status[openedCheckUserId] || null,
+
         isDelivered: !!message.delivered_status[deliveredCheckUserId],
         deliveredAt: message.delivered_status[deliveredCheckUserId] || null,
       };
@@ -362,71 +433,166 @@ export const getMessages = async (req, res) => {
  */
 export const getUnreadCount = async (req, res) => {
   try {
+    const t0 = nowNs();
     const userId = req.user.id;
 
-    // Try to read from denormalized unread_counters table if it exists
+    // Get user's accessible conversations first to limit scope
+    const participantRows = await ConversationParticipant.findAll({
+      where: { user_id: userId },
+      attributes: ["conversation_id"],
+      raw: true,
+    });
+    const accessibleConvIds = participantRows.map((p) => p.conversation_id);
+
     let byConversation = {};
     let total = 0;
-    try {
-      const [rows] = await sequelize.query(
-        `SELECT conversation_id, unread_count
-         FROM unread_counters
-         WHERE user_id = :userId`,
-        { replacements: { userId } },
-      );
-      if (Array.isArray(rows) && rows.length > 0) {
-        rows.forEach((r) => {
-          const c = r.conversation_id;
-          const n = Number(r.unread_count) || 0;
-          byConversation[c] = n;
-          total += n;
-        });
-        return res.json({ success: true, data: { total, byConversation } });
+    let usedDenorm = false;
+
+    // Try to read from denormalized unread_counters table if it exists
+    if (accessibleConvIds.length > 0) {
+      try {
+        const [rows] = await sequelize.query(
+          `SELECT conversation_id, unread_count
+           FROM unread_counters
+           WHERE user_id = :userId AND conversation_id IN (:convIds)`,
+          { replacements: { userId, convIds: accessibleConvIds } },
+        );
+        if (Array.isArray(rows) && rows.length > 0) {
+          usedDenorm = true;
+          let needsSync = false;
+          const denormCounts = {};
+          
+          rows.forEach((r) => {
+            const c = r.conversation_id;
+            const n = Math.max(0, Number(r.unread_count) || 0);
+            denormCounts[c] = n;
+            byConversation[c] = n;
+            total += n;
+          });
+          
+          // Ensure all accessible conversations have a count (default to 0)
+          accessibleConvIds.forEach(convId => {
+            if (!(convId in byConversation)) {
+              byConversation[convId] = 0;
+            }
+          });
+
+          // Periodically verify denormalized data consistency (every 10th request)
+          if (Math.random() < 0.1) {
+            logger.debug("[getUnreadCount] Running consistency check", { userId });
+            
+            // Sample check: verify a few conversations
+            const sampleConvIds = accessibleConvIds.slice(0, Math.min(3, accessibleConvIds.length));
+            for (const convId of sampleConvIds) {
+              try {
+                const actualCount = await recalculateUnreadCount(convId, userId);
+                const denormCount = denormCounts[convId] || 0;
+                
+                if (actualCount !== denormCount) {
+                  logger.warn("[getUnreadCount] Stale data detected, syncing", {
+                    userId,
+                    conversationId: convId,
+                    denormCount,
+                    actualCount
+                  });
+                  
+                  // Sync this conversation
+                  await syncUnreadCount(convId, userId);
+                  byConversation[convId] = actualCount;
+                  total = total - denormCount + actualCount;
+                  needsSync = true;
+                }
+              } catch (syncError) {
+                logger.error("[getUnreadCount] Sync error", { userId, convId, error: syncError.message });
+              }
+            }
+            
+            if (needsSync) {
+              logger.info("[getUnreadCount] Corrected stale unread counts", { userId, total });
+            }
+          }
+
+          const durationMs = msSince(t0);
+          if (durationMs > SLOW_QUERY_MS) {
+            logger.warn("[getUnreadCount] slow response (denorm)", { userId, durationMs, total });
+          }
+          return res.json({ success: true, data: { total, byConversation } });
+        }
+      } catch (e) {
+        logger.debug("unread_counters table not available, computing on the fly", { error: e.message });
       }
-    } catch (e) {
-      // Table may not exist yet; fall through to compute on the fly
-      logger.debug("unread_counters table not available, computing on the fly");
     }
 
-    // Fallback: compute unread where opened_status does not include the user (or read_status)
-    let unreadCounts;
-    try {
-      unreadCounts = await Message.findAll({
-        attributes: [
-          "conversation_id",
-          [sequelize.fn("COUNT", sequelize.col("id")), "unread_count"],
-        ],
-        where: {
-          recipient_id: userId,
-          is_deleted: false,
-          [Op.or]: [{ opened_status: null }, { opened_status: { [Op.notLike]: `%"${userId}":%` } }],
-        },
-        group: ["conversation_id"],
-        raw: true,
+    // Fallback: compute unread with improved JSON handling
+    if (!usedDenorm && accessibleConvIds.length > 0) {
+      let unreadCounts;
+      try {
+        // Try opened_status first (preferred method)
+        unreadCounts = await Message.findAll({
+          attributes: [
+            "conversation_id",
+            [sequelize.fn("COUNT", sequelize.col("id")), "unread_count"],
+          ],
+          where: {
+            conversation_id: { [Op.in]: accessibleConvIds },
+            recipient_id: userId,
+            is_deleted: false,
+            [Op.or]: [
+              { opened_status: null },
+              { opened_status: {} },
+              sequelize.literal(`JSON_EXTRACT(opened_status, '$."${userId}"') IS NULL`)
+            ]
+          },
+          group: ["conversation_id"],
+          raw: true,
+        });
+      } catch (openedError) {
+        logger.debug("opened_status not available, falling back to read_status");
+        try {
+          // Fallback to read_status
+          unreadCounts = await Message.findAll({
+            attributes: [
+              "conversation_id",
+              [sequelize.fn("COUNT", sequelize.col("id")), "unread_count"],
+            ],
+            where: {
+              conversation_id: { [Op.in]: accessibleConvIds },
+              recipient_id: userId,
+              is_deleted: false,
+              [Op.or]: [
+                { read_status: null },
+                { read_status: {} },
+                sequelize.literal(`JSON_EXTRACT(read_status, '$."${userId}"') IS NULL`)
+              ]
+            },
+            group: ["conversation_id"],
+            raw: true,
+          });
+        } catch (readError) {
+          logger.warn("Both opened_status and read_status queries failed", { openedError, readError });
+          unreadCounts = [];
+        }
+      }
+
+      unreadCounts.forEach((item) => {
+        const c = item.conversation_id;
+        const n = Math.max(0, parseInt(item.unread_count) || 0);
+        byConversation[c] = n;
+        total += n;
       });
-    } catch (err) {
-      // Fallback to read_status if opened_status not available
-      unreadCounts = await Message.findAll({
-        attributes: [
-          "conversation_id",
-          [sequelize.fn("COUNT", sequelize.col("id")), "unread_count"],
-        ],
-        where: {
-          recipient_id: userId,
-          is_deleted: false,
-          [Op.or]: [{ read_status: null }, { read_status: { [Op.notLike]: `%"${userId}":%` } }],
-        },
-        group: ["conversation_id"],
-        raw: true,
+
+      // Ensure all accessible conversations have a count (default to 0)
+      accessibleConvIds.forEach(convId => {
+        if (!(convId in byConversation)) {
+          byConversation[convId] = 0;
+        }
       });
     }
 
-    unreadCounts.forEach((item) => {
-      const c = item.conversation_id;
-      const n = parseInt(item.unread_count) || 0;
-      byConversation[c] = n;
-      total += n;
-    });
+    const durationMs = msSince(t0);
+    if (durationMs > SLOW_QUERY_MS) {
+      logger.warn("[getUnreadCount] slow response (computed)", { userId, durationMs, total });
+    }
 
     res.json({ success: true, data: { total, byConversation } });
   } catch (error) {
@@ -439,7 +605,94 @@ export const getUnreadCount = async (req, res) => {
 };
 
 /**
- * Send a new message
+ * Admin endpoint to check unread count consistency
+ * Compares denormalized unread_counters with actual message counts
+ */
+export const checkUnreadConsistency = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { conversationId } = req.query;
+
+    // Get user's accessible conversations
+    const participantRows = await ConversationParticipant.findAll({
+      where: { user_id: userId },
+      attributes: ["conversation_id"],
+      raw: true,
+    });
+    const accessibleConvIds = participantRows.map((p) => p.conversation_id);
+
+    // Filter by specific conversation if provided
+    const targetConvIds = conversationId 
+      ? accessibleConvIds.filter(id => id === conversationId)
+      : accessibleConvIds.slice(0, 10); // Limit to 10 for performance
+
+    const results = [];
+    let totalInconsistencies = 0;
+
+    for (const convId of targetConvIds) {
+      try {
+        // Get denormalized count
+        const [denormRows] = await sequelize.query(
+          `SELECT unread_count FROM unread_counters 
+           WHERE conversation_id = :convId AND user_id = :userId`,
+          { replacements: { convId, userId } }
+        );
+        const denormCount = denormRows.length > 0 ? Number(denormRows[0].unread_count) || 0 : 0;
+
+        // Get actual count
+        const actualCount = await recalculateUnreadCount(convId, userId);
+
+        const isConsistent = denormCount === actualCount;
+        if (!isConsistent) {
+          totalInconsistencies++;
+        }
+
+        results.push({
+          conversationId: convId,
+          denormalizedCount: denormCount,
+          actualCount,
+          isConsistent,
+          difference: actualCount - denormCount
+        });
+
+        // Auto-sync if inconsistent
+        if (!isConsistent) {
+          await syncUnreadCount(convId, userId);
+          logger.warn("[checkUnreadConsistency] Auto-synced inconsistent count", {
+            userId,
+            conversationId: convId,
+            denormCount,
+            actualCount
+          });
+        }
+      } catch (error) {
+        results.push({
+          conversationId: convId,
+          error: error.message
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        userId,
+        totalConversationsChecked: targetConvIds.length,
+        totalInconsistencies,
+        results
+      }
+    });
+  } catch (error) {
+    logger.error("Error checking unread consistency:", error);
+    res.status(500).json({
+      success: false,
+      error: "Failed to check consistency"
+    });
+  }
+};
+
+/**
+ * Send a new message with enhanced validation and ordering
  */
 export const sendMessage = async (req, res) => {
   try {
@@ -447,8 +700,36 @@ export const sendMessage = async (req, res) => {
       recipientId: rawRecipientId,
       content: rawContent,
       conversationId: rawConversationId,
+      clientTimestamp,
+      messageHash,
+      tempId
     } = req.body;
     const senderId = req.user.id;
+    const clientIp = req.ip || req.connection.remoteAddress;
+
+    // Check if user is blocked
+    const blockStatus = await rateLimiter.isBlocked(senderId);
+    if (blockStatus.blocked) {
+      return res.status(429).json({
+        success: false,
+        error: "You are temporarily blocked from sending messages",
+        blockReason: blockStatus.reason,
+        expiresAt: blockStatus.expiresAt,
+        expiresIn: blockStatus.expiresIn
+      });
+    }
+
+    // Check rate limits
+    const rateLimit = await rateLimiter.checkMessageRateLimit(senderId);
+    if (!rateLimit.allowed) {
+      return res.status(429).json({
+        success: false,
+        error: "Rate limit exceeded",
+        resetTime: rateLimit.resetTime,
+        current: rateLimit.current,
+        limit: rateLimit.limit
+      });
+    }
 
     // Sanitize/validate inputs
     let content, recipientId, conversationId;
@@ -472,6 +753,56 @@ export const sendMessage = async (req, res) => {
         success: false,
         error: "Either recipientId or conversationId is required",
       });
+    }
+
+    // Check for spam
+    const spamCheck = await rateLimiter.checkSpam(senderId, content);
+    if (spamCheck.isSpam) {
+      return res.status(400).json({
+        success: false,
+        error: "Message flagged as spam",
+        reason: spamCheck.reason,
+        details: spamCheck
+      });
+    }
+
+    // Generate message hash if not provided
+    const finalMessageHash = messageHash || generateMessageHash(content, senderId, clientTimestamp);
+    
+    // Check for duplicate message
+    if (finalMessageHash) {
+      const existingMessage = await Message.findOne({ 
+        where: { message_hash: finalMessageHash } 
+      });
+      if (existingMessage) {
+        // Return existing message instead of creating duplicate
+        const fullMessage = await Message.findByPk(existingMessage.id, {
+          include: [
+            {
+              model: User,
+              as: "sender",
+              attributes: ["id", "username", "name", "role"],
+            },
+          ],
+        });
+
+        return res.status(200).json({
+          success: true,
+          data: {
+            message: {
+              id: fullMessage.id,
+              content: fullMessage.content,
+              timestamp: fullMessage.created_at,
+              sender: fullMessage.sender,
+              senderType: fullMessage.sender_type,
+              conversationId: fullMessage.conversation_id,
+              tempId: tempId // Echo back temp ID for reconciliation
+            },
+            conversationId: fullMessage.conversation_id,
+            isDuplicate: true
+          },
+        });
+      }
     }
 
     // Validate recipient existence and roles policy
@@ -581,53 +912,75 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    // Create the message
-    const message = await Message.create({
-      id: uuidv4(),
-      conversation_id: conversation.id,
-      sender_id: senderId,
-      recipient_id: actualRecipientId,
-      sender_type: isAdmin(req.user.role) ? "admin" : "user",
-      content: content.trim(),
-      // Store as object; model setter will stringify
-      read_status: { [senderId]: new Date().toISOString() },
+    // Create the message with atomic sequence generation
+    const message = await sequelize.transaction(async (t) => {
+      // Get next sequence number atomically
+      const [results] = await sequelize.query(
+        `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence 
+         FROM messages 
+         WHERE conversation_id = :conversationId`,
+        { 
+          replacements: { conversationId: conversation.id }, 
+          transaction: t,
+          type: sequelize.QueryTypes.SELECT 
+        }
+      );
+      
+      const sequence = results.next_sequence;
+      
+      // Create message with sequence
+      return await Message.create({
+        id: uuidv4(),
+        conversation_id: conversation.id,
+        sender_id: senderId,
+        recipient_id: actualRecipientId,
+        sender_type: isAdmin(req.user.role) ? "admin" : "user",
+        content: content.trim(),
+        sequence,
+        message_hash: finalMessageHash,
+        client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,
+        // Store as object; model setter will stringify
+        read_status: { [senderId]: new Date().toISOString() },
+      }, { transaction: t });
     });
 
-    // Update conversation timestamp
+    // Update conversation denorm fields for fast listing
+    // Ensure both last_message_at and last_message_id are set so the conversations endpoint
+    // can reliably join and return lastMessage content. Also bump updated_at for visibility.
     await conversation.update({
       last_message_at: message.created_at,
+      last_message_id: message.id,
+      updated_at: new Date(),
     });
 
-    // Maintain denormalized unread counters
+    // Maintain denormalized unread counters using the centralized manager
     try {
-      // Ensure rows exist for both participants
-      await sequelize.query(
-        `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, updated_at)
-         VALUES (:id1, :conv, :u1, 0, NOW())
-         ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)`,
-        { replacements: { id1: uuidv4(), conv: conversation.id, u1: senderId } },
-      );
-      await sequelize.query(
-        `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, updated_at)
-         VALUES (:id2, :conv, :u2, 0, NOW())
-         ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)`,
-        {
-          replacements: {
-            id2: uuidv4(),
-            conv: conversation.id,
-            u2: actualRecipientId,
-          },
-        },
-      );
+      // Initialize counters for both participants if needed
+      await initializeUnreadCounters(conversation.id, senderId, actualRecipientId);
+      
       // Increment recipient's counter
-      await sequelize.query(
-        `UPDATE unread_counters
-         SET unread_count = unread_count + 1, updated_at = NOW()
-         WHERE conversation_id = :conv AND user_id = :recipient`,
-        {
-          replacements: { conv: conversation.id, recipient: actualRecipientId },
-        },
-      );
+      await incrementUnreadCount(conversation.id, actualRecipientId, 1);
+      
+      // Periodic sync check (5% chance) to ensure consistency
+      if (Math.random() < 0.05) {
+        const actualCount = await recalculateUnreadCount(conversation.id, actualRecipientId);
+        const [denormRows] = await sequelize.query(
+          `SELECT unread_count FROM unread_counters 
+           WHERE conversation_id = :convId AND user_id = :userId`,
+          { replacements: { convId: conversation.id, userId: actualRecipientId } }
+        );
+        const denormCount = denormRows.length > 0 ? Number(denormRows[0].unread_count) || 0 : 0;
+        
+        if (Math.abs(actualCount - denormCount) > 1) { // Allow 1 message tolerance due to timing
+          await syncUnreadCount(conversation.id, actualRecipientId);
+          logger.warn("[sendMessage] Periodic sync detected inconsistency", {
+            conversationId: conversation.id,
+            userId: actualRecipientId,
+            denormCount,
+            actualCount
+          });
+        }
+      }
     } catch (e) {
       logger.debug("unread_counters table not updated on send (likely absent)", {
         error: e?.message,
@@ -655,6 +1008,8 @@ export const sendMessage = async (req, res) => {
           sender: fullMessage.sender,
           senderType: fullMessage.sender_type,
           conversationId: conversation.id,
+          sequence: fullMessage.sequence,
+          tempId: tempId // Echo back temp ID for reconciliation
         },
         conversationId: conversation.id,
       },
@@ -671,108 +1026,7 @@ export const sendMessage = async (req, res) => {
   }
 };
 
-/**
- * Mark messages as opened
- */
-export const markAsOpened = async (req, res) => {
-  try {
-    const { conversationId: rawConversationId } = req.params;
-    const { messageIds: rawMessageIds } = req.body;
-    const userId = req.user.id;
 
-    let conversationId, messageIds;
-    try {
-      conversationId = sanitizeConversationId(rawConversationId);
-      messageIds = sanitizeMessageIds(rawMessageIds);
-    } catch (e) {
-      return res.status(400).json({ success: false, error: e.message });
-    }
-
-    logger.debug(`[markAsOpened] markAsOpened endpoint called`, {
-      conversationId,
-      messageIdsCount: Array.isArray(messageIds) ? messageIds.length : 0,
-      userId,
-    });
-
-    if (!messageIds || !Array.isArray(messageIds)) {
-      return res.status(400).json({
-        success: false,
-        error: "messageIds array is required",
-      });
-    }
-
-    // Verify user is participant (supports legacy schema)
-    const participates = await isUserParticipant(conversationId, userId);
-    if (!participates) {
-      return res.status(403).json({
-        success: false,
-        error: "Access denied to this conversation",
-      });
-    }
-
-    // Update opened status for messages
-    const messages = await Message.findAll({
-      where: {
-        id: { [Op.in]: messageIds },
-        conversation_id: conversationId,
-      },
-    });
-
-    let newlyOpenedCount = 0;
-    for (const message of messages) {
-      logger.debug(`Processing message ${message.id} for opened status update`);
-
-      // Ensure opened_status is properly parsed as an object (handle double-encoding)
-      const openedStatus = parseStatusField(message.opened_status);
-
-      // Only count decrement if current user is the recipient and was previously not opened
-      const wasOpened = !!openedStatus[userId];
-      const isRecipient = message.recipient_id === userId;
-      if (!wasOpened && isRecipient) {
-        newlyOpenedCount += 1;
-      }
-
-      openedStatus[userId] = new Date().toISOString();
-      logger.debug(`Updated opened_status for message`, {
-        messageId: message.id,
-      });
-      await message.update({ opened_status: openedStatus });
-    }
-
-    // Decrement unread counter for this user if denorm table exists
-    if (newlyOpenedCount > 0) {
-      try {
-        await sequelize.query(
-          `UPDATE unread_counters
-           SET unread_count = GREATEST(0, unread_count - :dec), updated_at = NOW()
-           WHERE conversation_id = :convId AND user_id = :userId`,
-          {
-            replacements: {
-              dec: newlyOpenedCount,
-              convId: conversationId,
-              userId,
-            },
-          },
-        );
-      } catch (e) {
-        logger.debug("unread_counters table not updated on markAsOpened (likely absent)", {
-          error: e?.message,
-        });
-      }
-    }
-
-    res.json({
-      success: true,
-      data: { updatedCount: messages.length },
-    });
-  } catch (error) {
-    logger.error("Error marking messages as opened:", error);
-    res.status(500).json({
-      success: false,
-      error: "Failed to mark messages as opened",
-    });
-  }
-};
 
 /**
  * Mark messages as read
@@ -815,6 +1069,9 @@ export const markAsRead = async (req, res) => {
       },
     });
 
+    // Track which messages actually changed from unread -> read to notify via socket
+    const idsToNotify = [];
+
     let newlyReadCount = 0;
     for (const message of messages) {
       logger.debug(`Processing message ${message.id} for read status update`);
@@ -828,6 +1085,11 @@ export const markAsRead = async (req, res) => {
         newlyReadCount += 1;
       }
 
+      // Record for socket notification if this is a new read transition
+      if (!wasRead) {
+        idsToNotify.push(message.id);
+      }
+
       readStatus[userId] = new Date().toISOString();
       logger.debug(`Updated read_status for message`, {
         messageId: message.id,
@@ -835,31 +1097,66 @@ export const markAsRead = async (req, res) => {
       await message.update({ read_status: readStatus });
     }
 
-    // Decrement unread counter for this user if denorm table exists
+    // Decrement unread counter for this user using the centralized manager
+    // Changed: Now decrementing on READ to implement 2-state system (delivered -> read)
     if (newlyReadCount > 0) {
-      try {
-        await sequelize.query(
-          `UPDATE unread_counters
-           SET unread_count = GREATEST(0, unread_count - :dec), updated_at = NOW()
-           WHERE conversation_id = :convId AND user_id = :userId`,
-          {
-            replacements: {
-              dec: newlyReadCount,
-              convId: conversationId,
+      await decrementUnreadCount(conversationId, userId, newlyReadCount);
+      
+      // Periodic sync check (10% chance) to ensure consistency after decrement
+      if (Math.random() < 0.10) {
+        try {
+          const actualCount = await recalculateUnreadCount(conversationId, userId);
+          const [denormRows] = await sequelize.query(
+            `SELECT unread_count FROM unread_counters 
+             WHERE conversation_id = :convId AND user_id = :userId`,
+            { replacements: { convId: conversationId, userId } }
+          );
+          const denormCount = denormRows.length > 0 ? Number(denormRows[0].unread_count) || 0 : 0;
+          
+          if (actualCount !== denormCount) {
+            await syncUnreadCount(conversationId, userId);
+            logger.warn("[markAsRead] Periodic sync detected inconsistency", {
+              conversationId,
               userId,
-            },
-          },
-        );
-      } catch (e) {
-        logger.debug("unread_counters table not updated on markAsRead (likely absent)", {
-          error: e?.message,
+              denormCount,
+              actualCount,
+              newlyReadCount
+            });
+          }
+        } catch (syncError) {
+          logger.error("[markAsRead] Periodic sync failed", {
+            conversationId,
+            userId,
+            error: syncError.message
+          });
+        }
+      }
+    }
+
+    // Broadcast read status to other participants (real-time blue double checkmark)
+    try {
+      const io = req.app.get("io");
+      if (io && Array.isArray(idsToNotify) && idsToNotify.length > 0) {
+        io.to(`conversation:${conversationId}`).emit("message:read", {
+          userId,
+          messageIds: idsToNotify,
+          conversationId,
+          readAt: new Date().toISOString(),
         });
       }
+    } catch (e) {
+      try {
+        logger.warn("[markAsRead] Failed to emit message:read", { error: e?.message });
+      } catch {}
     }
 
     res.json({
       success: true,
-      data: { updatedCount: messages.length },
+      data: { 
+        updatedCount: messages.length,
+        newlyReadCount,
+        messageIds: idsToNotify
+      },
     });
   } catch (error) {
     logger.error("Error marking messages as read:", error);

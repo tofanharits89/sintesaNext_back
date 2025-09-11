@@ -1,8 +1,34 @@
-import { DataTypes } from "sequelize";
+import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from "sequelize";
 import sequelize from "../config/sequelize.js";
 import { hashPassword } from "../utils/password.js";
 
-const User = sequelize.define(
+// Define the User model interface
+interface UserModel extends Model<InferAttributes<UserModel>, InferCreationAttributes<UserModel>> {
+  // Primary key
+  id: CreationOptional<string>;
+  
+  // Required fields
+  name: string;
+  username: string;
+  email: string;
+  password: string;
+  role: "super_admin" | "co_admin" | "kantor_pusat" | "kanwil_djpb" | "kppn" | "lainnya";
+  
+  // Optional fields with defaults
+  status: CreationOptional<"active" | "disabled">;
+  login_attempts: CreationOptional<number>;
+  
+  // Optional fields
+  limit_kode_ba?: string | null;
+  kd_kanwil?: string | null;
+  nm_kanwil?: string | null;
+  kd_kppn?: string | null;
+  nm_kppn?: string | null;
+  last_login?: Date | null;
+  locked_until?: Date | null;
+}
+
+const User = sequelize.define<UserModel>(
   "users",
   {
     id: {
@@ -82,15 +108,15 @@ const User = sequelize.define(
   },
   {
     hooks: {
-      beforeCreate: async (user) => {
+      beforeCreate: async (user: UserModel) => {
         // Only hash if password is not already hashed
-        if (user.password && !user.password.startsWith("$2a$")) {
+        if (user.password && !user.password.startsWith("$2a$") && !user.password.startsWith("$2b$")) {
           user.password = await hashPassword(user.password);
         }
       },
-      beforeUpdate: async (user) => {
+      beforeUpdate: async (user: UserModel) => {
         // Only hash if password has changed and is not already hashed
-        if (user.changed("password") && user.password && !user.password.startsWith("$2a$")) {
+        if (user.changed("password") && user.password && !user.password.startsWith("$2a$") && !user.password.startsWith("$2b$")) {
           user.password = await hashPassword(user.password);
         }
       },
@@ -109,3 +135,4 @@ User.prototype.toJSON = function () {
 };
 
 export default User;
+export type { UserModel };

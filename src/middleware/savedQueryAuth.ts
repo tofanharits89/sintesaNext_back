@@ -1,6 +1,16 @@
+import { Request, Response, NextFunction } from "express";
 import { authenticate } from "./auth.js";
 import logger from "../config/logger.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+
+// Extend Express Request interface to include savedQuery
+declare global {
+  namespace Express {
+    interface Request {
+      savedQuery?: any;
+    }
+  }
+}
 
 /**
  * Rate limiter for saved query operations
@@ -18,11 +28,11 @@ export const savedQueryRateLimit = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => {
+  keyGenerator: (req: Request) => {
     // Use user ID for rate limiting if available, otherwise use IPv6-safe helper
-    return req.user?.id ?? ipKeyGenerator(req);
+    return req.user?.id ?? ipKeyGenerator(req as any);
   },
-  skip: (req) => {
+  skip: (req: Request) => {
     // Skip rate limiting in test environment or for admin users
     if (process.env.NODE_ENV === "test") return true;
     return req.user?.role === "super_admin";
@@ -33,33 +43,36 @@ export const savedQueryRateLimit = rateLimit({
  * Middleware to verify user ownership of a saved query
  * Should be used after authentication middleware
  */
-export const verifyQueryOwnership = async (req, res, next) => {
+export const verifyQueryOwnership = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const queryId = req.params?.id;
 
     if (!req.user) {
-      return res.status(401).json({
+      res.status(401).json({
         success: false,
         message: "Authentication required",
         error: { code: "AUTHENTICATION_REQUIRED" },
       });
+      return;
     }
 
     if (!queryId) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: "Query ID is required",
         error: { code: "MISSING_QUERY_ID" },
       });
+      return;
     }
 
     // Lightweight format validation compatible with existing IDs (e.g., "query-123")
     if (typeof queryId !== "string" || !/[0-9]/.test(queryId)) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: "Invalid query ID format",
         error: { code: "INVALID_QUERY_ID" },
       });
+      return;
     }
 
     const userId = req.user.id;
@@ -75,19 +88,20 @@ export const verifyQueryOwnership = async (req, res, next) => {
 
     if (!savedQuery) {
       logger.warn(`Query access denied: User ${userId} attempted to access query ${queryId}`);
-      return res.status(404).json({
+      res.status(404).json({
         success: false,
         message: "Saved query not found or access denied",
         error: { code: "QUERY_NOT_FOUND" },
       });
+      return;
     }
 
     // Attach the query to the request for use in the route handler
     req.savedQuery = savedQuery;
     next();
-  } catch (error) {
+  } catch (error: any) {
     logger.error("Error verifying query ownership:", error);
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
       message: "Failed to verify query ownership",
       error: { code: "DATABASE_ERROR" },
@@ -99,17 +113,18 @@ export const verifyQueryOwnership = async (req, res, next) => {
  * Middleware to verify admin access for saved query management
  * Allows admins to access any user's saved queries
  */
-export const verifyQueryAccessOrAdmin = async (req, res, next) => {
+export const verifyQueryAccessOrAdmin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const queryId = req.params.id;
     const userId = req.user.id;
     const userRole = req.user.role;
 
     if (!queryId) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: "Query ID is required",
       });
+      return;
     }
 
     // Admin users can access any query
@@ -117,10 +132,11 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
       const { SavedQuery } = await import("../models/index.js");
       const savedQuery = await SavedQuery.findByPk(queryId);
       if (!savedQuery) {
-        return res.status(404).json({
+        res.status(404).json({
           success: false,
           message: "Saved query not found",
         });
+        return;
       }
       req.savedQuery = savedQuery;
       return next();
@@ -137,17 +153,18 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
 
     if (!savedQuery) {
       logger.warn(`Query access denied: User ${userId} attempted to access query ${queryId}`);
-      return res.status(404).json({
+      res.status(404).json({
         success: false,
         message: "Saved query not found or access denied",
       });
+      return;
     }
 
     req.savedQuery = savedQuery;
     next();
-  } catch (error) {
+  } catch (error: any) {
     logger.error("Error verifying query access:", error);
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
       message: "Internal server error",
     });
@@ -157,76 +174,84 @@ export const verifyQueryAccessOrAdmin = async (req, res, next) => {
 /**
  * Middleware to validate saved query creation/update data
  */
-export const validateSavedQueryData = (req, res, next) => {
+export const validateSavedQueryData = (req: Request, res: Response, next: NextFunction): void => {
   try {
     const { name, description, reportParams, activeFilters, filterValues } = req.body || {};
 
     // Validate required fields for creation
     if (req.method === "POST") {
       if (!name || typeof name !== "string" || name.trim().length === 0) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
           message: "Query name is required and must be a non-empty string",
         });
+        return;
       }
 
       if (!reportParams || typeof reportParams !== "object") {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
           message: "Report parameters are required and must be an object",
         });
+        return;
       }
 
       if (!activeFilters || !Array.isArray(activeFilters)) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
           message: "Active filters are required and must be an array",
         });
+        return;
       }
 
       if (!filterValues || typeof filterValues !== "object" || Array.isArray(filterValues)) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
           message: "Filter values are required and must be an object",
         });
+        return;
       }
     }
 
     // Validate fields for updates (optional fields)
     if (name !== undefined && (typeof name !== "string" || name.trim().length === 0)) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: "Query name must be a non-empty string",
       });
+      return;
     }
 
     if (description !== undefined && typeof description !== "string") {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: "Description must be a string",
       });
+      return;
     }
 
     // Validate name length
     if (name && name.length > 255) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: "Query name must be less than 255 characters",
       });
+      return;
     }
 
     // Validate description length
     if (description && description.length > 1000) {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: "Description must be less than 1000 characters",
       });
+      return;
     }
 
     next();
-  } catch (error) {
+  } catch (error: any) {
     logger.error("Error validating saved query data:", error);
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
       message: "Internal server error",
     });

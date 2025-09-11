@@ -5,7 +5,7 @@ import logger from "./logger.js";
 dotenv.config({ quiet: true });
 
 // Create Sequelize instance
-let sequelize;
+let sequelize: Sequelize;
 
 // In tests, use fast, isolated in-memory SQLite (no external DB required)
 if (process.env.NODE_ENV === "test") {
@@ -27,9 +27,9 @@ if (process.env.NODE_ENV === "test") {
     process.env.DB_PASSWORD || "pdpsipa2025",
     {
       host: process.env.DB_HOST || "localhost",
-      port: parseInt(process.env.DB_PORT) || 3399,
-      dialect: process.env.DB_DIALECT || "mysql",
-      logging: (msg) => logger.debug(msg),
+      port: parseInt(process.env.DB_PORT || "3399"),
+      dialect: process.env.DB_DIALECT as any || "mysql",
+      logging: (msg: string) => logger.debug(msg),
       pool: {
         max: parseInt(process.env.DB_POOL_MAX || "15"),
         min: parseInt(process.env.DB_POOL_MIN || "0"),
@@ -47,7 +47,7 @@ if (process.env.NODE_ENV === "test") {
 }
 
 // Test database connection
-export const testConnection = async () => {
+export const testConnection = async (): Promise<boolean> => {
   try {
     await sequelize.authenticate();
     logger.info("✅ Database connection has been established successfully.");
@@ -62,7 +62,7 @@ export const testConnection = async () => {
 };
 
 // Sync database (create tables if they don't exist)
-export const syncDatabase = async (force = false) => {
+export const syncDatabase = async (force = false): Promise<boolean> => {
   try {
     // Import models to ensure they are registered with Sequelize
     await import("../models/index.js");

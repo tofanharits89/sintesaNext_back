@@ -1,7 +1,27 @@
-import { DataTypes } from "sequelize";
+import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from "sequelize";
 import sequelize from "../config/sequelize.js";
 
-const Session = sequelize.define(
+// Define the Session model interface
+interface SessionModel extends Model<InferAttributes<SessionModel>, InferCreationAttributes<SessionModel>> {
+  // Primary key
+  id: CreationOptional<string>;
+  
+  // Required fields
+  user_id: string;
+  expires_at: Date;
+  
+  // Optional fields with defaults
+  is_active: CreationOptional<boolean>;
+  last_activity: CreationOptional<Date>;
+  
+  // Optional fields
+  token_hash?: string | null;
+  refresh_token_hash?: string | null;
+  user_agent?: string | null;
+  ip_address?: string | null;
+}
+
+const Session = sequelize.define<SessionModel>(
   "sessions",
   {
     id: {
@@ -70,3 +90,4 @@ const Session = sequelize.define(
 );
 
 export default Session;
+export type { SessionModel };

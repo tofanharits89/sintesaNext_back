@@ -4,11 +4,50 @@ import sequelize from "../config/sequelize.js";
 import { lookupIpLocation } from "../utils/ip-location.js";
 import logger from "../config/logger.js";
 
+// Types
+interface WeeklyStatItem {
+  date: string;
+  day: string;
+  distinctUsers: number;
+  totalLogins: number;
+}
+
+interface LoginHistoryOptions {
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+  offset?: number;
+  userId?: string;
+}
+
+interface LoginHistoryRecord {
+  id: string;
+  userId: string;
+  userName?: string;
+  username?: string;
+  userRole?: string;
+  loginTimestamp: Date;
+  ipAddress?: string;
+  userAgent?: string;
+  location?: string | null;
+  createdAt: Date;
+}
+
+interface LoginHistoryResult {
+  data: LoginHistoryRecord[];
+  pagination: {
+    total: number;
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+  };
+}
+
 export class LoginHistoryService {
   /**
    * Record a login event
    */
-  static async recordLogin(userId, ipAddress, userAgent) {
+  static async recordLogin(userId: string, ipAddress?: string, userAgent?: string): Promise<any> {
     try {
       const loginRecord = await UserLoginHistory.create({
         user_id: userId,
@@ -20,17 +59,19 @@ export class LoginHistoryService {
       // Try to enrich with location in background (non-blocking for login flow)
       (async () => {
         try {
-          const location = await lookupIpLocation(ipAddress);
-          if (location) {
-            await loginRecord.update({ location });
+          if (ipAddress) {
+            const location = await lookupIpLocation(ipAddress);
+            if (location) {
+              await loginRecord.update({ location });
+            }
           }
-        } catch (e) {
+        } catch (e: any) {
           logger.debug(`Login history location enrichment failed: ${e.message}`);
         }
       })();
 
       return loginRecord;
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error recording login:", error);
       throw error;
     }
@@ -39,7 +80,7 @@ export class LoginHistoryService {
   /**
    * Get weekly login statistics (distinct users per day)
    */
-  static async getWeeklyStats(daysBack = 7) {
+  static async getWeeklyStats(daysBack: number = 7): Promise<WeeklyStatItem[]> {
     try {
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - daysBack);
@@ -68,7 +109,7 @@ export class LoginHistoryService {
       });
 
       // Fill in missing days with zero counts
-      const result = [];
+      const result: WeeklyStatItem[] = [];
       const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 
       for (let i = daysBack - 1; i >= 0; i--) {
@@ -77,7 +118,7 @@ export class LoginHistoryService {
         const dateStr = date.toISOString().split("T")[0];
         const dayName = dayNames[date.getDay()];
 
-        const stat = stats.find((s) => s.login_date === dateStr);
+        const stat = (stats as any[]).find((s: any) => s.login_date === dateStr);
         result.push({
           date: dateStr,
           day: dayName,
@@ -87,7 +128,7 @@ export class LoginHistoryService {
       }
 
       return result;
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error getting weekly stats:", error);
       throw error;
     }
@@ -96,11 +137,11 @@ export class LoginHistoryService {
   /**
    * Get detailed login history with pagination
    */
-  static async getLoginHistory(options = {}) {
+  static async getLoginHistory(options: LoginHistoryOptions = {}): Promise<LoginHistoryResult> {
     try {
       const { startDate, endDate, limit = 100, offset = 0, userId } = options;
 
-      const whereClause = {};
+      const whereClause: any = {};
 
       if (startDate && endDate) {
         whereClause.login_timestamp = {
@@ -122,12 +163,12 @@ export class LoginHistoryService {
           },
         ],
         order: [["login_timestamp", "DESC"]],
-        limit: parseInt(limit),
-        offset: parseInt(offset),
+        limit: parseInt(limit.toString()),
+        offset: parseInt(offset.toString()),
       });
 
       return {
-        data: rows.map((record) => ({
+        data: rows.map((record: any): LoginHistoryRecord => ({
           id: record.id,
           userId: record.user_id,
           userName: record.user?.name,
@@ -141,12 +182,12 @@ export class LoginHistoryService {
         })),
         pagination: {
           total: count,
-          limit: parseInt(limit),
-          offset: parseInt(offset),
+          limit: parseInt(limit.toString()),
+          offset: parseInt(offset.toString()),
           hasMore: offset + limit < count,
         },
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error getting login history:", error);
       throw error;
     }

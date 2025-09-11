@@ -171,7 +171,7 @@ export {
 };
 
 // Export a function to sync all models with proper foreign key constraints
-export const syncModels = async (options = {}) => {
+export const syncModels = async (options: { force?: boolean } = {}): Promise<void> => {
   try {
     // Sync models in the correct order to handle foreign key dependencies
     await User.sync(options);
@@ -193,7 +193,7 @@ export const syncModels = async (options = {}) => {
 };
 
 // Export a function to validate model associations
-export const validateAssociations = () => {
+export const validateAssociations = (): Record<string, string[]> => {
   const associations = {
     User: Object.keys(User.associations),
     Session: Object.keys(Session.associations),

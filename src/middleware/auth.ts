@@ -1,3 +1,4 @@
+import { Request, Response, NextFunction } from "express";
 import {
   verifyAccessToken,
   verifyRefreshToken,
@@ -12,10 +13,25 @@ import { extractHttpToken } from "../utils/tokenExtractor.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import { createControllerError } from "./errorHandler.js";
 
+// Extend Express Request interface to include user and session
+declare global {
+  namespace Express {
+    interface Request {
+      user?: any;
+      // Do not override express-session's req.session type; store custom session info separately
+      authSession?: { id: string; lastActivity: Date };
+    }
+  }
+}
+
 /**
  * Authentication middleware - verifies JWT token
  */
-export const authenticate = async (req, res, next) => {
+export const authenticate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
     const extracted = extractHttpToken(req);
     let token = extracted.token;
@@ -41,7 +57,7 @@ export const authenticate = async (req, res, next) => {
           return next(new AuthenticationError("User not found or disabled"));
         }
         req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
-        req.session = { id: "test-session", lastActivity: new Date() };
+        req.authSession = { id: "test-session", lastActivity: new Date() };
         return next();
       } catch (e) {
         return next(new AuthenticationError("Invalid or expired token"));
@@ -60,12 +76,12 @@ export const authenticate = async (req, res, next) => {
         return next(new AuthenticationError("Invalid or expired session"));
       }
 
-      let payload;
+      let payload: any;
       try {
         // Verify JWT token structure
         const validation = await verifyAccessToken(token);
         payload = validation.payload;
-      } catch (err) {
+      } catch (err: any) {
         // Attempt automatic refresh if token expired
         const isExpired = err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
         if (isExpired) {
@@ -142,14 +158,14 @@ export const authenticate = async (req, res, next) => {
             const accessCookieOptions = {
               httpOnly: true,
               secure: isProduction,
-              sameSite: isProduction ? "strict" : "lax",
+              sameSite: isProduction ? ("strict" as const) : ("lax" as const),
               maxAge: 8 * 60 * 60 * 1000,
               path: "/",
             };
             const refreshCookieOptions = {
               httpOnly: true,
               secure: isProduction,
-              sameSite: isProduction ? "strict" : "lax",
+              sameSite: isProduction ? ("strict" as const) : ("lax" as const),
               maxAge: 7 * 24 * 60 * 60 * 1000,
               path: "/",
             };
@@ -162,7 +178,7 @@ export const authenticate = async (req, res, next) => {
             payload = validation.payload;
 
             logger.info("[Auth Debug] Access token auto-refreshed");
-          } catch (refreshErr) {
+          } catch (refreshErr: any) {
             logger.warn(`[Auth Debug] Auto-refresh failed: ${refreshErr.message}`);
             return next(new AuthenticationError("Invalid or expired token"));
           }
@@ -203,10 +219,11 @@ export const authenticate = async (req, res, next) => {
 
       // Attach user to request object (without password) and session info
       req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
-      req.session = { id: session.id, lastActivity: session.last_activity };
+      // Avoid overwriting express-session's req.session
+      req.authSession = { id: session.id, lastActivity: session.last_activity };
 
       next();
-    } catch (error) {
+    } catch (error: any) {
       logger.error(`[Auth Debug] Token verification failed: ${error.message}`, {
         errorName: error.name,
         errorMessage: error.message,
@@ -216,21 +233,25 @@ export const authenticate = async (req, res, next) => {
       }
       return next(new AuthenticationError("Invalid or expired token"));
     }
-  } catch (error) {
+  } catch (error: any) {
     logger.error(`[Auth Debug] Authentication middleware error: ${error.message}`, {
       stack: error.stack,
     });
     if (error instanceof AuthenticationError) {
       return next(error);
     }
-    return next(createControllerError(error));
+    return next(error);
   }
 };
 
 /**
  * Optional authentication middleware - doesn't fail if no token
  */
-export const optionalAuthenticate = async (req, res, next) => {
+export const optionalAuthenticate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
     const extracted = extractHttpToken(req);
     const token = extracted.token;
@@ -254,7 +275,7 @@ export const optionalAuthenticate = async (req, res, next) => {
     }
 
     next();
-  } catch (error) {
+  } catch (error: any) {
     logger.error(`Optional authentication middleware error: ${error.message}`);
     req.user = null;
     next();
