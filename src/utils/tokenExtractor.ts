@@ -32,12 +32,9 @@ export function extractHttpToken(req: any): TokenExtraction {
     return { token: cookieToken, source: "cookie" };
   }
 
-  const queryToken = req.query?.token;
-  const allowQueryToken = process.env.NODE_ENV !== "production" && typeof queryToken === "string" && queryToken.length > 0;
-  if (allowQueryToken) {
-    return { token: queryToken, source: "query" };
-  }
-
+  // Query parameter tokens completely disabled for security
+  // Prevents token leakage through logs, referrer headers, and browser history
+  
   return { token: null, source: null };
 }
 
@@ -56,12 +53,9 @@ export function extractSocketToken(socket: any): TokenExtraction {
     }
   }
 
-  const queryToken = socket.handshake?.query?.token;
-  const allowQueryToken = process.env.NODE_ENV !== "production" && typeof queryToken === "string" && queryToken.length > 0;
-  if (allowQueryToken) {
-    return { token: queryToken, source: "socket:query" };
-  }
-
+  // Query parameter tokens completely disabled for security
+  // Prevents token leakage through WebSocket connection URLs
+  
   return { token: null, source: null };
 }
 

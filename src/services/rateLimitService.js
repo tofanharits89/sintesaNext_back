@@ -1,12 +1,5 @@
 import Redis from 'ioredis';
-
-// Simple fallback logger if the main logger isn't available
-const logger = {
-  info: (msg, data) => console.log(`[INFO] ${msg}`, data || ''),
-  warn: (msg, data) => console.warn(`[WARN] ${msg}`, data || ''),
-  error: (msg, data) => console.error(`[ERROR] ${msg}`, data || ''),
-  debug: (msg, data) => console.log(`[DEBUG] ${msg}`, data || '')
-};
+import logger from '../config/logger.js';
 
 /**
  * Advanced Rate Limiting Service

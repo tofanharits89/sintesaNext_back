@@ -207,8 +207,23 @@ router.get("/dau/kmk/pemotongan", getKmkPemotonganList);
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, KMK_DIR),
   filename: (req, file, cb) => {
-    const base = path.basename(file.originalname, path.extname(file.originalname));
-    const name = `${base}_${Date.now()}.pdf`;
+    // Extract form data from request body
+    const thang = req.body?.thang || 'unknown';
+    const jenis = req.body?.jenis || 'unknown';
+    const kriteria = req.body?.kriteria || 'unknown';
+    
+    // Generate date in YYYY_MM_DD format
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const dateStr = `${year}_${month}_${day}`;
+    
+    // Generate 6 random numbers
+    const randomNum = Math.floor(100000 + Math.random() * 900000);
+    
+    // Create filename: file_{thang}_{jenis}_{kriteria}_{date}_{randomNum}.pdf
+    const name = `file_${thang}_${jenis}_${kriteria}_${dateStr}_${randomNum}.pdf`;
     cb(null, name);
   },
 });

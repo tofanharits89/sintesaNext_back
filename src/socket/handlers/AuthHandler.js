@@ -650,4 +650,4 @@ export class AuthHandler {
 }
 
 // Export default instance
-export const authHandler = new AuthHandler({ debugMode: true });
+export const authHandler = new AuthHandler({ debugMode: process.env.NODE_ENV === 'development' });

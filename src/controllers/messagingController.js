@@ -135,7 +135,6 @@ export const getConversations = async (req, res) => {
     }
 
     // Step 4: Fetch last message via last_message_id join (fast path)
-    console.log('🔍 [DEBUG] Fetching last messages for conversations:', conversationIds);
     const [rowsLast] = await sequelize.query(
       `
       SELECT
@@ -155,11 +154,9 @@ export const getConversations = async (req, res) => {
       `,
       { replacements: { convIds: conversationIds } },
     );
-    console.log('🔍 [DEBUG] Raw last message query results:', JSON.stringify(rowsLast, null, 2));
     const lastMsgByConv = {};
     for (const r of rowsLast) {
       const lastMsg = buildLastMessageFromRow(r);
-      console.log(`🔍 [DEBUG] Conversation ${r.conv_id}: last_message_id=${r.conv_last_msg_id}, built lastMessage:`, lastMsg);
       lastMsgByConv[r.conv_id] = lastMsg;
     }
 
@@ -266,7 +263,6 @@ export const getConversations = async (req, res) => {
     // Step 6: Format response with proper ordering and projection
     const formattedConversations = conversations.map((c) => {
       const lm = lastMsgByConv[c.id] || null;
-      console.log(`🔍 [DEBUG] Formatting conversation ${c.id}: lastMessage=${JSON.stringify(lm)}, lastMessageAt=${c.last_message_at}`);
       const dto = buildConversationDto({
         conversationId: c.id,
         otherParticipant: otherUserByConv[c.id] || null,
@@ -275,7 +271,6 @@ export const getConversations = async (req, res) => {
         updatedAt: c.updated_at,
         unreadCount: unreadCountMap[c.id] || 0,
       });
-      console.log(`🔍 [DEBUG] Final DTO for conversation ${c.id}:`, JSON.stringify(dto, null, 2));
       return dto;
     });
 
