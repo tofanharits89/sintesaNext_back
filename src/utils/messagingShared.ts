@@ -30,7 +30,8 @@ export function buildConversationDto(args: {
     ? {
         id: (lastMessage as any).id,
         content: (lastMessage as any).content,
-        timestamp: (lastMessage as any).created_at,
+        timestamp: (lastMessage as any).timestamp || (lastMessage as any).created_at,
+        created_at: (lastMessage as any).created_at,
         sender: (lastMessage as any).sender || null,
       }
     : null;
@@ -51,6 +52,7 @@ export function buildLastMessageFromRow(row: any) {
     id: row.msg_id,
     content: row.msg_content,
     created_at: row.msg_created_at,
+    timestamp: row.msg_created_at, // Add timestamp field for frontend compatibility
     sender: row.sender_id ? { id: row.sender_id, username: row.sender_username, name: row.sender_name } : null,
   };
 }

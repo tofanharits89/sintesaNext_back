@@ -6,6 +6,7 @@ import {
   refreshToken,
   getMe,
   verifyToken,
+  verifyAuthFast,
   validateSessionLight,
 } from "../controllers/authController.js";
 import { authenticate, optionalAuthenticate } from "../middleware/auth.js";
@@ -52,6 +53,8 @@ router.post("/logout", noCache(), optionalAuthenticate, logout);
 // Protected routes
 router.get("/me", noCache(), authenticate, getMe);
 router.get("/verify", noCache(), authenticate, verifyToken);
+// Fast auth verification with cache (no middleware auth required)
+router.get("/verify-fast", noCache(), verifyAuthFast);
 
 export default router;
 

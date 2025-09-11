@@ -1,10 +1,7 @@
 import { QueryTypes } from "sequelize";
 import logger from "../config/logger.js";
 import sequelizeTKD25 from "../config/sequelizeTKD25.js";
-import NodeCache from "node-cache";
-
-// Cache: 5 minutes TTL
-const cache = new NodeCache({ stdTTL: 300, checkperiod: 60 });
+import { transferCache } from "../services/redisCache.js";
 
 /**
  * GET DAU Transaksi main table
@@ -22,7 +19,7 @@ export const getDauTransaksi = async (req, res) => {
     const bulan = req.query?.bulan !== undefined ? Number(req.query?.bulan) : undefined;
 
     const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : "all"}_${kppn || "all"}_${kabkota || "all"}_${Number.isFinite(bulan) ? bulan : "all"}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
     }
@@ -94,7 +91,7 @@ export const getDauTransaksi = async (req, res) => {
       replacements,
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching DAU Transaksi: ${error.message}`, { stack: error.stack });
@@ -205,8 +202,11 @@ export const createDauDetailTransaksi = async (req, res) => {
 
     // Invalidate DAU transaksi caches
     try {
-      const keys = cache.keys();
-      keys.filter((k) => k.startsWith("dau_transaksi_")).forEach((k) => cache.del(k));
+      const keys = await transferCache.keys();
+      const dauKeys = keys.filter((k) => k.startsWith("dau_transaksi_"));
+      for (const key of dauKeys) {
+        await transferCache.del(key);
+      }
     } catch {}
 
     return res.status(201).json({ success: true, message: "Detail transaksi created" });
@@ -231,7 +231,7 @@ export const getDauRekapBulanan = async (req, res) => {
     }
 
     const cacheKey = `dau_rekap_bulanan_${kdpemda}_${bulan}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -257,7 +257,7 @@ export const getDauRekapBulanan = async (req, res) => {
       replacements: { kdpemda, bulan },
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching DAU Rekap Bulanan: ${error.message}`, { stack: error.stack });
@@ -277,7 +277,7 @@ export const getDauPenundaanCabutByPemda = async (req, res) => {
     }
 
     const cacheKey = `dau_penundaan_cabut_${kdpemda}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -322,8 +322,7 @@ export const getDauPenundaanCabutByPemda = async (req, res) => {
       replacements: { kdpemda },
     });
 
-    cache.set(cacheKey, rows);
-    return res.json({ success: true, data: rows });
+    await transferCache.set(cacheKey, rows);
   } catch (error) {
     logger.error(`Error fetching Penundaan & Pencabutan DAU: ${error.message}`, {
       stack: error.stack,
@@ -344,7 +343,7 @@ export const getDauRekapByPemda = async (req, res) => {
     }
 
     const cacheKey = `dau_rekap_${kdpemda}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -374,7 +373,7 @@ export const getDauRekapByPemda = async (req, res) => {
       replacements: { kdpemda },
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching DAU Rekap by pemda: ${error.message}`, { stack: error.stack });
@@ -398,7 +397,7 @@ export const getDauRekapByPemda = async (req, res) => {
 export const getRefJenisOptions = async (req, res) => {
   try {
     const cacheKey = "ref_jenis_options";
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -407,7 +406,7 @@ export const getRefJenisOptions = async (req, res) => {
       ORDER BY jenis
     `;
     const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT });
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching ref jenis options: ${error.message}`, { stack: error.stack });
@@ -439,7 +438,7 @@ export const getRefKriteriaByJenis = async (req, res) => {
       type: QueryTypes.SELECT,
       replacements: { jenis },
     });
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching ref kriteria by jenis: ${error.message}`, { stack: error.stack });
@@ -472,7 +471,7 @@ export const getRefDasarPemotonganByKriteria = async (req, res) => {
       type: QueryTypes.SELECT,
       replacements: { kriteria },
     });
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching dasar pemotongan by kriteria: ${error.message}`, {
@@ -508,7 +507,7 @@ export const getRefKodeAkunOptions = async (req, res) => {
       type: QueryTypes.SELECT,
       replacements: { kriteria },
     });
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching kode akun options: ${error.message}`, { stack: error.stack });
@@ -521,7 +520,7 @@ export const getKmkDauList = async (req, res) => {
     const { year } = req.query;
 
     const cacheKey = `kmk_dau_list_${year || "all"}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
     }
@@ -562,7 +561,7 @@ export const getKmkDauList = async (req, res) => {
       replacements: year ? { year } : undefined,
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching KMK DAU list: ${error.message}`, {
@@ -631,7 +630,7 @@ export const getKmkPencabutanByNoKmk = async (req, res) => {
       replacements: { no_kmk },
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching KMK Pencabutan data: ${error.message}`, {
@@ -674,7 +673,7 @@ export const getKppnByNoKmk = async (req, res) => {
       replacements: { no_kmk },
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching KPPN by no_kmk: ${error.message}`, { stack: error.stack, no_kmk });
@@ -711,7 +710,7 @@ export const getKabKotaByNoKmk = async (req, res) => {
       replacements: kppn ? { kppn } : {},
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching Kab/Kota by KPPN: ${error.message}`, {
@@ -730,7 +729,7 @@ export const getKabKotaByNoKmk = async (req, res) => {
 export const getDasarPencabutanOptions = async (req, res) => {
   try {
     const cacheKey = "kmk_dasar_pencabutan_options";
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
     }
@@ -883,9 +882,12 @@ export const createKmkCabut = async (req, res) => {
 
     // Invalidate related caches
     try {
-      cache.del("kmk_penundaan_list");
-      const keys = cache.keys();
-      keys.filter((k) => k.startsWith("kmk_dau_list_")).forEach((k) => cache.del(k));
+      await transferCache.del("kmk_penundaan_list");
+      const keys = await transferCache.keys();
+      const dauKeys = keys.filter((k) => k.startsWith("kmk_dau_list_"));
+      for (const key of dauKeys) {
+        await transferCache.del(key);
+      }
     } catch {}
 
     return res.status(201).json({ success: true, message: "KMK pencabutan created" });
@@ -918,8 +920,11 @@ export const deleteKmkDau = async (req, res) => {
 
     // Invalidate list caches
     try {
-      const keys = cache.keys();
-      keys.filter((k) => k.startsWith("kmk_dau_list_")).forEach((k) => cache.del(k));
+      const keys = await transferCache.keys();
+      const dauKeys = keys.filter((k) => k.startsWith("kmk_dau_list_"));
+      for (const key of dauKeys) {
+        await transferCache.del(key);
+      }
     } catch {}
 
     return res.json({ success: true, message: "KMK DAU deleted" });
@@ -998,8 +1003,11 @@ export const createKmkDau = async (req, res) => {
 
     // Invalidate related caches (only the KMK DAU list ones)
     try {
-      const keys = cache.keys();
-      keys.filter((k) => k.startsWith("kmk_dau_list_")).forEach((k) => cache.del(k));
+      const keys = await transferCache.keys();
+      const dauKeys = keys.filter((k) => k.startsWith("kmk_dau_list_"));
+      for (const key of dauKeys) {
+        await transferCache.del(key);
+      }
     } catch (e) {
       logger.warn("Failed to invalidate cache keys for KMK DAU list", {
         error: e?.message,
@@ -1020,7 +1028,7 @@ export const createKmkDau = async (req, res) => {
 export const getKmkPenundaanList = async (req, res) => {
   try {
     const cacheKey = "kmk_penundaan_list";
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
     }
@@ -1059,7 +1067,7 @@ export const getKmkPenundaanList = async (req, res) => {
 export const getDasarPenundaanOptions = async (req, res) => {
   try {
     const cacheKey = "kmk_dasar_penundaan_options";
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
     }
@@ -1120,7 +1128,7 @@ export const getKmkPotonganList = async (req, res) => {
     }
 
     const cacheKey = `kmk_potongan_${no_kmk}_${thang}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
     }
@@ -1200,7 +1208,7 @@ export const getKmkPemotonganList = async (req, res) => {
     }
 
     const cacheKey = `kmk_pemotongan_${no_kmk}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached, cached: true });
     }

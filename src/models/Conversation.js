@@ -18,6 +18,11 @@ const Conversation = sequelize.define(
       type: DataTypes.UUID,
       allowNull: false,
     },
+    // Denormalized pointer to the latest message for fast listing
+    last_message_id: {
+      type: DataTypes.UUID,
+      allowNull: true,
+    },
     last_message_at: {
       type: DataTypes.DATE,
       allowNull: true,

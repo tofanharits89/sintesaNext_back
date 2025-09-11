@@ -1,20 +1,15 @@
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
-import crypto from "crypto";
-import { comparePassword } from "../utils/password.js";
-import { User, Session } from "../models/index.js";
-import logger from "../config/logger.js";
-import { Op } from "sequelize";
-import { getSocketInstance } from "../socket/socketHandlers.js";
-import { LoginHistoryService } from "../services/loginHistoryService.js";
 import { SessionService } from "../services/sessionService.js";
-import {
-  ValidationError,
-  AuthenticationError,
-  RateLimitError,
-  NotFoundError,
-  DatabaseError,
-} from "../utils/standardErrors.js";
-import { createControllerError } from "../middleware/errorHandler.js";
+import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
+import { validationResult } from "express-validator";
+import { Op } from "sequelize";
+import bcrypt from "bcryptjs";
+import logger from "../config/logger.js";
+import crypto from "crypto";
+import { User, Session } from "../models/index.js";
+import { ValidationError, AuthenticationError, NotFoundError, RateLimitError, DatabaseError } from "../utils/standardErrors.js";
+import { LoginHistoryService } from "../services/loginHistoryService.ts";
+import { getSocketInstance } from "../socket/socketHandlers.js";
+import { comparePassword } from "../utils/password.ts";
 
 // Map DB snake_case fields to frontend camelCase fields
 const mapUserFieldsToFrontend = (user) => {
@@ -503,6 +498,51 @@ export const verifyToken = async (req, res) => {
     });
   } catch (error) {
     throw error;
+  }
+};
+
+/**
+ * Fast auth verification with 30-second cache
+ * Optimized for frequent auth checks with minimal database load
+ */
+export const verifyAuthFast = async (req, res) => {
+  try {
+    const { extractHttpToken } = await import("../utils/tokenExtractor.js");
+    
+    const extracted = extractHttpToken(req);
+    const token = extracted.token;
+    
+    if (!token) {
+      return res.status(200).json({ 
+        success: false, 
+        message: "No token provided" 
+      });
+    }
+
+    // Use fast verification with cache
+    const authResult = await SessionService.verifyAuthToken(token);
+    
+    if (!authResult.valid) {
+      return res.status(200).json({ 
+        success: false, 
+        message: "Invalid or expired token" 
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Token is valid",
+      data: {
+        userId: authResult.userId,
+        role: authResult.role,
+      },
+    });
+  } catch (error) {
+    logger.error(`Fast auth verification error: ${error.message}`);
+    return res.status(200).json({ 
+      success: false, 
+      message: "Verification failed" 
+    });
   }
 };
 

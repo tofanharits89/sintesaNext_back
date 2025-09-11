@@ -1,4 +1,4 @@
-import { DataTypes } from "sequelize";
+import { DataTypes, Op } from "sequelize";
 import sequelize from "../config/sequelize.js";
 
 const Message = sequelize.define(
@@ -49,17 +49,27 @@ const Message = sequelize.define(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
+    sequence: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
+      defaultValue: 0,
+      comment: 'Sequential number for message ordering within conversation'
+    },
+    message_hash: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
+      comment: 'Hash for deduplication'
+    },
+    client_timestamp: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      comment: 'Timestamp from client for ordering reference'
+    },
     // JSON columns (post-migration). Sequelize will read/write native JSON.
     read_status: {
       type: DataTypes.JSON,
       allowNull: true,
       comment: "Stores read status per participant as JSON object: {userId: timestamp}",
-      defaultValue: {},
-    },
-    opened_status: {
-      type: DataTypes.JSON,
-      allowNull: true,
-      comment: "Stores opened status per participant as JSON object: {userId: timestamp}",
       defaultValue: {},
     },
     delivered_status: {
@@ -89,6 +99,22 @@ const Message = sequelize.define(
         // Optimized chronological retrieval within a conversation
         fields: ["conversation_id", "created_at"],
         name: "idx_messages_conv_created",
+      },
+      {
+        // Sequence-based ordering within conversation
+        fields: ["conversation_id", "sequence"],
+        name: "idx_messages_conv_sequence",
+      },
+      {
+        // Message hash for deduplication
+        fields: ["message_hash"],
+        name: "idx_messages_hash",
+        unique: true,
+        where: {
+          message_hash: {
+            [Op.ne]: null
+          }
+        }
       },
     ],
   },

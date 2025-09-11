@@ -1,12 +1,13 @@
 import express from "express";
 import { authenticate } from "../middleware/auth.js";
+import { messageRateLimit, generalRateLimit } from "../middleware/rateLimitMiddleware.js";
 import {
   getConversations,
   getMessages,
   sendMessage,
   markAsRead,
-  markAsOpened,
   getUnreadCount,
+  checkUnreadConsistency,
 } from "../controllers/messagingController.js";
 
 const router = express.Router();
@@ -19,7 +20,7 @@ router.use(authenticate);
  * @desc Get paginated conversations for the authenticated user (cursor-based)
  * @access Private
  */
-router.get("/conversations", getConversations);
+router.get("/conversations", generalRateLimit('conversations', 60, 30), getConversations);
 
 /**
  * @route GET /api/v1/messaging/unread-count
@@ -33,21 +34,16 @@ router.get("/unread-count", getUnreadCount);
  * @desc Get messages for a specific conversation with DESC ordering and optional cursor
  * @access Private
  */
-router.get("/conversations/:conversationId/messages", getMessages);
+router.get("/conversations/:conversationId/messages", generalRateLimit('messages', 60, 60), getMessages);
 
 /**
  * @route POST /api/v1/messaging/send
  * @desc Send a new message
  * @access Private
  */
-router.post("/send", sendMessage);
+router.post("/send", messageRateLimit, sendMessage);
 
-/**
- * @route PUT /api/v1/messaging/conversations/:conversationId/opened
- * @desc Mark messages as opened
- * @access Private
- */
-router.put("/conversations/:conversationId/opened", markAsOpened);
+
 
 /**
  * @route PUT /api/v1/messaging/conversations/:conversationId/read
@@ -55,6 +51,13 @@ router.put("/conversations/:conversationId/opened", markAsOpened);
  * @access Private
  */
 router.put("/conversations/:conversationId/read", markAsRead);
+
+/**
+ * @route GET /api/v1/messaging/admin/consistency-check
+ * @desc Check unread count consistency between denormalized table and actual counts
+ * @access Private (Admin debugging)
+ */
+router.get("/admin/consistency-check", checkUnreadConsistency);
 
 export default router;
 

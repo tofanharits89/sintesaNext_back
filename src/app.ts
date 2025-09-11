@@ -23,12 +23,13 @@ import errorHandler, {
 } from "./middleware/errorHandler.js";
 
 // Import cache middleware
-import { healthCache, staticCache, noCache } from "./middleware/cacheMiddleware.js";
+import { healthCache, staticCache, noCache, cacheMiddleware } from "./middleware/cacheMiddleware.js";
 
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
 import authHealthRoutes from "./routes/auth-health.js";
 import healthRoutes from "./routes/health.js";
+import phase1HealthRoutes from "./routes/healthRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
@@ -36,6 +37,7 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import carisatkerRoutes from "./routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "./routes/savedQueryRoutes.js";
+import cacheRoutes from "./routes/cacheRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 
 // Load environment variables (quiet to suppress console tips)
@@ -262,8 +264,12 @@ app.use((req, res, next) => {
   next();
 });
 
+// Apply cache middleware to API routes
+app.use(API_PREFIX, cacheMiddleware);
+
 // API Routes
 app.use(`${API_PREFIX}/health`, healthRoutes);
+app.use(`${API_PREFIX}/health`, phase1HealthRoutes);
 app.use(`${API_PREFIX}/auth`, authHealthRoutes);
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
@@ -274,6 +280,7 @@ app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
 app.use(`${API_PREFIX}/carisatker`, carisatkerRoutes);
 app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
 app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
+app.use(`${API_PREFIX}/cache`, cacheRoutes);
 // Add alias route for frontend compatibility
 app.use("/api/satker", carisatkerRoutes);
 

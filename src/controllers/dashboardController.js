@@ -1,10 +1,7 @@
 import logger from "../config/logger.js";
 import sequelize from "../config/sequelize.js";
 import { QueryTypes } from "sequelize";
-import NodeCache from "node-cache";
-
-// Initialize cache with 5-minute TTL (300 seconds)
-const dashboardCache = new NodeCache({ stdTTL: 300, checkperiod: 60 });
+import { dashboardCache } from "../services/redisCache.js";
 
 /**
  * Get dashboard quick statistics
@@ -22,7 +19,7 @@ export const getQuickStats = async (req, res) => {
     const cacheKey = `quickStats_${kanwil || "all"}`;
 
     // Check if data exists in cache
-    const cachedData = dashboardCache.get(cacheKey);
+    const cachedData = await dashboardCache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached quick stats data for kanwil: ${kanwil}`);
       return res.json({
@@ -136,7 +133,7 @@ export const getQuickStats = async (req, res) => {
     logger.info(`Dashboard quick stats requested by user ${req.user.id} (${req.user.username})`);
 
     // Cache the data for future requests
-    dashboardCache.set(cacheKey, quickStats);
+    await dashboardCache.set(cacheKey, quickStats);
     logger.info(`Quick stats data cached with key: ${cacheKey}`);
 
     res.json({
@@ -183,7 +180,7 @@ export const getRealisasiPerJenisBelanja = async (req, res) => {
     const cacheKey = `realisasiPerJenisBelanja_${kanwil || "all"}`;
 
     // Check if data exists in cache
-    const cachedData = dashboardCache.get(cacheKey);
+    const cachedData = await dashboardCache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached Realisasi per Jenis Belanja data for kanwil: ${kanwil}`);
       return res.json({
@@ -259,7 +256,7 @@ export const getRealisasiPerJenisBelanja = async (req, res) => {
     logger.info(`Realisasi per Jenis Belanja data successfully retrieved for user ${req.user.id}`);
 
     // Cache the data for future requests
-    dashboardCache.set(cacheKey, formattedData);
+    await dashboardCache.set(cacheKey, formattedData);
     logger.info(`Realisasi per Jenis Belanja data cached with key: ${cacheKey}`);
 
     res.json({
@@ -337,7 +334,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req, res) => {
     const cacheKey = `realisasiKLPaguProgramTerbesar_${kanwil || "all"}`;
 
     // Check if data exists in cache
-    const cachedData = dashboardCache.get(cacheKey);
+    const cachedData = await dashboardCache.get(cacheKey);
     if (cachedData) {
       logger.info(
         `Returning cached Realisasi K/L dengan Pagu Program Terbesar data for kanwil: ${kanwil}`,
@@ -396,7 +393,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req, res) => {
     );
 
     // Cache the data for future requests
-    dashboardCache.set(cacheKey, programData);
+    await dashboardCache.set(cacheKey, programData);
     logger.info(`K/L dengan Pagu Program Terbesar data cached with key: ${cacheKey}`);
 
     res.json({
@@ -471,7 +468,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
     const cacheKey = `trenRealisasiBulananPerJenisBelanja_${kanwil || "all"}`;
 
     // Check if data exists in cache
-    const cachedData = dashboardCache.get(cacheKey);
+    const cachedData = await dashboardCache.get(cacheKey);
     if (cachedData) {
       logger.info(
         `Returning cached Tren Realisasi Bulanan Per Jenis Belanja data for kanwil: ${kanwil}`,
@@ -591,7 +588,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
     );
 
     // Cache the data for future requests
-    dashboardCache.set(cacheKey, formattedData);
+    await dashboardCache.set(cacheKey, formattedData);
     logger.info(`Tren Realisasi Bulanan Per Jenis Belanja data cached with key: ${cacheKey}`);
 
     res.json({
@@ -744,7 +741,7 @@ export const getRealisasiKLPaguTerbesar = async (req, res) => {
     const cacheKey = `realisasiKLPaguTerbesar_${kanwil || "all"}`;
 
     // Check if data exists in cache
-    const cachedData = dashboardCache.get(cacheKey);
+    const cachedData = await dashboardCache.get(cacheKey);
     if (cachedData) {
       logger.info(
         `Returning cached Realisasi K/L dengan Pagu DIPA Terbesar data for kanwil: ${kanwil}`,
@@ -803,7 +800,7 @@ export const getRealisasiKLPaguTerbesar = async (req, res) => {
     );
 
     // Cache the data for future requests
-    dashboardCache.set(cacheKey, klData);
+    await dashboardCache.set(cacheKey, klData);
     logger.info(`K/L dengan Pagu DIPA Terbesar data cached with key: ${cacheKey}`);
 
     res.json({
@@ -873,8 +870,8 @@ export const getPersentaseRealisasiKL = async (req, res) => {
     // Generate cache key based on kanwil filter
     const cacheKey = `persentaseRealisasiKL_${kanwil || "all"}`;
 
-    // Return cached
-    const cachedData = dashboardCache.get(cacheKey);
+    // Return cached data if available
+    const cachedData = await dashboardCache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached Persentase Realisasi K/L data for kanwil: ${kanwil}`);
       return res.json({ success: true, data: cachedData, cached: true });
@@ -918,7 +915,7 @@ export const getPersentaseRealisasiKL = async (req, res) => {
       persentase: Math.round((parseFloat(item.persentase) * 100 + Number.EPSILON) * 100) / 100,
     }));
 
-    dashboardCache.set(cacheKey, data);
+    await dashboardCache.set(cacheKey, data);
 
     return res.json({ success: true, data });
   } catch (error) {
@@ -946,7 +943,7 @@ export const getRealisasiKLPerFungsi = async (req, res) => {
 
     // Cache key
     const cacheKey = `realisasiKLPerFungsi_${kanwil || "all"}`;
-    const cached = dashboardCache.get(cacheKey);
+    const cached = await dashboardCache.get(cacheKey);
     if (cached) {
       logger.info(`Returning cached Realisasi K/L per Fungsi for kanwil: ${kanwil}`);
       return res.json({ success: true, data: cached, cached: true });
@@ -1006,7 +1003,7 @@ export const getRealisasiKLPerFungsi = async (req, res) => {
       raw: items,
     };
 
-    dashboardCache.set(cacheKey, formatted);
+    await dashboardCache.set(cacheKey, formatted);
 
     return res.json({ success: true, data: formatted });
   } catch (error) {
