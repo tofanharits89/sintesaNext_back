@@ -43,9 +43,9 @@ class AuthStrategy { name: string; priority: number; constructor(name: string, p
 
 class JWTAuthStrategy extends AuthStrategy {
   constructor() { super("JWT", 100); }
-  canHandle(request: any) { return !!(request.headers?.authorization || request.cookies?.accessToken || request.query?.token); }
+  canHandle(request: any) { return !!(request.headers?.authorization || request.cookies?.accessToken); }
   async authenticate(request: any) {
-    authLog.info("Attempting JWT authentication", { hasAuthHeader: !!request.headers?.authorization, hasCookie: !!request.cookies?.accessToken, hasQueryToken: !!request.query?.token });
+    authLog.info("Attempting JWT authentication", { hasAuthHeader: !!request.headers?.authorization, hasCookie: !!request.cookies?.accessToken });
     try {
       const authHeader = request.headers?.authorization; const cookieToken = request.cookies?.accessToken;
       const token = authHeader?.startsWith("Bearer ") ? authHeader.substring(7) : cookieToken;

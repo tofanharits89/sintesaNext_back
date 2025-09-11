@@ -9,6 +9,7 @@ import UserLoginHistory from "./UserLoginHistory.js";
 import MenuUsage from "./MenuUsage.js";
 import Carisatker from "./Carisatker.js";
 import SavedQuery from "./SavedQuery.js";
+import logger from "../config/logger.js";
 
 // Define associations with proper cascade behavior and constraints
 
@@ -185,7 +186,7 @@ export const syncModels = async (options: { force?: boolean } = {}): Promise<voi
     await Carisatker.sync(options);
     await SavedQuery.sync(options);
 
-    console.log("All models synced successfully with proper associations");
+    logger.info("All models synced successfully with proper associations");
   } catch (error) {
     console.error("Error syncing models:", error);
     throw error;
@@ -205,6 +206,8 @@ export const validateAssociations = (): Record<string, string[]> => {
     UserLoginHistory: Object.keys(UserLoginHistory.associations),
   };
 
-  console.log("Model associations:", JSON.stringify(associations, null, 2));
+  if (process.env.NODE_ENV === 'development') {
+    logger.debug("Model associations:", associations);
+  }
   return associations;
 };

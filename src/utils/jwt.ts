@@ -29,8 +29,8 @@ export const JWT_ERROR_TYPES = {
 
 export type JwtErrorType = keyof typeof JWT_ERROR_TYPES;
 
-// Token extraction helpers (header, cookies)
-export function extractHttpToken(req: any): { token: string | null; source: "header" | "cookie" | "query" | null } {
+// Token extraction helpers (header, cookies only - query parameters disabled for security)
+export function extractHttpToken(req: any): { token: string | null; source: "header" | "cookie" | null } {
   const authHeader = req.headers?.authorization as string | undefined;
   if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
     return { token: authHeader.substring(7), source: "header" };
@@ -39,14 +39,8 @@ export function extractHttpToken(req: any): { token: string | null; source: "hea
   if (cookieToken) {
     return { token: cookieToken, source: "cookie" };
   }
-  // Query token disabled in production; use tokenExtractor for dev if needed
-  if (
-    process.env.NODE_ENV !== "production" &&
-    typeof req.query?.token === "string" &&
-    (req.query.token as string).length > 0
-  ) {
-    return { token: req.query.token as string, source: "query" };
-  }
+  // Query parameter tokens completely disabled for security (prevents token leakage)
+  // Tokens should only be sent via Authorization header or httpOnly cookies
   return { token: null, source: null };
 }
 

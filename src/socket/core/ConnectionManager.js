@@ -40,9 +40,7 @@ export class ConnectionManager {
    */
   addConnection(socket, user) {
     try {
-      console.log(
-        `[ConnectionManager] 📝 Adding connection for user ${user.username} (${user.id}) with socket ${socket.id}`,
-      );
+      // Adding connection for user
 
       // Handle duplicate connections
       if (this.connectedUsers.has(user.id)) {
@@ -79,14 +77,7 @@ export class ConnectionManager {
       this.socketToUser.set(socket.id, user.id);
       this.usernameToUserId.set(user.username, user.id);
 
-      console.log(`[ConnectionManager] 📝 Socket mapping created:`, {
-        socketId: socket.id,
-        userId: user.id,
-        username: user.username,
-        socketToUserSize: this.socketToUser.size,
-        connectedUsersSize: this.connectedUsers.size,
-        socketInMap: this.socketToUser.has(socket.id),
-      });
+      // Socket mapping created for user
 
       // Update user session
       this.userSessions.set(user.id, {
@@ -108,14 +99,14 @@ export class ConnectionManager {
    */
   removeConnection(socketId, userId = null) {
     try {
-      console.log(`[ConnectionManager] 🧹 Cleaning up connection for socket ${socketId}`);
+      // Cleaning up connection
 
       // Get userId if not provided
       const actualUserId = userId || this.socketToUser.get(socketId);
 
       // Remove from socket-to-user mapping first
       const wasInMap = this.socketToUser.delete(socketId);
-      console.log(`[ConnectionManager] 🧹 Socket ${socketId} removed from mapping: ${wasInMap}`);
+      // Socket removed from mapping
 
       // Clean up rate limiting data
       this.eventRateLimits.delete(socketId);
@@ -140,11 +131,7 @@ export class ConnectionManager {
           }
         }
 
-        console.log(
-          `[ConnectionManager] 🧹 Socket removed from user ${actualUserId}: ${!!removedSocket}, remaining: ${
-            userSockets.size
-          }`,
-        );
+        // Socket removed from user's socket set
 
         // If user has no more sockets, remove them entirely
         if (userSockets.size === 0) {
@@ -155,12 +142,12 @@ export class ConnectionManager {
           for (const [username, mappedUserId] of this.usernameToUserId.entries()) {
             if (mappedUserId === actualUserId) {
               this.usernameToUserId.delete(username);
-              console.log(`[ConnectionManager] 🧹 Username mapping removed: ${username}`);
+              // Username mapping removed
               break;
             }
           }
 
-          console.log(`[ConnectionManager] 🧹 User ${actualUserId} fully disconnected`);
+          // User fully disconnected
         }
       }
 
@@ -288,7 +275,7 @@ export class ConnectionManager {
    */
   clearHandshakeTimeout(socketId) {
     if (this.handshakeTimeouts.has(socketId)) {
-      console.log(`[ConnectionManager] ⏰ Clearing handshake timeout for ${socketId}`);
+      // Clearing handshake timeout
       clearTimeout(this.handshakeTimeouts.get(socketId));
       this.handshakeTimeouts.delete(socketId);
     }

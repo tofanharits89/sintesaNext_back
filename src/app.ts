@@ -192,7 +192,7 @@ app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req, res) => {
 
 // Health check endpoint with caching (before CSRF protection)
 app.get("/health", (req, res) => {
-  console.log("=== HEALTH ENDPOINT HIT ===");
+  // Health endpoint accessed
   res.status(200).json({
     status: "healthy",
     timestamp: new Date().toISOString(),
@@ -203,7 +203,7 @@ app.get("/health", (req, res) => {
 
 // Root endpoint with static caching (before CSRF protection)
 app.get("/", staticCache(), (req, res) => {
-  console.log("Root endpoint hit, about to send response");
+  // Root endpoint accessed
   res.json({
     name: "Sintesa Backend API",
     version: "1.0.0",
@@ -214,13 +214,13 @@ app.get("/", staticCache(), (req, res) => {
 
 // Simple test endpoint without middleware (before CSRF protection)
 app.get("/test-simple", (req, res) => {
-  console.log("Simple test endpoint hit");
+  // Simple test endpoint accessed
   res.json({ message: "Simple test", timestamp: new Date().toISOString() });
 });
 
 // Test endpoint for compression and caching (before CSRF protection)
 app.get("/test-compression", staticCache(), (req, res) => {
-  console.log("Test compression endpoint hit");
+  // Test compression endpoint accessed
   const largeData = {
     message: "This is a test endpoint for compression and caching",
     data: Array.from({ length: 100 }, (_, i) => ({

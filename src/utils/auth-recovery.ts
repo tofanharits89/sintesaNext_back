@@ -38,7 +38,6 @@ export class AuthRecoveryManager {
   async attemptAlternativeTokenSources(request: any, _context: any) {
     const sources = [
       { name: "cookie", extract: () => request.cookies?.accessToken },
-      { name: "query", extract: () => request.query?.token },
       { name: "header-alt", extract: () => request.headers?.["x-access-token"] },
       { name: "body", extract: () => request.body?.token },
     ];
@@ -67,7 +66,7 @@ export class AuthRecoveryManager {
   }
 
   generateSessionId(request: any) { const ip = request.ip || request.connection?.remoteAddress || "unknown"; const userAgent = request.headers?.["user-agent"] || "unknown"; return `${ip}-${userAgent}`.replace(/[^a-zA-Z0-9-]/g, "").substring(0, 32); }
-  extractRefreshToken(request: any) { return request.cookies?.refreshToken || request.headers?.["x-refresh-token"] || request.query?.refreshToken; }
+  extractRefreshToken(request: any) { return request.cookies?.refreshToken || request.headers?.["x-refresh-token"]; }
   canAttemptTokenRefresh(error: any) { return error.type === "EXPIRED" || error.type === "INVALID_SIGNATURE" || error.category === AUTH_ERROR_CATEGORIES.TOKEN_ISSUES; }
   isNonSensitiveOperation(request: any) { const publicPaths = ["/health", "/status", "/public", "/docs"]; return publicPaths.some((p) => request.path?.startsWith(p)); }
 
@@ -96,6 +95,6 @@ export class AuthErrorReporter {
   clearHistory() { this.errorHistory = []; this.errorMetrics.clear(); }
 }
 
-export const authRecoveryManager = new AuthRecoveryManager({ debugMode: true });
+export const authRecoveryManager = new AuthRecoveryManager({ debugMode: process.env.NODE_ENV === 'development' });
 export const authErrorReporter = new AuthErrorReporter();
 

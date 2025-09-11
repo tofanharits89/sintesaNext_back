@@ -425,7 +425,7 @@ export const getRefKriteriaByJenis = async (req, res) => {
     if (!jenis) return res.status(400).json({ success: false, message: "jenis is required" });
 
     const cacheKey = `ref_kriteria_${jenis}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -457,7 +457,7 @@ export const getRefDasarPemotonganByKriteria = async (req, res) => {
     if (!kriteria) return res.status(400).json({ success: false, message: "kriteria is required" });
 
     const cacheKey = `ref_dasar_pemotongan_${kriteria}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -494,7 +494,7 @@ export const getRefKodeAkunOptions = async (req, res) => {
     }
 
     const cacheKey = `ref_kode_akun_${kriteria}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -592,7 +592,7 @@ export const getKmkPencabutanByNoKmk = async (req, res) => {
     }
 
     const cacheKey = `kmk_pencabutan_data_${no_kmk}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     // Adapted from user-provided SQL, using tkd25 schema
@@ -655,7 +655,7 @@ export const getKppnByNoKmk = async (req, res) => {
     }
 
     const cacheKey = `kmk_kppn_by_${no_kmk}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -692,7 +692,7 @@ export const getKabKotaByNoKmk = async (req, res) => {
     const kppn = (req.query?.kppn || "").toString().trim();
 
     const cacheKey = `kmk_kabkota_by_${kppn || "all"}`;
-    const cached = cache.get(cacheKey);
+    const cached = await transferCache.get(cacheKey);
     if (cached) return res.json({ success: true, data: cached, cached: true });
 
     const sql = `
@@ -767,7 +767,7 @@ export const getDasarPencabutanOptions = async (req, res) => {
       rows = await sequelizeTKD25.query(sqlKmktunda, { type: QueryTypes.SELECT });
     }
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching Dasar Pencabutan options: ${error.message}`, {
@@ -788,101 +788,52 @@ export const getDasarPencabutanOptions = async (req, res) => {
  */
 export const createKmkCabut = async (req, res) => {
   try {
-    const { no_kmk, thangcabut, no_kmkcabut, tglcabut, uraiancabut, kdkppn, kdpemda, kriteria } =
-      req.body || {};
+    const { kmktunda, no_kmk, thangcabut, no_kmkcabut, tglcabut, uraiancabut } = req.body || {};
+    const dasarPenundaan = (kmktunda ?? no_kmk ?? "").toString().trim();
 
     const errors = [];
-    if (!no_kmk || String(no_kmk).trim() === "") errors.push("no_kmk is required");
+    if (!dasarPenundaan) errors.push("kmktunda (or no_kmk) is required");
     const thangNum = Number(thangcabut);
     if (!Number.isFinite(thangNum)) errors.push("thangcabut (year) must be a number");
     if (!no_kmkcabut || String(no_kmkcabut).trim() === "") errors.push("no_kmkcabut is required");
-    if (!tglcabut || String(tglcabut).trim() === "")
-      errors.push("tglcabut is required (YYYY-MM-DD)");
-
-    // Enforce required kdkppn and kdpemda
-    if (!kdkppn || String(kdkppn).trim() === "") errors.push("kdkppn is required");
-    if (!kdpemda || String(kdpemda).trim() === "") errors.push("kdpemda is required");
-
-    // Optional: kriteria from payload; when provided, must be numeric
-    let kriteriaNum = null;
-    if (kriteria !== undefined && kriteria !== null && String(kriteria).trim() !== "") {
-      const n = Number(kriteria);
-      if (Number.isFinite(n)) {
-        kriteriaNum = n;
-      } else {
-        errors.push("kriteria must be a number when provided");
-      }
-    }
+    if (!tglcabut || String(tglcabut).trim() === "") errors.push("tglcabut is required (YYYY-MM-DD)");
 
     if (errors.length) {
       return res.status(400).json({ success: false, message: errors.join(", ") });
     }
 
-    // Fetch uraian from dasar penundaan (ref_kmk_dau jenis='2') using provided no_kmk (dasar penundaan)
-    let uraianDasar = null;
-    try {
-      const rowsUraian = await sequelizeTKD25.query(
-        `
-        SELECT a.uraian
-        FROM tkd25.ref_kmk_dau a
-        WHERE a.jenis = '2' AND TRIM(a.no_kmk) = :no_kmk
-        ORDER BY a.id DESC
-        LIMIT 1
-        `,
-        { type: QueryTypes.SELECT, replacements: { no_kmk: String(no_kmk).trim() } },
-      );
-      uraianDasar = rowsUraian?.[0]?.uraian ?? null;
-    } catch (e) {
-      logger.warn("Failed to fetch uraian from dasar penundaan; proceeding with null", {
-        error: e?.message,
-      });
-    }
-
-    // Insert pencabutan as a new KMK row in the main table ref_kmk_dau (jenis = '3')
-    // Correct mapping per request:
-    //  - no_kmk = no_kmk (dasar penundaan)
-    //  - no_kmkcabut = no_kmkcabut (nomor KMK pencabutan)
-    //  - uraian = uraian from dasar penundaan (jenis='2')
-    //  - uraiancabut = input uraiancabut
-    //  - include kdkppn, kdpemda
-    const sqlInsertRefKmkDau = `
-      INSERT INTO tkd25.ref_kmk_dau (
-        thang, no_kmk, tgl_kmk, uraian, uraiancabut, jenis, kriteria, no_kmkcabut, thangcabut, tglcabut, kdkppn, kdpemda, status_cabut, createdAt, updatedAt
+    // Insert into tkd25.ref_kmk_cabut as requested
+    const sqlInsertRefKmkCabut = `
+      INSERT INTO tkd25.ref_kmk_cabut (
+        kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut, createdAt, updatedAt
       ) VALUES (
-        :thangcabut, :no_kmk, :tglcabut, :uraian_dasar, :uraiancabut, '3', :kriteria_val, :no_kmkcabut, :thangcabut, :tglcabut, :kdkppn, :kdpemda, '1', NOW(), NOW()
+        :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, NOW(), NOW()
       )
     `;
 
-    logger.info("Inserting new KMK Penundaan (jenis=3) into ref_kmk_dau with corrected mapping", {
-      thang: thangNum,
-      no_kmk: String(no_kmk).trim(),
+    logger.info("Inserting KMK Pencabutan into ref_kmk_cabut", {
+      kmktunda: dasarPenundaan,
+      thangcabut: thangNum,
       no_kmkcabut: String(no_kmkcabut).trim(),
-      tgl_kmk: String(tglcabut).trim(),
-      uraian_dasar: uraianDasar,
+      tglcabut: String(tglcabut).trim(),
       uraiancabut: uraiancabut ? String(uraiancabut) : null,
-      kdkppn: String(kdkppn).trim(),
-      kdpemda: String(kdpemda).trim(),
-      kriteria: kriteriaNum,
     });
 
-    await sequelizeTKD25.query(sqlInsertRefKmkDau, {
+    await sequelizeTKD25.query(sqlInsertRefKmkCabut, {
       type: QueryTypes.INSERT,
       replacements: {
+        kmktunda: dasarPenundaan,
         thangcabut: thangNum,
-        no_kmk: String(no_kmk).trim(),
         no_kmkcabut: String(no_kmkcabut).trim(),
         tglcabut: String(tglcabut).trim(),
-        uraian_dasar: uraianDasar,
         uraiancabut: uraiancabut ? String(uraiancabut) : null,
-        kdkppn: String(kdkppn).trim(),
-        kdpemda: String(kdpemda).trim(),
-        kriteria_val: kriteriaNum !== null ? kriteriaNum : 0,
       },
     });
 
     // Invalidate related caches
     try {
       await transferCache.del("kmk_penundaan_list");
+      await transferCache.del("kmk_dasar_pencabutan_options");
       const keys = await transferCache.keys();
       const dauKeys = keys.filter((k) => k.startsWith("kmk_dau_list_"));
       for (const key of dauKeys) {
@@ -973,6 +924,32 @@ export const createKmkDau = async (req, res) => {
         ? String(filekmk)
         : null;
 
+    // Enhanced logging for debugging file uploads
+    logger.info("Creating KMK DAU with file upload details", {
+      no_kmk,
+      thang: thangNum,
+      jenis: String(jenis),
+      kriteria: String(kriteria),
+      hasUploadedFile: !!uploaded,
+      uploadedFilename: uploaded?.filename,
+      uploadedOriginalName: uploaded?.originalname,
+      uploadedSize: uploaded?.size,
+      storedFilePath,
+      bodyFilekmk: filekmk,
+      requestHeaders: req.headers,
+      requestContentType: req.headers['content-type'],
+      multerFileObject: uploaded ? {
+        fieldname: uploaded.fieldname,
+        originalname: uploaded.originalname,
+        encoding: uploaded.encoding,
+        mimetype: uploaded.mimetype,
+        destination: uploaded.destination,
+        filename: uploaded.filename,
+        path: uploaded.path,
+        size: uploaded.size
+      } : null,
+    });
+
     const sql = `
       INSERT INTO tkd25.ref_kmk_dau (
         thang, no_kmk, tgl_kmk, uraian, filekmk, jenis, kriteria, createdAt, updatedAt
@@ -981,14 +958,7 @@ export const createKmkDau = async (req, res) => {
       )
     `;
 
-    logger.info("Inserting new KMK DAU row", {
-      no_kmk,
-      thang: thangNum,
-      jenis: String(jenis),
-      kriteria: String(kriteria),
-    });
-
-    await sequelizeTKD25.query(sql, {
+    const result = await sequelizeTKD25.query(sql, {
       type: QueryTypes.INSERT,
       replacements: {
         thang: thangNum,
@@ -999,6 +969,12 @@ export const createKmkDau = async (req, res) => {
         jenis: String(jenis).trim(),
         kriteria: String(kriteria).trim(),
       },
+    });
+
+    logger.info("KMK DAU successfully inserted into database", {
+      insertId: result?.[0],
+      storedFilePath,
+      no_kmk: String(no_kmk).trim(),
     });
 
     // Invalidate related caches (only the KMK DAU list ones)
@@ -1049,7 +1025,7 @@ export const getKmkPenundaanList = async (req, res) => {
       type: QueryTypes.SELECT,
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching KMK Penundaan list: ${error.message}`, {
@@ -1090,7 +1066,7 @@ export const getDasarPenundaanOptions = async (req, res) => {
       type: QueryTypes.SELECT,
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching Dasar Penundaan options: ${error.message}`, {
@@ -1173,7 +1149,7 @@ export const getKmkPotonganList = async (req, res) => {
       replacements: { no_kmk, thang },
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching KMK Potongan: ${error.message}`, {
@@ -1241,7 +1217,7 @@ export const getKmkPemotonganList = async (req, res) => {
       replacements: { no_kmk },
     });
 
-    cache.set(cacheKey, rows);
+    await transferCache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error) {
     logger.error(`Error fetching KMK Pemotongan: ${error.message}`, {

@@ -24,7 +24,9 @@ const generateETag = (data: any): string | null => {
 
 export const cacheControl = (options: CacheOptions = {}) => {
   return (req: any, res: any, next: any) => {
-    console.log(`Cache middleware called for ${req.url} with options:`, options);
+    if (process.env.NODE_ENV === 'development') {
+      logger.debug(`Cache middleware called for ${req.url}`, { options });
+    }
 
     const ifNoneMatch = req.get?.("If-None-Match");
     if (ifNoneMatch && options.etag !== false) {
@@ -55,9 +57,13 @@ export const cacheControl = (options: CacheOptions = {}) => {
     res.json = function (data: any) {
       const tag = generateETag(JSON.stringify(data));
       if (tag) this.set("ETag", tag);
-      console.log(`Setting ETag: ${tag} and Cache-Control: ${this.get("Cache-Control")}`);
+      if (process.env.NODE_ENV === 'development') {
+        logger.debug(`Setting ETag: ${tag} and Cache-Control: ${this.get("Cache-Control")}`);
+      }
       if ((req as any).ifNoneMatch && (req as any).ifNoneMatch === tag) {
-        console.log(`ETag match found, returning 304 Not Modified`);
+        if (process.env.NODE_ENV === 'development') {
+          logger.debug(`ETag match found, returning 304 Not Modified`);
+        }
         return this.status(304).end();
       }
       return originalJson.call(this, data);

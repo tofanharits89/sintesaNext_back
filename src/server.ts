@@ -114,6 +114,24 @@ const limiter = rateLimit({
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'"],
+        imgSrc: ["'self'", "data:"],
+        fontSrc: ["'self'", "https:", "data:"],
+        connectSrc: ["'self'"],
+        mediaSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        childSrc: ["'self'"],
+        frameSrc: ["'self'"],
+        // Allow iframe embedding from same origin and frontend for PDF viewing
+        frameAncestors: ["'self'", "http://localhost:3000"],
+        formAction: ["'self'"],
+        upgradeInsecureRequests: [],
+      },
+    },
   }),
 );
 
@@ -202,7 +220,7 @@ app.use((req, res, next) => {
 
 // Health check endpoint with caching
 app.get("/health", healthCache(), (req, res) => {
-  console.log("=== HEALTH ENDPOINT HIT IN SERVER.JS ===");
+  // Health endpoint accessed
   res.status(200).json({
     status: "healthy",
     timestamp: new Date().toISOString(),
@@ -213,7 +231,7 @@ app.get("/health", healthCache(), (req, res) => {
 
 // Test compression endpoint with large response
 app.get("/test-compression", staticCache(), (req, res) => {
-  console.log("=== COMPRESSION TEST ENDPOINT HIT ===");
+  // Compression test endpoint accessed
   const largeData = {
     message: "This is a test endpoint to verify compression functionality",
     data: Array.from({ length: 100 }, (_, i) => ({
@@ -236,7 +254,7 @@ app.get("/test-compression", staticCache(), (req, res) => {
 
 // Test caching endpoint with static response
 app.get("/test-caching", staticCache(), (req, res) => {
-  console.log("=== CACHING TEST ENDPOINT HIT ===");
+  // Caching test endpoint accessed
   const staticData = {
     message: "This is a static test endpoint to verify ETag caching functionality",
     data: {
