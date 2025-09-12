@@ -122,37 +122,59 @@ class ErrorHandlingService {
 
   /**
    * Validate conversation ID
-   * @param {number} conversationId - Conversation ID
+   * @param {string} conversationId - Conversation ID (UUID)
    * @returns {Object|null} Validation error or null if valid
    */
   validateConversationId(conversationId) {
-    if (!conversationId || !Number.isInteger(Number(conversationId)) || Number(conversationId) <= 0) {
+    // Check if conversationId exists and is a non-empty string
+    if (!conversationId || typeof conversationId !== 'string' || conversationId.trim().length === 0) {
       return this.createError(
         this.errorCodes.VALIDATION_ERROR,
         'Valid conversation ID is required'
       );
     }
+    
+    // Optional: Validate UUID format (36 characters with hyphens)
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(conversationId)) {
+      return this.createError(
+        this.errorCodes.VALIDATION_ERROR,
+        'Valid conversation ID format is required'
+      );
+    }
+    
     return null;
   }
 
   /**
    * Validate user ID
-   * @param {number} userId - User ID
+   * @param {string} userId - User ID (UUID)
    * @returns {Object|null} Validation error or null if valid
    */
   validateUserId(userId) {
-    if (!userId || !Number.isInteger(Number(userId)) || Number(userId) <= 0) {
+    // Check if userId exists and is a non-empty string
+    if (!userId || typeof userId !== 'string' || userId.trim().length === 0) {
       return this.createError(
         this.errorCodes.VALIDATION_ERROR,
         'Valid user ID is required'
       );
     }
+    
+    // Optional: Validate UUID format (36 characters with hyphens)
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(userId)) {
+      return this.createError(
+        this.errorCodes.VALIDATION_ERROR,
+        'Valid user ID format is required'
+      );
+    }
+    
     return null;
   }
 
   /**
    * Validate message IDs array
-   * @param {Array} messageIds - Array of message IDs
+   * @param {Array} messageIds - Array of message IDs (UUIDs)
    * @returns {Object|null} Validation error or null if valid
    */
   validateMessageIds(messageIds) {
@@ -163,11 +185,13 @@ class ErrorHandlingService {
       );
     }
 
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    
     for (const id of messageIds) {
-      if (!Number.isInteger(Number(id)) || Number(id) <= 0) {
+      if (!id || typeof id !== 'string' || !uuidRegex.test(id)) {
         return this.createError(
           this.errorCodes.VALIDATION_ERROR,
-          'All message IDs must be valid positive integers'
+          'All message IDs must be valid UUIDs'
         );
       }
     }

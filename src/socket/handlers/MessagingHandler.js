@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
 import { v4 as uuidv4 } from "uuid";
+import crypto from "crypto";
 import sequelize from "../../config/sequelize.js";
 import { Conversation, Message, ConversationParticipant, User } from "../../models/index.js";
 import logger from "../../config/logger.js";
@@ -491,25 +492,38 @@ export class MessagingHandler {
         userId,
       );
 
-      if (result.messageIds.length > 0) {
-        // Broadcast delivery and read status using notification service
-        await this.notificationService.broadcastMessagesDelivered(
-          conversationId,
-          result.messageIds,
-          userId,
-        );
+      // Check if we have any messages that were processed
+      const totalProcessedMessages = (result.deliveredMessageIds?.length || 0) + (result.readMessageIds?.length || 0);
+      
+      if (totalProcessedMessages > 0) {
+        // Broadcast delivery status for delivered messages
+        if (result.deliveredMessageIds && result.deliveredMessageIds.length > 0) {
+          await this.notificationService.broadcastMessagesDelivered(
+            conversationId,
+            result.deliveredMessageIds,
+            userId,
+          );
+        }
 
-        await this.notificationService.broadcastMessagesRead(
-          conversationId,
-          result.messageIds,
-          userId,
-        );
+        // Broadcast read status for read messages
+        if (result.readMessageIds && result.readMessageIds.length > 0) {
+          await this.notificationService.broadcastMessagesRead(
+            conversationId,
+            result.readMessageIds,
+            userId,
+          );
+        }
 
         // Update conversation unread count using unreadCountManager
-        await decrementUnreadCount(userId, conversationId, result.messageIds.length);
+        // Only decrement for messages that were marked as read
+        if (result.readMessageIds && result.readMessageIds.length > 0) {
+          await decrementUnreadCount(userId, conversationId, result.readMessageIds.length);
+        }
 
         logger.debug(`Marked messages as delivered and read`, {
-          count: result.messageIds.length,
+          deliveredCount: result.deliveredMessageIds?.length || 0,
+          readCount: result.readMessageIds?.length || 0,
+          totalProcessed: totalProcessedMessages,
         });
       }
     } catch (error) {
@@ -745,7 +759,6 @@ export class MessagingHandler {
    * Generate message hash for deduplication
    */
   generateMessageHash(content, senderId, clientTimestamp) {
-    const crypto = require("crypto");
     const data = `${content}:${senderId}:${clientTimestamp || Date.now()}`;
     return crypto.createHash("sha256").update(data).digest("hex").substring(0, 32);
   }

@@ -1,5 +1,5 @@
-const logger = require("../config/logger");
-const ErrorHandlingService = require("../services/messaging/errorHandlingService");
+import logger from "../config/logger.js";
+import ErrorHandlingService from "../services/messaging/errorHandlingService.js";
 
 /**
  * Messaging error middleware for Express routes
@@ -279,4 +279,4 @@ class MessagingErrorMiddleware {
   }
 }
 
-module.exports = MessagingErrorMiddleware;
+export default MessagingErrorMiddleware;
