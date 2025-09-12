@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
 import { v4 as uuidv4 } from "uuid";
+import crypto from "crypto";
 import sequelize from "../../config/sequelize.js";
 import { Message, User } from "../../models/index.js";
 import logger from "../../config/logger.js";
@@ -643,7 +644,6 @@ export class MessageService {
    * @returns {string} Message hash
    */
   static generateMessageHash(content, senderId, clientTimestamp) {
-    const crypto = require("crypto");
     const data = `${content}:${senderId}:${clientTimestamp || Date.now()}`;
     return crypto.createHash("sha256").update(data).digest("hex").substring(0, 32);
   }
