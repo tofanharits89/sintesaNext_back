@@ -3,6 +3,16 @@ import sequelize from "../config/sequelize.js";
 import { QueryTypes } from "sequelize";
 import { dashboardCache } from "../services/redisCache.js";
 
+// TTL helper aligned with 07:05 Asia/Jakarta (00:05 UTC)
+const secondsUntilNextJakartaRollover = (bufferMinutes = 5) => {
+  const now = new Date();
+  const today005Utc = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, bufferMinutes, 0, 0),
+  );
+  const next = now < today005Utc ? today005Utc : new Date(today005Utc.getTime() + 24 * 3600 * 1000);
+  return Math.max(60, Math.floor((next.getTime() - now.getTime()) / 1000));
+};
+
 /**
  * Get dashboard quick statistics
  * Returns APBN-related metrics: Jumlah DIPA, Pagu APBN, Pagu DIPA, Realisasi, Blokir, Sisa Pagu DIPA
@@ -133,7 +143,7 @@ export const getQuickStats = async (req, res) => {
     logger.info(`Dashboard quick stats requested by user ${req.user.id} (${req.user.username})`);
 
     // Cache the data for future requests
-    await dashboardCache.set(cacheKey, quickStats);
+    await dashboardCache.set(cacheKey, quickStats, secondsUntilNextJakartaRollover(5));
     logger.info(`Quick stats data cached with key: ${cacheKey}`);
 
     res.json({
@@ -256,7 +266,7 @@ export const getRealisasiPerJenisBelanja = async (req, res) => {
     logger.info(`Realisasi per Jenis Belanja data successfully retrieved for user ${req.user.id}`);
 
     // Cache the data for future requests
-    await dashboardCache.set(cacheKey, formattedData);
+    await dashboardCache.set(cacheKey, formattedData, secondsUntilNextJakartaRollover(5));
     logger.info(`Realisasi per Jenis Belanja data cached with key: ${cacheKey}`);
 
     res.json({
@@ -393,7 +403,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req, res) => {
     );
 
     // Cache the data for future requests
-    await dashboardCache.set(cacheKey, programData);
+    await dashboardCache.set(cacheKey, programData, secondsUntilNextJakartaRollover(5));
     logger.info(`K/L dengan Pagu Program Terbesar data cached with key: ${cacheKey}`);
 
     res.json({
@@ -588,7 +598,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req, res) => {
     );
 
     // Cache the data for future requests
-    await dashboardCache.set(cacheKey, formattedData);
+    await dashboardCache.set(cacheKey, formattedData, secondsUntilNextJakartaRollover(5));
     logger.info(`Tren Realisasi Bulanan Per Jenis Belanja data cached with key: ${cacheKey}`);
 
     res.json({
@@ -800,7 +810,7 @@ export const getRealisasiKLPaguTerbesar = async (req, res) => {
     );
 
     // Cache the data for future requests
-    await dashboardCache.set(cacheKey, klData);
+    await dashboardCache.set(cacheKey, klData, secondsUntilNextJakartaRollover(5));
     logger.info(`K/L dengan Pagu DIPA Terbesar data cached with key: ${cacheKey}`);
 
     res.json({
@@ -915,7 +925,7 @@ export const getPersentaseRealisasiKL = async (req, res) => {
       persentase: Math.round((parseFloat(item.persentase) * 100 + Number.EPSILON) * 100) / 100,
     }));
 
-    await dashboardCache.set(cacheKey, data);
+    await dashboardCache.set(cacheKey, data, secondsUntilNextJakartaRollover(5));
 
     return res.json({ success: true, data });
   } catch (error) {
@@ -968,15 +978,15 @@ export const getRealisasiKLPerFungsi = async (req, res) => {
 
     // SQL based on user's specification
     const sql = `
-      SELECT 
-          a.kdfungsi AS kode_fungsi, 
-          b.nmfungsi AS nama_fungsi, 
-          sum(pagu_dipa) AS pagu_dipa, 
-          sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi 
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a 
-      LEFT JOIN dbref.t_fungsi_2025 b ON a.kdfungsi=b.kdfungsi 
+      SELECT
+          a.kdfungsi AS kode_fungsi,
+          b.nmfungsi AS nama_fungsi,
+          sum(pagu_dipa) AS pagu_dipa,
+          sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
+      LEFT JOIN dbref.t_fungsi_2025 b ON a.kdfungsi=b.kdfungsi
       ${whereClause}
-      GROUP BY a.kdfungsi, b.nmfungsi 
+      GROUP BY a.kdfungsi, b.nmfungsi
       ORDER BY a.kdfungsi ASC;
     `;
 
@@ -1003,7 +1013,7 @@ export const getRealisasiKLPerFungsi = async (req, res) => {
       raw: items,
     };
 
-    await dashboardCache.set(cacheKey, formatted);
+    await dashboardCache.set(cacheKey, formatted, secondsUntilNextJakartaRollover(5));
 
     return res.json({ success: true, data: formatted });
   } catch (error) {

@@ -6,7 +6,13 @@ import bcrypt from "bcryptjs";
 import logger from "../config/logger.js";
 import crypto from "crypto";
 import { User, Session } from "../models/index.js";
-import { ValidationError, AuthenticationError, NotFoundError, RateLimitError, DatabaseError } from "../utils/standardErrors.js";
+import {
+  ValidationError,
+  AuthenticationError,
+  NotFoundError,
+  RateLimitError,
+  DatabaseError,
+} from "../utils/standardErrors.js";
 import { LoginHistoryService } from "../services/loginHistoryService.ts";
 import { getSocketInstance } from "../socket/socketHandlers.js";
 import { comparePassword } from "../utils/password.ts";
@@ -508,24 +514,24 @@ export const verifyToken = async (req, res) => {
 export const verifyAuthFast = async (req, res) => {
   try {
     const { extractHttpToken } = await import("../utils/tokenExtractor.js");
-    
+
     const extracted = extractHttpToken(req);
     const token = extracted.token;
-    
+
     if (!token) {
-      return res.status(200).json({ 
-        success: false, 
-        message: "No token provided" 
+      return res.status(200).json({
+        success: false,
+        message: "No token provided",
       });
     }
 
     // Use fast verification with cache
     const authResult = await SessionService.verifyAuthToken(token);
-    
+
     if (!authResult.valid) {
-      return res.status(200).json({ 
-        success: false, 
-        message: "Invalid or expired token" 
+      return res.status(200).json({
+        success: false,
+        message: "Invalid or expired token",
       });
     }
 
@@ -539,9 +545,9 @@ export const verifyAuthFast = async (req, res) => {
     });
   } catch (error) {
     logger.error(`Fast auth verification error: ${error.message}`);
-    return res.status(200).json({ 
-      success: false, 
-      message: "Verification failed" 
+    return res.status(200).json({
+      success: false,
+      message: "Verification failed",
     });
   }
 };

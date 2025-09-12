@@ -35,7 +35,7 @@ export class MessageService {
       content,
       senderRole,
       messageHash,
-      clientTimestamp
+      clientTimestamp,
     } = messageData;
 
     try {
@@ -59,11 +59,11 @@ export class MessageService {
       if (messageHash) {
         const existingMessage = await this.findByHash(messageHash);
         if (existingMessage) {
-          logger.debug('Duplicate message detected', { messageHash });
+          logger.debug("Duplicate message detected", { messageHash });
           throw this.errorHandler.createError(
             this.errorHandler.errorCodes.DUPLICATE_MESSAGE,
-            'Duplicate message detected',
-            { messageHash, senderId }
+            "Duplicate message detected",
+            { messageHash, senderId },
           );
         }
       }
@@ -75,28 +75,31 @@ export class MessageService {
           `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence 
            FROM messages 
            WHERE conversation_id = :conversationId`,
-          { 
-            replacements: { conversationId }, 
+          {
+            replacements: { conversationId },
             transaction: t,
-            type: sequelize.QueryTypes.SELECT 
-          }
+            type: sequelize.QueryTypes.SELECT,
+          },
         );
-        
+
         const sequence = results.next_sequence;
-        
+
         // Create message with sequence
-        return await Message.create({
-          id: uuidv4(),
-          conversation_id: conversationId,
-          sender_id: senderId,
-          recipient_id: recipientId,
-          sender_type: isAdmin(senderRole) ? "admin" : "user",
-          content: content.trim(),
-          sequence,
-          message_hash: messageHash,
-          client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,
-          read_status: { [senderId]: new Date().toISOString() },
-        }, { transaction: t });
+        return await Message.create(
+          {
+            id: uuidv4(),
+            conversation_id: conversationId,
+            sender_id: senderId,
+            recipient_id: recipientId,
+            sender_type: isAdmin(senderRole) ? "admin" : "user",
+            content: content.trim(),
+            sequence,
+            message_hash: messageHash,
+            client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,
+            read_status: { [senderId]: new Date().toISOString() },
+          },
+          { transaction: t },
+        );
       });
 
       // Load message with sender info
@@ -110,15 +113,15 @@ export class MessageService {
         ],
       });
 
-      logger.debug('Message created successfully', { 
-        messageId: message.id, 
+      logger.debug("Message created successfully", {
+        messageId: message.id,
         conversationId,
-        sequence: message.sequence 
+        sequence: message.sequence,
       });
 
       return {
         message: fullMessage,
-        isDuplicate: false
+        isDuplicate: false,
       };
     } catch (error) {
       if (error.code) {
@@ -126,7 +129,7 @@ export class MessageService {
         throw error;
       }
       // Handle database errors
-      throw this.errorHandler.handleDatabaseError(error, 'create message');
+      throw this.errorHandler.handleDatabaseError(error, "create message");
     }
   }
 
@@ -137,7 +140,7 @@ export class MessageService {
    */
   async findByHash(messageHash) {
     try {
-      const message = await Message.findOne({ 
+      const message = await Message.findOne({
         where: { message_hash: messageHash },
         include: [
           {
@@ -149,7 +152,7 @@ export class MessageService {
       });
       return message;
     } catch (error) {
-      logger.error('Error finding message by hash:', error);
+      logger.error("Error finding message by hash:", error);
       return null;
     }
   }
@@ -174,7 +177,7 @@ export class MessageService {
       }
 
       const deliveredAt = new Date().toISOString();
-      
+
       // Find messages that need delivery status update
       const [rowsForDelivery] = await sequelize.query(
         `
@@ -188,13 +191,13 @@ export class MessageService {
             OR JSON_EXTRACT(CAST(delivered_status AS JSON), '$."${userId}"') IS NULL
           )
         `,
-        { replacements: { ids: messageIds, userId } }
+        { replacements: { ids: messageIds, userId } },
       );
-      
-      const idsNeedingDelivery = Array.isArray(rowsForDelivery) 
-        ? rowsForDelivery.map(r => r.id) 
+
+      const idsNeedingDelivery = Array.isArray(rowsForDelivery)
+        ? rowsForDelivery.map((r) => r.id)
         : [];
-      
+
       if (idsNeedingDelivery.length > 0) {
         await sequelize.query(
           `
@@ -210,21 +213,21 @@ export class MessageService {
             replacements: {
               ids: idsNeedingDelivery,
               ts: deliveredAt,
-              userId
-            }
-          }
+              userId,
+            },
+          },
         );
       }
-      
+
       return {
         messageIds: idsNeedingDelivery,
-        deliveredAt
+        deliveredAt,
       };
     } catch (error) {
       if (error.code) {
         throw error;
       }
-      throw this.errorHandler.handleDatabaseError(error, 'mark messages as delivered');
+      throw this.errorHandler.handleDatabaseError(error, "mark messages as delivered");
     }
   }
 
@@ -266,13 +269,11 @@ export class MessageService {
             OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
           )
         `,
-        { replacements: { ids: messageIds, convId: conversationId, userId } }
+        { replacements: { ids: messageIds, convId: conversationId, userId } },
       );
-      
-      const idsNeedingRead = Array.isArray(rowsForRead) 
-        ? rowsForRead.map(r => r.id) 
-        : [];
-      
+
+      const idsNeedingRead = Array.isArray(rowsForRead) ? rowsForRead.map((r) => r.id) : [];
+
       const readAt = new Date().toISOString();
       if (idsNeedingRead.length > 0) {
         await sequelize.query(
@@ -291,24 +292,24 @@ export class MessageService {
               ids: idsNeedingRead,
               convId: conversationId,
               ts: readAt,
-              userId
-            }
-          }
+              userId,
+            },
+          },
         );
-        
+
         // Decrement unread count in unread_counters table
         await decrementUnreadCount(userId, conversationId, idsNeedingRead.length);
       }
-      
+
       return {
         messageIds: idsNeedingRead,
-        readAt
+        readAt,
       };
     } catch (error) {
       if (error.code) {
         throw error;
       }
-      throw this.errorHandler.handleDatabaseError(error, 'mark messages as read');
+      throw this.errorHandler.handleDatabaseError(error, "mark messages as read");
     }
   }
 
@@ -338,7 +339,7 @@ export class MessageService {
       }
 
       const timestamp = new Date().toISOString();
-      
+
       // Find messages that need delivery status update
       const [rowsForDelivery] = await sequelize.query(
         `
@@ -353,9 +354,9 @@ export class MessageService {
             OR JSON_EXTRACT(CAST(delivered_status AS JSON), '$."${userId}"') IS NULL
           )
         `,
-        { replacements: { ids: messageIds, convId: conversationId, userId } }
+        { replacements: { ids: messageIds, convId: conversationId, userId } },
       );
-      
+
       // Find messages that need read status update
       const [rowsForRead] = await sequelize.query(
         `
@@ -369,16 +370,14 @@ export class MessageService {
             OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
           )
         `,
-        { replacements: { ids: messageIds, convId: conversationId, userId } }
+        { replacements: { ids: messageIds, convId: conversationId, userId } },
       );
-      
-      const idsNeedingDelivery = Array.isArray(rowsForDelivery) 
-        ? rowsForDelivery.map(r => r.id) 
+
+      const idsNeedingDelivery = Array.isArray(rowsForDelivery)
+        ? rowsForDelivery.map((r) => r.id)
         : [];
-      const idsNeedingRead = Array.isArray(rowsForRead) 
-        ? rowsForRead.map(r => r.id) 
-        : [];
-      
+      const idsNeedingRead = Array.isArray(rowsForRead) ? rowsForRead.map((r) => r.id) : [];
+
       // Update delivery status
       if (idsNeedingDelivery.length > 0) {
         await sequelize.query(
@@ -397,12 +396,12 @@ export class MessageService {
               ids: idsNeedingDelivery,
               convId: conversationId,
               ts: timestamp,
-              userId
-            }
-          }
+              userId,
+            },
+          },
         );
       }
-      
+
       // Update read status
       if (idsNeedingRead.length > 0) {
         await sequelize.query(
@@ -421,25 +420,25 @@ export class MessageService {
               ids: idsNeedingRead,
               convId: conversationId,
               ts: timestamp,
-              userId
-            }
-          }
+              userId,
+            },
+          },
         );
-        
+
         // Decrement unread count in unread_counters table
         await decrementUnreadCount(userId, conversationId, idsNeedingRead.length);
       }
-      
+
       return {
         deliveredMessageIds: idsNeedingDelivery,
         readMessageIds: idsNeedingRead,
-        timestamp
+        timestamp,
       };
     } catch (error) {
       if (error.code) {
         throw error;
       }
-      throw this.errorHandler.handleDatabaseError(error, 'mark messages as delivered and read');
+      throw this.errorHandler.handleDatabaseError(error, "mark messages as delivered and read");
     }
   }
 
@@ -475,17 +474,15 @@ export class MessageService {
           )
         ORDER BY sequence ASC
         `,
-        { replacements: { convId: conversationId, userId } }
+        { replacements: { convId: conversationId, userId } },
       );
 
-      const messageIds = Array.isArray(unreadMessages)
-        ? unreadMessages.map((r) => r.id)
-        : [];
+      const messageIds = Array.isArray(unreadMessages) ? unreadMessages.map((r) => r.id) : [];
 
-      logger.debug('Retrieved unread message IDs', {
+      logger.debug("Retrieved unread message IDs", {
         conversationId,
         userId,
-        count: messageIds.length
+        count: messageIds.length,
       });
 
       return messageIds;
@@ -493,7 +490,7 @@ export class MessageService {
       if (error.code) {
         throw error;
       }
-      throw this.errorHandler.handleDatabaseError(error, 'get unread message IDs');
+      throw this.errorHandler.handleDatabaseError(error, "get unread message IDs");
     }
   }
 
@@ -539,20 +536,18 @@ export class MessageService {
         { replacements: { convId: conversationId, userId, ts: timestamp } },
       );
 
-      const messageIds = Array.isArray(affectedMessages)
-        ? affectedMessages.map((r) => r.id)
-        : [];
+      const messageIds = Array.isArray(affectedMessages) ? affectedMessages.map((r) => r.id) : [];
 
-      logger.debug('Messages marked as delivered', { 
-        conversationId, 
-        userId, 
-        count: messageIds.length 
+      logger.debug("Messages marked as delivered", {
+        conversationId,
+        userId,
+        count: messageIds.length,
       });
 
       return { messageIds, timestamp };
     } catch (error) {
-      logger.error('Error marking messages as delivered:', error);
-      throw new Error('Failed to mark messages as delivered');
+      logger.error("Error marking messages as delivered:", error);
+      throw new Error("Failed to mark messages as delivered");
     }
   }
 
@@ -627,16 +622,16 @@ export class MessageService {
         );
       }
 
-      logger.debug('Messages marked as read', { 
-        conversationId, 
-        userId, 
-        count: idsNeedingRead.length 
+      logger.debug("Messages marked as read", {
+        conversationId,
+        userId,
+        count: idsNeedingRead.length,
       });
 
       return { messageIds: idsNeedingRead, timestamp };
     } catch (error) {
-      logger.error('Error marking messages as read:', error);
-      throw new Error('Failed to mark messages as read');
+      logger.error("Error marking messages as read:", error);
+      throw new Error("Failed to mark messages as read");
     }
   }
 
@@ -648,9 +643,9 @@ export class MessageService {
    * @returns {string} Message hash
    */
   static generateMessageHash(content, senderId, clientTimestamp) {
-    const crypto = require('crypto');
+    const crypto = require("crypto");
     const data = `${content}:${senderId}:${clientTimestamp || Date.now()}`;
-    return crypto.createHash('sha256').update(data).digest('hex').substring(0, 32);
+    return crypto.createHash("sha256").update(data).digest("hex").substring(0, 32);
   }
 
   /**
@@ -659,17 +654,17 @@ export class MessageService {
    * @returns {Object} Validation result
    */
   static validateContent(content) {
-    if (!content || typeof content !== 'string') {
-      return { valid: false, error: 'Message content is required' };
+    if (!content || typeof content !== "string") {
+      return { valid: false, error: "Message content is required" };
     }
 
     const trimmedContent = content.trim();
     if (trimmedContent.length === 0) {
-      return { valid: false, error: 'Message content cannot be empty' };
+      return { valid: false, error: "Message content cannot be empty" };
     }
 
     if (trimmedContent.length > 5000) {
-      return { valid: false, error: 'Message content too long (max 5000 characters)' };
+      return { valid: false, error: "Message content too long (max 5000 characters)" };
     }
 
     return { valid: true, content: trimmedContent };
