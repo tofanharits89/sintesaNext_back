@@ -24,7 +24,7 @@ export class MessagingHandler {
     this.socket = socket;
     this.connectionManager = connectionManager;
     this.user = socket.user;
-    
+
     // Initialize services
     this.messageService = new MessageService();
     this.conversationService = new ConversationService();
@@ -209,7 +209,8 @@ export class MessagingHandler {
       }
 
       // Generate message hash for deduplication
-      const finalMessageHash = messageHash || this.generateMessageHash(content, this.user.id, clientTimestamp);
+      const finalMessageHash =
+        messageHash || this.generateMessageHash(content, this.user.id, clientTimestamp);
 
       // Validate recipient permissions (policy shared with REST)
       if (recipientId) {
@@ -294,8 +295,8 @@ export class MessagingHandler {
 
       // Check for duplicate message
       if (finalMessageHash) {
-        const existingMessage = await Message.findOne({ 
-          where: { message_hash: finalMessageHash } 
+        const existingMessage = await Message.findOne({
+          where: { message_hash: finalMessageHash },
         });
         if (existingMessage) {
           // Return existing message instead of creating duplicate
@@ -318,7 +319,7 @@ export class MessagingHandler {
             conversationId: conversation.id,
             sequence: fullMessage.sequence,
             tempId,
-            isDuplicate: true
+            isDuplicate: true,
           };
 
           return this.sendSuccess(callback, {
@@ -335,28 +336,31 @@ export class MessagingHandler {
           `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence 
            FROM messages 
            WHERE conversation_id = :conversationId`,
-          { 
-            replacements: { conversationId: conversation.id }, 
+          {
+            replacements: { conversationId: conversation.id },
             transaction: t,
-            type: sequelize.QueryTypes.SELECT 
-          }
+            type: sequelize.QueryTypes.SELECT,
+          },
         );
-        
+
         const sequence = results.next_sequence;
-        
+
         // Create message with sequence
-        return await Message.create({
-          id: uuidv4(),
-          conversation_id: conversation.id,
-          sender_id: this.user.id,
-          recipient_id: actualRecipientId,
-          sender_type: isAdmin(this.user.role) ? "admin" : "user",
-          content: content.trim(),
-          sequence,
-          message_hash: finalMessageHash,
-          client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,
-          read_status: { [this.user.id]: new Date().toISOString() },
-        }, { transaction: t });
+        return await Message.create(
+          {
+            id: uuidv4(),
+            conversation_id: conversation.id,
+            sender_id: this.user.id,
+            recipient_id: actualRecipientId,
+            sender_type: isAdmin(this.user.role) ? "admin" : "user",
+            content: content.trim(),
+            sequence,
+            message_hash: finalMessageHash,
+            client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,
+            read_status: { [this.user.id]: new Date().toISOString() },
+          },
+          { transaction: t },
+        );
       });
 
       // Update conversation denormalized fields for fast listing
@@ -474,9 +478,9 @@ export class MessagingHandler {
 
       // First get unread message IDs for this conversation and user
       const unreadMessages = await this.messageService.getUnreadMessageIds(conversationId, userId);
-      
+
       if (unreadMessages.length === 0) {
-        logger.debug('No unread messages to mark', { conversationId, userId });
+        logger.debug("No unread messages to mark", { conversationId, userId });
         return;
       }
 
@@ -484,7 +488,7 @@ export class MessagingHandler {
       const result = await this.messageService.markMessagesAsDeliveredAndRead(
         unreadMessages,
         conversationId,
-        userId
+        userId,
       );
 
       if (result.messageIds.length > 0) {
@@ -492,21 +496,17 @@ export class MessagingHandler {
         await this.notificationService.broadcastMessagesDelivered(
           conversationId,
           result.messageIds,
-          userId
+          userId,
         );
 
         await this.notificationService.broadcastMessagesRead(
           conversationId,
           result.messageIds,
-          userId
+          userId,
         );
 
         // Update conversation unread count using unreadCountManager
-        await decrementUnreadCount(
-          userId,
-          conversationId,
-          result.messageIds.length
-        );
+        await decrementUnreadCount(userId, conversationId, result.messageIds.length);
 
         logger.debug(`Marked messages as delivered and read`, {
           count: result.messageIds.length,
@@ -564,9 +564,7 @@ export class MessagingHandler {
         readAt: timestamp,
       };
 
-      this.io
-        .to(`conversation:${conversationId}`)
-        .emit(SOCKET_EVENTS.MESSAGE_READ, readEventData);
+      this.io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_READ, readEventData);
 
       logger.debug(`Marked new message as read immediately`, {
         messageId,
@@ -595,7 +593,7 @@ export class MessagingHandler {
       // Validate conversation participation using service
       const isValidParticipant = await this.conversationService.validateParticipant(
         conversationId,
-        this.user.id
+        this.user.id,
       );
       if (!isValidParticipant) {
         return this.sendError(callback, "Access denied to this conversation");
@@ -605,14 +603,14 @@ export class MessagingHandler {
       const result = await this.messageService.markMessagesAsRead(
         messageIds,
         conversationId,
-        this.user.id
+        this.user.id,
       );
 
       // Broadcast read status using notification service
       await this.notificationService.broadcastMessagesRead(
         conversationId,
         result.messageIds,
-        this.user.id
+        this.user.id,
       );
 
       this.sendSuccess(callback, { updatedCount: result.messageIds.length });
@@ -647,7 +645,7 @@ export class MessagingHandler {
       // Validate conversation participation using service
       const isValidParticipant = await this.conversationService.validateParticipant(
         conversationId,
-        this.user.id
+        this.user.id,
       );
       if (!isValidParticipant) {
         return this.sendError(callback, "Access denied to this conversation");
@@ -657,7 +655,7 @@ export class MessagingHandler {
       await this.notificationService.broadcastTypingStart(
         conversationId,
         this.user.id,
-        this.socket
+        this.socket,
       );
 
       this.sendSuccess(callback, { conversationId });
@@ -684,18 +682,14 @@ export class MessagingHandler {
       // Validate conversation participation using service
       const isValidParticipant = await this.conversationService.validateParticipant(
         conversationId,
-        this.user.id
+        this.user.id,
       );
       if (!isValidParticipant) {
         return this.sendError(callback, "Access denied to this conversation");
       }
 
       // Broadcast typing stop using notification service
-      await this.notificationService.broadcastTypingStop(
-        conversationId,
-        this.user.id,
-        this.socket
-      );
+      await this.notificationService.broadcastTypingStop(conversationId, this.user.id, this.socket);
 
       this.sendSuccess(callback, { conversationId });
     } catch (error) {
@@ -715,10 +709,10 @@ export class MessagingHandler {
       const { page = 1, limit = 20 } = data || {};
 
       // Get conversations list using service
-      const result = await this.conversationService.getConversationsList(
-        this.user.id,
-        { page, limit }
-      );
+      const result = await this.conversationService.getConversationsList(this.user.id, {
+        page,
+        limit,
+      });
 
       this.sendSuccess(callback, result);
 
@@ -751,9 +745,9 @@ export class MessagingHandler {
    * Generate message hash for deduplication
    */
   generateMessageHash(content, senderId, clientTimestamp) {
-    const crypto = require('crypto');
+    const crypto = require("crypto");
     const data = `${content}:${senderId}:${clientTimestamp || Date.now()}`;
-    return crypto.createHash('sha256').update(data).digest('hex').substring(0, 32);
+    return crypto.createHash("sha256").update(data).digest("hex").substring(0, 32);
   }
 }
 

@@ -27,8 +27,8 @@ export const incrementUnreadCount = async (conversationId, userId, increment = 1
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId, increment },
-        type: sequelize.QueryTypes.UPDATE
-      }
+        type: sequelize.QueryTypes.UPDATE,
+      },
     );
 
     // If no rows were affected, create a new counter
@@ -40,8 +40,8 @@ export const incrementUnreadCount = async (conversationId, userId, increment = 1
          unread_count = unread_count + VALUES(unread_count),
          updated_at = VALUES(updated_at)`,
         {
-          replacements: { conversationId, userId, increment }
-        }
+          replacements: { conversationId, userId, increment },
+        },
       );
     }
 
@@ -50,15 +50,15 @@ export const incrementUnreadCount = async (conversationId, userId, increment = 1
       userId,
       increment,
       affectedRows,
-      action: 'increment'
+      action: "increment",
     });
     return true;
   } catch (error) {
-    logger.debug("Failed to increment unread count (table may not exist)", { 
+    logger.debug("Failed to increment unread count (table may not exist)", {
       error: error.message,
       conversationId,
       userId,
-      increment
+      increment,
     });
     return false;
   }
@@ -83,8 +83,8 @@ export const decrementUnreadCount = async (conversationId, userId, decrement = 1
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId, decrement },
-        type: sequelize.QueryTypes.UPDATE
-      }
+        type: sequelize.QueryTypes.UPDATE,
+      },
     );
 
     logger.info(`[UnreadCount] Decremented by ${decrement}`, {
@@ -92,15 +92,15 @@ export const decrementUnreadCount = async (conversationId, userId, decrement = 1
       userId,
       decrement,
       affectedRows,
-      action: 'decrement'
+      action: "decrement",
     });
     return affectedRows > 0;
   } catch (error) {
-    logger.debug("Failed to decrement unread count (table may not exist)", { 
+    logger.debug("Failed to decrement unread count (table may not exist)", {
       error: error.message,
       conversationId,
       userId,
-      decrement
+      decrement,
     });
     return false;
   }
@@ -124,8 +124,8 @@ export const resetUnreadCount = async (conversationId, userId) => {
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId },
-        type: sequelize.QueryTypes.UPDATE
-      }
+        type: sequelize.QueryTypes.UPDATE,
+      },
     );
 
     // If no rows were affected, create a new counter with 0
@@ -137,8 +137,8 @@ export const resetUnreadCount = async (conversationId, userId) => {
          unread_count = 0,
          updated_at = NOW()`,
         {
-          replacements: { conversationId, userId }
-        }
+          replacements: { conversationId, userId },
+        },
       );
     }
 
@@ -146,14 +146,14 @@ export const resetUnreadCount = async (conversationId, userId) => {
       conversationId,
       userId,
       affectedRows,
-      action: 'reset'
+      action: "reset",
     });
     return true;
   } catch (error) {
-    logger.debug("Failed to reset unread count (table may not exist)", { 
+    logger.debug("Failed to reset unread count (table may not exist)", {
       error: error.message,
       conversationId,
-      userId
+      userId,
     });
     return false;
   }
@@ -177,16 +177,16 @@ export const getUnreadCount = async (conversationId, userId, autoSync = true) =>
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId },
-        type: sequelize.QueryTypes.SELECT
-      }
+        type: sequelize.QueryTypes.SELECT,
+      },
     );
 
     const storedCount = rows.length > 0 ? Math.max(0, Number(rows[0].unread_count) || 0) : 0;
-    
+
     // Auto-sync mechanism: check for inconsistencies
     if (autoSync) {
       const actualCount = await recalculateUnreadCount(conversationId, userId);
-      
+
       // If there's a significant discrepancy, sync the counter
       if (Math.abs(storedCount - actualCount) > 0) {
         logger.info(`[UnreadCount] Inconsistency detected, syncing`, {
@@ -194,9 +194,9 @@ export const getUnreadCount = async (conversationId, userId, autoSync = true) =>
           userId,
           storedCount,
           actualCount,
-          action: 'auto_sync'
+          action: "auto_sync",
         });
-        
+
         await syncUnreadCount(conversationId, userId);
         return actualCount;
       }
@@ -204,10 +204,10 @@ export const getUnreadCount = async (conversationId, userId, autoSync = true) =>
 
     return storedCount;
   } catch (error) {
-    logger.debug("Failed to get unread count (table may not exist)", { 
+    logger.debug("Failed to get unread count (table may not exist)", {
       error: error.message,
       conversationId,
-      userId
+      userId,
     });
     return 0;
   }
@@ -234,23 +234,23 @@ export const initializeUnreadCounters = async (conversationId, senderId, recipie
          (UUID(), :conversationId, :recipientId, 0, NOW(), NOW())
        ON DUPLICATE KEY UPDATE updated_at = NOW()`,
       {
-        replacements: { conversationId, senderId, recipientId }
-      }
+        replacements: { conversationId, senderId, recipientId },
+      },
     );
 
     logger.info(`[UnreadCount] Initialized counters`, {
       conversationId,
       senderId,
       recipientId,
-      action: 'initialize'
+      action: "initialize",
     });
     return true;
   } catch (error) {
-    logger.debug("Failed to initialize unread counters (table may not exist)", { 
+    logger.debug("Failed to initialize unread counters (table may not exist)", {
       error: error.message,
       conversationId,
       senderId,
-      recipientId
+      recipientId,
     });
     return false;
   }
@@ -270,7 +270,7 @@ export const recalculateUnreadCount = async (conversationId, userId) => {
   try {
     // Use read_status JSON field to count unread messages
     const jsonPath = `$."${userId}"`;
-      const query = `
+    const query = `
         SELECT COUNT(*) as count FROM messages 
         WHERE conversation_id = ? 
           AND recipient_id = ? 
@@ -281,21 +281,23 @@ export const recalculateUnreadCount = async (conversationId, userId) => {
             OR JSON_EXTRACT(CAST(read_status AS JSON), ?) IS NULL
           )
       `;
-    
+
     const [rows] = await sequelize.query(query, {
-        replacements: [conversationId, userId, jsonPath],
-        type: sequelize.QueryTypes.SELECT
-      });
+      replacements: [conversationId, userId, jsonPath],
+      type: sequelize.QueryTypes.SELECT,
+    });
 
     const actualCount = rows[0].count;
-    logger.info(`Recalculated unread count for conversation ${conversationId}, user ${userId}: ${actualCount} (using read_status_json)`);
-    
+    logger.info(
+      `Recalculated unread count for conversation ${conversationId}, user ${userId}: ${actualCount} (using read_status_json)`,
+    );
+
     return actualCount;
   } catch (error) {
-    logger.warn("Failed to recalculate unread count", { 
+    logger.warn("Failed to recalculate unread count", {
       error: error.message,
       conversationId,
-      userId
+      userId,
     });
     return 0;
   }
@@ -314,7 +316,7 @@ export const syncUnreadCount = async (conversationId, userId) => {
 
   try {
     const actualCount = await recalculateUnreadCount(conversationId, userId);
-    
+
     await sequelize.query(
       `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
        VALUES (UUID(), :conversationId, :userId, :actualCount, NOW(), NOW())
@@ -322,22 +324,22 @@ export const syncUnreadCount = async (conversationId, userId) => {
        unread_count = VALUES(unread_count),
        updated_at = VALUES(updated_at)`,
       {
-        replacements: { conversationId, userId, actualCount }
-      }
+        replacements: { conversationId, userId, actualCount },
+      },
     );
 
     logger.info(`[UnreadCount] Synced to actual count`, {
       conversationId,
       userId,
       actualCount,
-      action: 'sync'
+      action: "sync",
     });
     return true;
   } catch (error) {
-    logger.debug("Failed to sync unread count", { 
+    logger.debug("Failed to sync unread count", {
       error: error.message,
       conversationId,
-      userId
+      userId,
     });
     return false;
   }

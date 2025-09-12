@@ -7,4 +7,3 @@ export function sha256Hex(value: string = ""): string {
 export default {
   sha256Hex,
 };
-

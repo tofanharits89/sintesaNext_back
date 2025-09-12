@@ -1,5 +1,5 @@
 import logger from "../../config/logger.js";
-import ErrorHandlingService from './errorHandlingService.js';
+import ErrorHandlingService from "./errorHandlingService.js";
 import { SOCKET_EVENTS } from "../../shared/socket-events.js";
 
 /**
@@ -22,20 +22,20 @@ export class NotificationService {
   async broadcastNewMessage(conversationId, messageData, senderId) {
     try {
       const roomName = `conversation:${conversationId}`;
-      
+
       // Emit to all users in the conversation room except sender
       this.io.to(roomName).except(senderId).emit(SOCKET_EVENTS.MESSAGE_RECEIVED, {
         success: true,
         data: messageData,
       });
 
-      logger.debug('New message broadcasted', { 
+      logger.debug("New message broadcasted", {
         conversationId,
         messageId: messageData.id,
-        senderId 
+        senderId,
       });
     } catch (error) {
-      logger.error('Error broadcasting new message:', error);
+      logger.error("Error broadcasting new message:", error);
       // Don't throw - this is best effort
     }
   }
@@ -55,19 +55,19 @@ export class NotificationService {
       };
 
       // Notify all participants
-      participants.forEach(participant => {
+      participants.forEach((participant) => {
         this.io.to(participant.id).emit(SOCKET_EVENTS.CONVERSATION_CREATED, {
           success: true,
           data: conversationData,
         });
       });
 
-      logger.debug('Conversation created event broadcasted', { 
+      logger.debug("Conversation created event broadcasted", {
         conversationId: conversation.id,
-        participantCount: participants.length 
+        participantCount: participants.length,
       });
     } catch (error) {
-      logger.error('Error broadcasting conversation created:', error);
+      logger.error("Error broadcasting conversation created:", error);
       // Don't throw - this is best effort
     }
   }
@@ -85,12 +85,14 @@ export class NotificationService {
         userId,
         messageIds,
         conversationId,
-        deliveredAt
+        deliveredAt,
       });
-      
-      logger.debug(`Broadcasted delivery status for ${messageIds.length} messages to conversation ${conversationId}`);
+
+      logger.debug(
+        `Broadcasted delivery status for ${messageIds.length} messages to conversation ${conversationId}`,
+      );
     } catch (error) {
-      logger.error('Error broadcasting message delivered status:', error);
+      logger.error("Error broadcasting message delivered status:", error);
       // Don't throw - this is best effort
     }
   }
@@ -108,7 +110,7 @@ export class NotificationService {
       if (messageIds.length === 0) return;
 
       const roomName = `conversation:${conversationId}`;
-      
+
       this.io.to(roomName).emit(SOCKET_EVENTS.MESSAGES_READ, {
         success: true,
         data: {
@@ -119,13 +121,13 @@ export class NotificationService {
         },
       });
 
-      logger.debug('Messages read event broadcasted', { 
+      logger.debug("Messages read event broadcasted", {
         conversationId,
         messageCount: messageIds.length,
-        userId 
+        userId,
       });
     } catch (error) {
-      logger.error('Error broadcasting messages read:', error);
+      logger.error("Error broadcasting messages read:", error);
       // Don't throw - this is best effort
     }
   }
@@ -140,23 +142,26 @@ export class NotificationService {
   async broadcastTypingStart(conversationId, userId, userInfo) {
     try {
       const roomName = `conversation:${conversationId}`;
-      
-      // Emit to all users in the conversation room except the typer
-      this.io.to(roomName).except(userId).emit(SOCKET_EVENTS.TYPING_START, {
-        success: true,
-        data: {
-          conversationId,
-          user: userInfo,
-          timestamp: new Date().toISOString(),
-        },
-      });
 
-      logger.debug('Typing start broadcasted', { 
+      // Emit to all users in the conversation room except the typer
+      this.io
+        .to(roomName)
+        .except(userId)
+        .emit(SOCKET_EVENTS.TYPING_START, {
+          success: true,
+          data: {
+            conversationId,
+            user: userInfo,
+            timestamp: new Date().toISOString(),
+          },
+        });
+
+      logger.debug("Typing start broadcasted", {
         conversationId,
-        userId 
+        userId,
       });
     } catch (error) {
-      logger.error('Error broadcasting typing start:', error);
+      logger.error("Error broadcasting typing start:", error);
       // Don't throw - this is best effort
     }
   }
@@ -171,23 +176,26 @@ export class NotificationService {
   async broadcastTypingStop(conversationId, userId, userInfo) {
     try {
       const roomName = `conversation:${conversationId}`;
-      
-      // Emit to all users in the conversation room except the typer
-      this.io.to(roomName).except(userId).emit(SOCKET_EVENTS.TYPING_STOP, {
-        success: true,
-        data: {
-          conversationId,
-          user: userInfo,
-          timestamp: new Date().toISOString(),
-        },
-      });
 
-      logger.debug('Typing stop broadcasted', { 
+      // Emit to all users in the conversation room except the typer
+      this.io
+        .to(roomName)
+        .except(userId)
+        .emit(SOCKET_EVENTS.TYPING_STOP, {
+          success: true,
+          data: {
+            conversationId,
+            user: userInfo,
+            timestamp: new Date().toISOString(),
+          },
+        });
+
+      logger.debug("Typing stop broadcasted", {
         conversationId,
-        userId 
+        userId,
       });
     } catch (error) {
-      logger.error('Error broadcasting typing stop:', error);
+      logger.error("Error broadcasting typing stop:", error);
       // Don't throw - this is best effort
     }
   }
@@ -211,13 +219,13 @@ export class NotificationService {
         },
       });
 
-      logger.debug('New message notification sent', { 
+      logger.debug("New message notification sent", {
         recipientId,
         messageId: messageData.id,
-        conversationId: conversationInfo.id 
+        conversationId: conversationInfo.id,
       });
     } catch (error) {
-      logger.error('Error sending new message notification:', error);
+      logger.error("Error sending new message notification:", error);
       // Don't throw - this is best effort
     }
   }
@@ -232,14 +240,14 @@ export class NotificationService {
     try {
       const roomName = `conversation:${conversationId}`;
       const room = this.io.sockets.adapter.rooms.get(roomName);
-      
+
       if (!room) {
         return false;
       }
 
       // Check if recipient socket is in the room
       const recipientSockets = await this.io.in(recipientId).fetchSockets();
-      
+
       for (const socket of recipientSockets) {
         if (room.has(socket.id)) {
           return true;
@@ -248,7 +256,7 @@ export class NotificationService {
 
       return false;
     } catch (error) {
-      logger.error('Error checking recipient presence in room:', error);
+      logger.error("Error checking recipient presence in room:", error);
       return false;
     }
   }
@@ -263,7 +271,7 @@ export class NotificationService {
       const sockets = await this.io.in(userId).fetchSockets();
       return sockets.length > 0 ? sockets[0] : null;
     } catch (error) {
-      logger.error('Error getting user socket:', error);
+      logger.error("Error getting user socket:", error);
       return null;
     }
   }
@@ -278,14 +286,14 @@ export class NotificationService {
     try {
       const roomName = `conversation:${conversationId}`;
       await socket.join(roomName);
-      
-      logger.debug('User joined conversation room', { 
+
+      logger.debug("User joined conversation room", {
         userId: socket.userId,
         conversationId,
-        socketId: socket.id 
+        socketId: socket.id,
       });
     } catch (error) {
-      logger.error('Error joining conversation room:', error);
+      logger.error("Error joining conversation room:", error);
       throw error;
     }
   }
@@ -300,14 +308,14 @@ export class NotificationService {
     try {
       const roomName = `conversation:${conversationId}`;
       await socket.leave(roomName);
-      
-      logger.debug('User left conversation room', { 
+
+      logger.debug("User left conversation room", {
         userId: socket.userId,
         conversationId,
-        socketId: socket.id 
+        socketId: socket.id,
       });
     } catch (error) {
-      logger.error('Error leaving conversation room:', error);
+      logger.error("Error leaving conversation room:", error);
       throw error;
     }
   }
@@ -322,24 +330,27 @@ export class NotificationService {
   async broadcastPresenceChange(conversationId, userId, isOnline) {
     try {
       const roomName = `conversation:${conversationId}`;
-      
-      this.io.to(roomName).except(userId).emit(SOCKET_EVENTS.USER_PRESENCE_CHANGED, {
-        success: true,
-        data: {
-          conversationId,
-          userId,
-          isOnline,
-          timestamp: new Date().toISOString(),
-        },
-      });
 
-      logger.debug('Presence change broadcasted', { 
+      this.io
+        .to(roomName)
+        .except(userId)
+        .emit(SOCKET_EVENTS.USER_PRESENCE_CHANGED, {
+          success: true,
+          data: {
+            conversationId,
+            userId,
+            isOnline,
+            timestamp: new Date().toISOString(),
+          },
+        });
+
+      logger.debug("Presence change broadcasted", {
         conversationId,
         userId,
-        isOnline 
+        isOnline,
       });
     } catch (error) {
-      logger.error('Error broadcasting presence change:', error);
+      logger.error("Error broadcasting presence change:", error);
       // Don't throw - this is best effort
     }
   }
@@ -352,7 +363,7 @@ export class NotificationService {
    * @param {string} [message] - Success message
    * @returns {void}
    */
-  sendSuccess(socket, event, data = {}, message = 'Success') {
+  sendSuccess(socket, event, data = {}, message = "Success") {
     try {
       socket.emit(event, {
         success: true,
@@ -361,7 +372,7 @@ export class NotificationService {
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
-      logger.error('Error sending success response:', error);
+      logger.error("Error sending success response:", error);
     }
   }
 
@@ -374,7 +385,7 @@ export class NotificationService {
    * @param {Object} [details] - Error details
    * @returns {void}
    */
-  sendError(socket, event, message, code = 'UNKNOWN_ERROR', details = {}) {
+  sendError(socket, event, message, code = "UNKNOWN_ERROR", details = {}) {
     try {
       socket.emit(event, {
         success: false,
@@ -386,14 +397,14 @@ export class NotificationService {
         timestamp: new Date().toISOString(),
       });
 
-      logger.warn('Error response sent', { 
+      logger.warn("Error response sent", {
         userId: socket.userId,
         event,
         message,
-        code 
+        code,
       });
     } catch (error) {
-      logger.error('Error sending error response:', error);
+      logger.error("Error sending error response:", error);
     }
   }
 
@@ -404,13 +415,13 @@ export class NotificationService {
    * @param {number} code - Error code (optional)
    */
   sendError(callback, message, code = 400) {
-    if (typeof callback === 'function') {
+    if (typeof callback === "function") {
       callback({
         success: false,
         error: {
           message,
-          code
-        }
+          code,
+        },
       });
     }
   }
@@ -424,17 +435,19 @@ export class NotificationService {
   async broadcastMessagesRead(conversationId, messageIds, userId) {
     try {
       const readAt = new Date().toISOString();
-      
+
       this.io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_READ, {
         userId,
         messageIds,
         conversationId,
-        readAt
+        readAt,
       });
-      
-      logger.debug(`Broadcasted read status for ${messageIds.length} messages to conversation ${conversationId}`);
+
+      logger.debug(
+        `Broadcasted read status for ${messageIds.length} messages to conversation ${conversationId}`,
+      );
     } catch (error) {
-      logger.error('Error broadcasting message read status:', error);
+      logger.error("Error broadcasting message read status:", error);
       // Don't throw - this is best effort
     }
   }
@@ -450,12 +463,12 @@ export class NotificationService {
       socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_START, {
         userId,
         conversationId,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
-      
+
       logger.debug(`Broadcasted typing start for user ${userId} in conversation ${conversationId}`);
     } catch (error) {
-      logger.error('Error broadcasting typing start:', error);
+      logger.error("Error broadcasting typing start:", error);
       // Don't throw - this is best effort
     }
   }
@@ -471,12 +484,12 @@ export class NotificationService {
       socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_STOP, {
         userId,
         conversationId,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
-      
+
       logger.debug(`Broadcasted typing stop for user ${userId} in conversation ${conversationId}`);
     } catch (error) {
-      logger.error('Error broadcasting typing stop:', error);
+      logger.error("Error broadcasting typing stop:", error);
       // Don't throw - this is best effort
     }
   }

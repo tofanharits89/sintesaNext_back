@@ -1,5 +1,5 @@
-const logger = require('../config/logger');
-const ErrorHandlingService = require('../services/messaging/errorHandlingService');
+const logger = require("../config/logger");
+const ErrorHandlingService = require("../services/messaging/errorHandlingService");
 
 /**
  * Messaging error middleware for Express routes
@@ -27,15 +27,15 @@ class MessagingErrorMiddleware {
     const metadata = {
       userId: req.user?.id,
       ip: req.ip,
-      userAgent: req.get('User-Agent'),
-      requestId: req.id || req.headers['x-request-id']
+      userAgent: req.get("User-Agent"),
+      requestId: req.id || req.headers["x-request-id"],
     };
 
     const processedError = this.errorHandler.handleError(err, context, metadata);
-    
+
     // Determine HTTP status code based on error type
     const statusCode = this.getHttpStatusCode(processedError.code);
-    
+
     // Send error response
     res.status(statusCode).json({
       success: false,
@@ -43,8 +43,8 @@ class MessagingErrorMiddleware {
         code: processedError.code,
         message: processedError.message,
         timestamp: processedError.timestamp,
-        errorId: processedError.errorId
-      }
+        errorId: processedError.errorId,
+      },
     });
   }
 
@@ -102,8 +102,8 @@ class MessagingErrorMiddleware {
         if (errors.length > 0) {
           const validationError = this.errorHandler.createError(
             this.errorHandler.errorCodes.VALIDATION_ERROR,
-            'Request validation failed',
-            { validationErrors: errors }
+            "Request validation failed",
+            { validationErrors: errors },
           );
           return next(validationError);
         }
@@ -124,7 +124,7 @@ class MessagingErrorMiddleware {
     const {
       windowMs = 60000, // 1 minute
       maxRequests = 100,
-      keyGenerator = (req) => req.user?.id || req.ip
+      keyGenerator = (req) => req.user?.id || req.ip,
     } = options;
 
     const requests = new Map();
@@ -137,7 +137,7 @@ class MessagingErrorMiddleware {
 
         // Clean old entries
         if (requests.has(key)) {
-          const userRequests = requests.get(key).filter(time => time > windowStart);
+          const userRequests = requests.get(key).filter((time) => time > windowStart);
           requests.set(key, userRequests);
         }
 
@@ -147,11 +147,11 @@ class MessagingErrorMiddleware {
           const rateLimitError = this.errorHandler.createError(
             this.errorHandler.errorCodes.RATE_LIMIT_EXCEEDED,
             `Rate limit exceeded. Maximum ${maxRequests} requests per ${windowMs / 1000} seconds.`,
-            { 
+            {
               limit: maxRequests,
               windowMs,
-              currentRequests: currentRequests.length
-            }
+              currentRequests: currentRequests.length,
+            },
           );
           return next(rateLimitError);
         }
@@ -178,7 +178,7 @@ class MessagingErrorMiddleware {
         if (!req.user || !req.user.id) {
           const authError = this.errorHandler.createError(
             this.errorHandler.errorCodes.UNAUTHORIZED_ACCESS,
-            'Authentication required for this operation'
+            "Authentication required for this operation",
           );
           return next(authError);
         }
@@ -187,7 +187,7 @@ class MessagingErrorMiddleware {
         if (options.requireActive && !req.user.isActive) {
           const authError = this.errorHandler.createError(
             this.errorHandler.errorCodes.UNAUTHORIZED_ACCESS,
-            'Account must be active to perform this operation'
+            "Account must be active to perform this operation",
           );
           return next(authError);
         }
@@ -206,30 +206,30 @@ class MessagingErrorMiddleware {
   logRequest() {
     return (req, res, next) => {
       const startTime = Date.now();
-      
+
       // Log request
-      logger.info('Messaging request started', {
+      logger.info("Messaging request started", {
         method: req.method,
         path: req.path,
         userId: req.user?.id,
         ip: req.ip,
-        userAgent: req.get('User-Agent'),
-        requestId: req.id || req.headers['x-request-id']
+        userAgent: req.get("User-Agent"),
+        requestId: req.id || req.headers["x-request-id"],
       });
 
       // Override res.json to log response
       const originalJson = res.json;
-      res.json = function(data) {
+      res.json = function (data) {
         const duration = Date.now() - startTime;
-        
-        logger.info('Messaging request completed', {
+
+        logger.info("Messaging request completed", {
           method: req.method,
           path: req.path,
           statusCode: res.statusCode,
           duration,
           success: data?.success,
           userId: req.user?.id,
-          requestId: req.id || req.headers['x-request-id']
+          requestId: req.id || req.headers["x-request-id"],
         });
 
         return originalJson.call(this, data);
@@ -255,7 +255,7 @@ class MessagingErrorMiddleware {
       [this.errorHandler.errorCodes.RATE_LIMIT_EXCEEDED]: 429,
       [this.errorHandler.errorCodes.DATABASE_ERROR]: 500,
       [this.errorHandler.errorCodes.SOCKET_ERROR]: 500,
-      [this.errorHandler.errorCodes.INTERNAL_ERROR]: 500
+      [this.errorHandler.errorCodes.INTERNAL_ERROR]: 500,
     };
 
     return statusMap[errorCode] || 500;
@@ -267,14 +267,14 @@ class MessagingErrorMiddleware {
    */
   static create() {
     const instance = new MessagingErrorMiddleware();
-    
+
     return {
       handleError: instance.handleError.bind(instance),
       asyncHandler: instance.asyncHandler.bind(instance),
       validateRequest: instance.validateRequest.bind(instance),
       rateLimitMiddleware: instance.rateLimitMiddleware.bind(instance),
       requireAuth: instance.requireAuth.bind(instance),
-      logRequest: instance.logRequest.bind(instance)
+      logRequest: instance.logRequest.bind(instance),
     };
   }
 }
