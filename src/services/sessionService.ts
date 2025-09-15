@@ -87,10 +87,13 @@ async function disconnectUserSocketsImpl(
 
     for (const socket of userSockets) {
       try {
-        (socket as any).emit("error", {
-          success: false,
-          error: { code: reason, message: "Session revoked" },
+        // Notify client with a dedicated event before disconnecting
+        (socket as any).emit("session:expired", {
+          userId,
+          reason,
+          message: "Session revoked",
         });
+        // Then force disconnect
         (socket as any).disconnect(true);
       } catch (e: any) {
         logger.warn(
