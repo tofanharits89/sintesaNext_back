@@ -18,7 +18,8 @@ export const validateCreateSavedQuery = [
       if (Array.isArray(value)) throw new Error("Filter values must be an object, not an array");
       return true;
     }),
-  body("scope").optional().isString().trim().isIn(["belanja", "tematik", "general"]).withMessage("Scope must be one of: belanja, tematik, general"),
+  // Allow rkakl_detail scope in addition to existing scopes
+  body("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail"),
 ];
 
 // Validation rules for updating a saved query
@@ -32,7 +33,8 @@ export const validateGetSavedQueries = [
   query("page").optional().isInt({ min: 1 }).withMessage("Page must be a positive integer"),
   query("limit").optional().isInt({ min: 1, max: 100 }).withMessage("Limit must be between 1 and 100"),
   query("search").optional().isString().trim().isLength({ min: 1, max: 255 }).withMessage("Search term must be between 1 and 255 characters"),
-  query("scope").optional().isString().trim().isIn(["belanja", "tematik", "general"]).withMessage("Scope must be one of: belanja, tematik, general"),
+  // Allow rkakl_detail here as well so the list API accepts the scope
+  query("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail"),
 ];
 
 // Validation rules for saved query ID parameter
@@ -47,8 +49,8 @@ export const validateBulkDelete = [
     .isArray({ min: 1, max: 50 }).withMessage("Query IDs must be an array with 1-50 items")
     .custom((value: any[]) => {
       for (const id of value) {
-        if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
-          throw new Error("All query IDs must be valid UUIDs");
+        if (typeof id !== "string" || id.length === 0) {
+          throw new Error("Each query ID must be a non-empty string");
         }
       }
       return true;

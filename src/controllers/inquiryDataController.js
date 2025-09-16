@@ -136,6 +136,7 @@ function isSummableColumn(column) {
   const summables = new Set([
     "PAGU_APBN",
     "PAGU_DIPA",
+    "PAGU", // Add PAGU for RKAKL Detail
     "REALISASI",
     "BLOKIR",
     "JAN",
