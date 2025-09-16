@@ -28,6 +28,7 @@ import {
   getKabKotaByNoKmk,
   getKmkPotonganList,
   getKmkPemotonganList,
+  deleteKmkPenundaan,
 } from "../controllers/transferDaerahController.js";
 
 const router = express.Router();
@@ -203,6 +204,7 @@ router.get("/dau/kmk/penundaan/kppn", getKppnByNoKmk);
 router.get("/dau/kmk/penundaan/kabkota", getKabKotaByNoKmk);
 router.get("/dau/kmk/potongan", getKmkPotonganList);
 router.get("/dau/kmk/pemotongan", getKmkPemotonganList);
+router.delete("/dau/kmk/penundaan/:id", deleteKmkPenundaan);
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, KMK_DIR),
