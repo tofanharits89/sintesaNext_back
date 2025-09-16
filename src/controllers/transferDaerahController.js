@@ -886,6 +886,43 @@ export const deleteKmkDau = async (req, res) => {
 };
 
 /**
+ * DELETE a KMK Penundaan row by id
+ * Table: tkd25.ref_kmk_penundaan
+ * Params:
+ *  - id: primary key
+ */
+export const deleteKmkPenundaan = async (req, res) => {
+  try {
+    const { id } = req.params || {};
+    const idNum = Number(id);
+    if (!Number.isFinite(idNum)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `DELETE FROM tkd25.ref_kmk_penundaan WHERE id = :id LIMIT 1`;
+    await sequelizeTKD25.query(sql, {
+      type: QueryTypes.DELETE,
+      replacements: { id: idNum },
+    });
+
+    // Invalidate related caches
+    try {
+      await transferCache.del("kmk_penundaan_list");
+      const keys = await transferCache.keys();
+      const related = keys.filter(
+        (k) => k.startsWith("kmk_potongan_") || k.startsWith("dau_penundaan_cabut_")
+      );
+      for (const k of related) await transferCache.del(k);
+    } catch {}
+
+    return res.json({ success: true, message: "KMK Penundaan deleted" });
+  } catch (error) {
+    logger.error(`Error deleting KMK Penundaan: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * POST Create a new KMK DAU row
  * Body params (JSON):
  *  - jenis (string|number)
