@@ -57,6 +57,12 @@ const authCache = new NodeCache({
   deleteOnExpire: true,
 });
 
+// Configuration constants
+const SESSION_CLEANUP_CONFIG = {
+  INACTIVE_SESSION_THRESHOLD_HOURS: 24, // Hours of inactivity before session is eligible for cleanup
+  EXPIRED_SESSION_GRACE_PERIOD_MINUTES: 5, // Grace period for expired sessions
+};
+
 // Cache statistics
 let cacheStats: SessionCacheStats = {
   hits: 0,
@@ -118,7 +124,9 @@ export class SessionService {
    * Fast auth verification with short-lived cache (30s TTL)
    * Used for frequent auth checks without full session data
    */
-  static async verifyAuthToken(token: string): Promise<{ valid: boolean; userId?: string; role?: string }> {
+  static async verifyAuthToken(
+    token: string,
+  ): Promise<{ valid: boolean; userId?: string; role?: string }> {
     try {
       const tokenHash = sha256Hex(token);
       const authKey = `auth:${tokenHash}`;
@@ -139,11 +147,13 @@ export class SessionService {
           is_active: true,
           expires_at: { [Op.gt]: new Date() },
         },
-        include: [{
-          model: User,
-          as: "user",
-          attributes: ["id", "role", "status"],
-        }],
+        include: [
+          {
+            model: User,
+            as: "user",
+            attributes: ["id", "role", "status"],
+          },
+        ],
       });
 
       const result = {
@@ -377,16 +387,18 @@ export class SessionService {
       const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
       const tokenKey = `session:token:${tokenHash}`;
       const authKey = `auth:${tokenHash}`;
-      
+
       sessionCache.del(tokenKey);
       authCache.del(authKey); // Also invalidate auth cache
       cacheStats.deletes += 2;
     }
 
     if (refreshTokenOrHash) {
-      const refreshHash = isHex64(refreshTokenOrHash) ? refreshTokenOrHash : sha256Hex(refreshTokenOrHash);
+      const refreshHash = isHex64(refreshTokenOrHash)
+        ? refreshTokenOrHash
+        : sha256Hex(refreshTokenOrHash);
       const refreshKey = `session:refresh:${refreshHash}`;
-      
+
       sessionCache.del(refreshKey);
       cacheStats.deletes++;
     }
@@ -559,11 +571,21 @@ export class SessionService {
       const potentiallyExpiredSessions = await Session.findAll({
         where: {
           [Op.or]: [
-            { expires_at: { [Op.lt]: now } },
+            {
+              expires_at: {
+                [Op.lt]: new Date(
+                  now.getTime() -
+                    SESSION_CLEANUP_CONFIG.EXPIRED_SESSION_GRACE_PERIOD_MINUTES * 60 * 1000,
+                ),
+              },
+            },
             {
               is_active: true,
               last_activity: {
-                [Op.lt]: new Date(now.getTime() - 24 * 60 * 60 * 1000), // 24 hours ago
+                [Op.lt]: new Date(
+                  now.getTime() -
+                    SESSION_CLEANUP_CONFIG.INACTIVE_SESSION_THRESHOLD_HOURS * 60 * 60 * 1000,
+                ),
               },
             },
           ],
@@ -576,13 +598,19 @@ export class SessionService {
         return { cleaned: 0 };
       }
 
-      // Import SocketCore to check active connections
+      // Get SocketCore instance to check active connections
       let socketCore: any = null;
       try {
-        const { SocketCore } = await import("../socket/core/SocketCore.js");
-        socketCore = (SocketCore as any).getInstance?.();
-      } catch (e) {
-        logger.debug("SocketCore not available");
+        const { socketCore: socketCoreInstance } = await import("../socket/core/SocketCore.js");
+        socketCore = socketCoreInstance;
+        if (socketCore && socketCore.getIO()) {
+          logger.debug("SocketCore loaded successfully for session cleanup");
+        } else {
+          logger.warn("SocketCore loaded but Socket.IO instance not available");
+          socketCore = null;
+        }
+      } catch (e: any) {
+        logger.warn(`SocketCore not available for connection checking: ${e.message}`);
       }
 
       // Filter out sessions with active socket connections
@@ -596,12 +624,15 @@ export class SessionService {
         if (hasActiveConnection) {
           // User has active socket connection, protect this session
           protectedSessions.push(session);
-          logger.debug(
-            `Protecting session for user ${session.user_id} due to active socket connection`,
+          logger.info(
+            `Protecting active session for user ${session.user_id} - socket connection detected`,
           );
         } else {
           // No active connection, mark for cleanup
           expiredSessions.push(session);
+          logger.debug(
+            `Marking session for cleanup - user ${session.user_id} has no active socket connection`,
+          );
         }
       }
 
@@ -700,20 +731,20 @@ export class SessionService {
   static async getSessionStats(): Promise<SessionStats> {
     try {
       const now = new Date();
-      
+
       // Get total count
       const totalCount = await Session.count();
-      
+
       // Get active count
       const activeCount = await Session.count({
-        where: { is_active: true }
+        where: { is_active: true },
       });
-      
+
       // Get valid (non-expired) count
       const validCount = await Session.count({
         where: {
-          expires_at: { [Op.gt]: now }
-        }
+          expires_at: { [Op.gt]: now },
+        },
       });
 
       return {

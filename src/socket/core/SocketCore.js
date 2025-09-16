@@ -675,13 +675,7 @@ export class SocketCore {
     try {
       const token = this._extractAuthToken(socket);
       if (token) {
-        await SessionService.trackSocketConnection(token, {
-          socketId: socket.id,
-          userId: user.id,
-          username: user.username,
-          connectedAt: new Date().toISOString(),
-          ipAddress: socket.handshake.address,
-        });
+        await SessionService.trackSocketConnection(token, socket.id);
         logger.debug(`Tracked socket connection for ${user.username} (${socket.id})`);
       }
     } catch (error) {
