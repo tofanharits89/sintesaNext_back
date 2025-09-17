@@ -299,7 +299,7 @@ export class MessageService {
         );
 
         // Decrement unread count in unread_counters table
-        await decrementUnreadCount(userId, conversationId, idsNeedingRead.length);
+        await decrementUnreadCount(conversationId, userId, idsNeedingRead.length);
       }
 
       return {
@@ -410,7 +410,7 @@ export class MessageService {
           UPDATE messages
           SET read_status = JSON_SET(
             COALESCE(CAST(read_status AS JSON), JSON_OBJECT()),
-            '$."{userId}"',
+            '$."${userId}"',
             :ts
           )
           WHERE id IN (:ids)
@@ -427,7 +427,7 @@ export class MessageService {
         );
 
         // Decrement unread count in unread_counters table
-        await decrementUnreadCount(userId, conversationId, idsNeedingRead.length);
+        await decrementUnreadCount(conversationId, userId, idsNeedingRead.length);
       }
 
       return {
@@ -471,11 +471,11 @@ export class MessageService {
           AND (
             read_status IS NULL
             OR read_status = ''
-            OR JSON_EXTRACT(CAST(read_status AS JSON), '$.\"{userId}\"') IS NULL
+            OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
           )
         ORDER BY sequence ASC
         `,
-        { replacements: { convId: conversationId, userId } },
+        { replacements: { convId: conversationId, userId: userId.toString() } },
       );
 
       const messageIds = Array.isArray(unreadMessages) ? unreadMessages.map((r) => r.id) : [];
@@ -575,7 +575,7 @@ export class MessageService {
             AND (
               read_status IS NULL
               OR read_status = ''
-              OR JSON_EXTRACT(CAST(read_status AS JSON), '$."{userId}"') IS NULL
+              OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
             )
           `,
           { replacements: { ids: messageIds, convId: conversationId, userId } },
@@ -592,7 +592,7 @@ export class MessageService {
             AND (
               read_status IS NULL
               OR read_status = ''
-              OR JSON_EXTRACT(CAST(read_status AS JSON), '$."{userId}"') IS NULL
+              OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
             )
           `,
           { replacements: { convId: conversationId, userId } },
@@ -606,7 +606,7 @@ export class MessageService {
           UPDATE messages
           SET read_status = JSON_SET(
             COALESCE(CAST(read_status AS JSON), JSON_OBJECT()),
-            '$."{userId}"',
+            '$."${userId}"',
             :ts
           )
           WHERE id IN (:ids)

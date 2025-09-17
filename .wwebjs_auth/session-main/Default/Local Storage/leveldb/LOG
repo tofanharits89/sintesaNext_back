@@ -1,15 +1,9 @@
-2025/09/17-10:16:57.199 b4c Reusing MANIFEST D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
-2025/09/17-10:16:57.199 b4c Recovering log #184
-2025/09/17-10:16:57.199 b4c Reusing old log D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000184.log 
-2025/09/17-12:09:59.259 4218 Level-0 table #186: started
-2025/09/17-12:09:59.302 4218 Level-0 table #186: 21607 bytes OK
-2025/09/17-12:09:59.304 4218 Delete type=0 #184
-2025/09/17-12:09:59.305 4218 Compacting 4@0 + 1@1 files
-2025/09/17-12:09:59.310 4218 Generated table #187@0: 2489 keys, 31737 bytes
-2025/09/17-12:09:59.310 4218 Compacted 4@0 + 1@1 files => 31737 bytes
-2025/09/17-12:09:59.311 4218 compacted to: files[ 0 1 1 0 0 0 0 ]
-2025/09/17-12:09:59.311 4218 Delete type=2 #173
-2025/09/17-12:09:59.311 4218 Delete type=2 #176
-2025/09/17-12:09:59.311 4218 Delete type=2 #179
-2025/09/17-12:09:59.311 4218 Delete type=2 #181
-2025/09/17-12:09:59.311 4218 Delete type=2 #186
+2025/09/17-16:17:16.110 8fdc Reusing MANIFEST D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
+2025/09/17-16:17:16.110 8fdc Recovering log #185
+2025/09/17-16:17:16.111 8fdc Reusing old log D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000185.log 
+2025/09/17-16:46:16.742 3404 Level-0 table #190: started
+2025/09/17-16:46:16.786 3404 Level-0 table #190: 21438 bytes OK
+2025/09/17-16:46:16.788 3404 Delete type=0 #185
+2025/09/17-19:39:16.743 8fdc Level-0 table #192: started
+2025/09/17-19:39:16.747 8fdc Level-0 table #192: 21919 bytes OK
+2025/09/17-19:39:16.748 8fdc Delete type=0 #189

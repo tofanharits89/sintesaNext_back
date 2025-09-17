@@ -8,7 +8,7 @@ import { SOCKET_EVENTS } from "../../shared/socket-events.js";
 import { isAdmin, canMessageRole, buildConversationDto } from "../../utils/messagingShared.js";
 import SessionService from "../../services/sessionService.js";
 import { rateLimiter } from "../../services/rateLimitService.js";
-import { decrementUnreadCount } from "../../utils/unreadCountManager.js";
+import { decrementUnreadCount, incrementUnreadCount, initializeUnreadCounters } from "../../utils/unreadCountManager.js";
 import MessageService from "../../services/messaging/messageService.js";
 import ConversationService from "../../services/messaging/conversationService.js";
 import NotificationService from "../../services/messaging/notificationService.js";
@@ -276,6 +276,13 @@ export class MessagingHandler {
               user_type: "user",
             },
           ]);
+
+          // Initialize unread counters for both participants (best-effort)
+          try {
+            await initializeUnreadCounters(conversation.id, this.user.id, recipientId);
+          } catch (e) {
+            logger.debug("[MessagingHandler] initializeUnreadCounters failed", { error: e?.message });
+          }
         }
       }
 
@@ -399,6 +406,13 @@ export class MessagingHandler {
         conversationId: conversation.id,
       });
 
+      // Increment recipient's unread counter (best-effort; will be decremented if auto-read)
+      try {
+        await incrementUnreadCount(conversation.id, actualRecipientId, 1);
+      } catch (incErr) {
+        logger.debug("[MessagingHandler] incrementUnreadCount failed", { error: incErr?.message });
+      }
+
       // Best-effort: emit to conversation room
       try {
         this.io.to(`conversation:${conversation.id}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageData);
@@ -498,10 +512,11 @@ export class MessagingHandler {
       if (totalProcessedMessages > 0) {
         // Broadcast delivery status for delivered messages
         if (result.deliveredMessageIds && result.deliveredMessageIds.length > 0) {
-          await this.notificationService.broadcastMessagesDelivered(
+          await this.notificationService.broadcastMessageDelivered(
             conversationId,
             result.deliveredMessageIds,
             userId,
+            result.timestamp,
           );
         }
 
@@ -517,7 +532,7 @@ export class MessagingHandler {
         // Update conversation unread count using unreadCountManager
         // Only decrement for messages that were marked as read
         if (result.readMessageIds && result.readMessageIds.length > 0) {
-          await decrementUnreadCount(userId, conversationId, result.readMessageIds.length);
+          await decrementUnreadCount(conversationId, userId, result.readMessageIds.length);
         }
 
         logger.debug(`Marked messages as delivered and read`, {
