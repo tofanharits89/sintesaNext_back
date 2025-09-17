@@ -1,17 +1,11 @@
-import logger from "../config/logger.js";
-import sequelize from "../config/sequelize.js";
+import logger from "../config/logger.ts";
+import sequelize from "../config/sequelize.ts";
 import { QueryTypes } from "sequelize";
 import { dashboardCache } from "../services/redisCache.js";
-
-// TTL helper aligned with 07:05 Asia/Jakarta (00:05 UTC)
-const secondsUntilNextJakartaRollover = (bufferMinutes = 5) => {
-  const now = new Date();
-  const today005Utc = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, bufferMinutes, 0, 0),
-  );
-  const next = now < today005Utc ? today005Utc : new Date(today005Utc.getTime() + 24 * 3600 * 1000);
-  return Math.max(60, Math.floor((next.getTime() - now.getTime()) / 1000));
-};
+import { withCache, secondsUntilNextJakartaRollover, generateCacheKey } from "../utils/cacheHelpers.js";
+import { executeQueryWithFallback } from "../utils/databaseHelpers.js";
+import { sendSuccess, sendSuccessWithWarning } from "../utils/responseHelpers.js";
+import { handleControllerError } from "../utils/controllerHelpers.js";
 
 /**
  * Get dashboard quick statistics
@@ -26,18 +20,12 @@ export const getQuickStats = async (req, res) => {
     );
 
     // Generate cache key based on kanwil filter
-    const cacheKey = `quickStats_${kanwil || "all"}`;
+    const cacheKey = generateCacheKey("quickStats", { kanwil });
 
-    // Check if data exists in cache
-    const cachedData = await dashboardCache.get(cacheKey);
-    if (cachedData) {
-      logger.info(`Returning cached quick stats data for kanwil: ${kanwil}`);
-      return res.json({
-        success: true,
-        data: cachedData,
-        cached: true,
-      });
-    }
+    const result = await withCache(
+      dashboardCache,
+      cacheKey,
+      async () => {
 
     // Build WHERE clause for kanwil filtering
     let whereClause = "WHERE kddept <> 999";
@@ -139,17 +127,15 @@ export const getQuickStats = async (req, res) => {
       sisaPaguDipa: sisaPaguDipa,
     };
 
-    logger.info(`Dashboard quick stats result: ${JSON.stringify(quickStats)}`);
-    logger.info(`Dashboard quick stats requested by user ${req.user.id} (${req.user.username})`);
+        logger.info(`Dashboard quick stats result: ${JSON.stringify(quickStats)}`);
+        logger.info(`Dashboard quick stats requested by user ${req.user.id} (${req.user.username})`);
 
-    // Cache the data for future requests
-    await dashboardCache.set(cacheKey, quickStats, secondsUntilNextJakartaRollover(5));
-    logger.info(`Quick stats data cached with key: ${cacheKey}`);
+        return quickStats;
+      },
+      secondsUntilNextJakartaRollover(5)
+    );
 
-    res.json({
-      success: true,
-      data: quickStats,
-    });
+    return sendSuccess(res, result.data, "Success", 200, result.cached ? { cached: true } : {});
   } catch (error) {
     logger.error(`Error fetching dashboard quick stats: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);
@@ -166,11 +152,7 @@ export const getQuickStats = async (req, res) => {
 
     logger.warn("Returning mock data due to database error");
 
-    res.json({
-      success: true,
-      data: mockStats,
-      warning: "Using mock data due to database connection issues",
-    });
+    return sendSuccessWithWarning(res, mockStats, "Using mock data due to database connection issues");
   }
 };
 

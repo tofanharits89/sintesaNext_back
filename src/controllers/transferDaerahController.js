@@ -1,7 +1,12 @@
 import { QueryTypes } from "sequelize";
-import logger from "../config/logger.js";
+import logger from "../config/logger.ts";
 import sequelizeTKD25 from "../config/sequelizeTKD25.js";
 import { transferCache } from "../services/redisCache.js";
+import { withCache, generateCacheKey, invalidateCache } from "../utils/cacheHelpers.js";
+import { executeQueryWithLogging, buildWhereClause, validateQueryParams } from "../utils/databaseHelpers.js";
+import { sendSuccess, sendError, sendCreated, sendServerError } from "../utils/responseHelpers.js";
+import { handleControllerError } from "../utils/controllerHelpers.js";
+import { createValidationRules } from "../utils/validationHelpers.js";
 
 /**
  * GET DAU Transaksi main table
@@ -18,84 +23,62 @@ export const getDauTransaksi = async (req, res) => {
     const kabkota = (req.query?.kabkota ?? req.query?.kdpemda ?? "").toString().trim();
     const bulan = req.query?.bulan !== undefined ? Number(req.query?.bulan) : undefined;
 
-    const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : "all"}_${kppn || "all"}_${kabkota || "all"}_${Number.isFinite(bulan) ? bulan : "all"}`;
-    const cached = await transferCache.get(cacheKey);
-    if (cached) {
-      return res.json({ success: true, data: cached, cached: true });
-    }
+    const cacheKey = generateCacheKey("dau_transaksi", { thang, kppn, kabkota, bulan });
 
-    const whereClauses = [];
-    const replacements = {};
+    const result = await withCache(transferCache, cacheKey, async () => {
+      const conditions = [
+        { clause: "A.THANG = :thang", key: "thang", value: Number.isFinite(thang) ? thang : undefined },
+        { clause: "A.KDKPPN = :kppn", key: "kppn", value: kppn || undefined },
+        { clause: "A.KDPEMDA = :kabkota", key: "kabkota", value: kabkota || undefined },
+        { clause: "A.BULAN = :bulan", key: "bulan", value: Number.isFinite(bulan) ? bulan : undefined },
+      ];
 
-    if (Number.isFinite(thang)) {
-      whereClauses.push("A.THANG = :thang");
-      replacements.thang = thang;
-    }
-    if (kppn) {
-      whereClauses.push("A.KDKPPN = :kppn");
-      replacements.kppn = kppn;
-    }
-    if (kabkota) {
-      whereClauses.push("A.KDPEMDA = :kabkota");
-      replacements.kabkota = kabkota;
-    }
-    if (Number.isFinite(bulan)) {
-      whereClauses.push("A.BULAN = :bulan");
-      replacements.bulan = bulan;
-    }
+      const { whereSQL, replacements } = buildWhereClause(conditions);
 
-    const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
+      const sql = `
+        SELECT
+          A.ID,
+          A.BULAN,
+          A.THANG,
+          A.NMBULAN,
+          A.KDKPPN,
+          D.NMKPPN,
+          A.KDPEMDA,
+          D.NMPEMDA,
+          D.ALOKASI AS ALOKASI,
+          SUM(B.NILAI) AS NILAI
+        FROM
+          tkd25.M_TRANSAKSI A
+        LEFT JOIN
+          tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN
+          AND A.BULAN = D.BULAN
+          AND A.KDPEMDA = D.KDPEMDA
+        LEFT JOIN
+          tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN
+          AND A.BULAN = B.BULAN
+          AND A.KDPEMDA = B.KDKABKOTA
+        ${whereSQL}
+        GROUP BY
+          A.BULAN,
+          A.KDKPPN,
+          A.KDPEMDA
+        ORDER BY
+          A.BULAN,
+          A.KDKPPN,
+          A.KDPEMDA
+      `;
 
-    const sql = `
-      SELECT
-        A.ID,
-        A.BULAN,
-        A.THANG,
-        A.NMBULAN,
-        A.KDKPPN,
-        D.NMKPPN,
-        A.KDPEMDA,
-        D.NMPEMDA,
-        D.ALOKASI AS ALOKASI,
-        SUM(B.NILAI) AS NILAI
-      FROM
-        tkd25.M_TRANSAKSI A
-      LEFT JOIN
-        tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN
-        AND A.BULAN = D.BULAN
-        AND A.KDPEMDA = D.KDPEMDA
-      LEFT JOIN
-        tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN
-        AND A.BULAN = B.BULAN
-        AND A.KDPEMDA = B.KDKABKOTA
-      ${whereSql}
-      GROUP BY
-        A.BULAN,
-        A.KDKPPN,
-        A.KDPEMDA
-      ORDER BY
-        A.BULAN,
-        A.KDKPPN,
-        A.KDPEMDA
-    `;
-
-    logger.info("Executing DAU Transaksi query", {
-      thang: Number.isFinite(thang) ? thang : undefined,
-      kppn: kppn || undefined,
-      kabkota: kabkota || undefined,
-      bulan: Number.isFinite(bulan) ? bulan : undefined,
+      return await executeQueryWithLogging(
+        sequelizeTKD25,
+        sql,
+        { replacements },
+        "DAU Transaksi"
+      );
     });
 
-    const rows = await sequelizeTKD25.query(sql, {
-      type: QueryTypes.SELECT,
-      replacements,
-    });
-
-    await transferCache.set(cacheKey, rows);
-    return res.json({ success: true, data: rows });
+    return sendSuccess(res, result.data, "Success", 200, result.cached ? { cached: true } : {});
   } catch (error) {
-    logger.error(`Error fetching DAU Transaksi: ${error.message}`, { stack: error.stack });
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return handleControllerError(res, error, "getDauTransaksi", "Failed to fetch DAU Transaksi");
   }
 };
 
@@ -116,44 +99,25 @@ export const getDauTransaksi = async (req, res) => {
  */
 export const createDauDetailTransaksi = async (req, res) => {
   try {
-    const {
-      kdkppn,
-      bulan,
-      thang,
-      kdkabkota,
-      jenis,
-      kriteria,
-      no_kmk,
-      kdakun,
-      nilai,
-      kdsatker,
-      kdlokasi,
-      nmbulan,
-    } = req.body || {};
+    const validationRules = {
+      kdkppn: { required: true, type: "string" },
+      bulan: { required: true, type: "number", min: 1, max: 12 },
+      thang: { required: true, type: "number" },
+      kdkabkota: { required: true, type: "string" },
+      jenis: { required: true, type: "number" },
+      kriteria: { required: true, type: "number" },
+      no_kmk: { required: true, type: "string" },
+      kdakun: { required: true, type: "string" },
+      nilai: { required: true, type: "number" },
+      kdsatker: { required: true, type: "string" },
+      kdlokasi: { required: true, type: "string" },
+      nmbulan: { required: true, type: "string" },
+    };
 
-    const errors = [];
-    const bulanNum = Number(bulan);
-    const thangNum = Number(thang);
-    if (!kdkppn || String(kdkppn).trim() === "") errors.push("kdkppn is required");
-    if (!Number.isFinite(bulanNum) || bulanNum < 1 || bulanNum > 12)
-      errors.push("bulan must be a number between 1 and 12");
-    if (!Number.isFinite(thangNum)) errors.push("thang (year) must be a number");
-    if (!kdkabkota || String(kdkabkota).trim() === "") errors.push("kdkabkota is required");
-    const jenisNum = Number(jenis);
-    if (!Number.isFinite(jenisNum)) errors.push("jenis must be a number");
-    const kriteriaNum = Number(kriteria);
-    if (!Number.isFinite(kriteriaNum)) errors.push("kriteria must be a number");
-    if (!no_kmk || String(no_kmk).trim() === "") errors.push("no_kmk is required");
-    if (!kdakun || String(kdakun).trim() === "") errors.push("kdakun is required");
-    const nilaiNum = Number(nilai);
-    if (!Number.isFinite(nilaiNum)) errors.push("nilai must be a number");
-    if (kdsatker === undefined || kdsatker === null) errors.push("kdsatker is required");
-    if (kdlokasi === undefined || kdlokasi === null) errors.push("kdlokasi is required");
-    const nmbulanText = (nmbulan ?? "").toString().trim();
-    if (!nmbulanText) errors.push("nmbulan is required");
+    const { errors, sanitized } = validateQueryParams(req.body || {}, validationRules);
 
     if (errors.length) {
-      return res.status(400).json({ success: false, message: errors.join(", ") });
+      return sendError(res, errors.join(", "));
     }
 
     const sql = `
@@ -164,55 +128,37 @@ export const createDauDetailTransaksi = async (req, res) => {
       )
     `;
 
-    const bulanStr = String(bulanNum).padStart(2, "0");
-    const nmbulanUpper = nmbulanText.toUpperCase();
+    const bulanStr = String(sanitized.bulan).padStart(2, "0");
+    const nmbulanUpper = sanitized.nmbulan.toUpperCase();
 
-    logger.info("Inserting DAU detail transaksi", {
-      thang: thangNum,
+    const replacements = {
+      thang: sanitized.thang,
       bulan: bulanStr,
-      jenis_kmk: jenisNum,
-      kriteria: kriteriaNum,
-      no_kmk: String(no_kmk).trim(),
-      kdkppn: String(kdkppn).trim(),
-      kdkabkota: String(kdkabkota).trim(),
-      kdakun: String(kdakun).trim(),
-      nilai: nilaiNum,
-      kdsatker: String(kdsatker ?? "").trim(),
-      kdlokasi: String(kdlokasi ?? "").trim(),
+      jenis_kmk: sanitized.jenis,
+      kriteria: sanitized.kriteria,
+      no_kmk: sanitized.no_kmk,
+      kdkppn: sanitized.kdkppn,
+      kdkabkota: sanitized.kdkabkota,
+      kdakun: sanitized.kdakun,
+      kdsatker: sanitized.kdsatker,
+      kdlokasi: sanitized.kdlokasi,
+      nilai: sanitized.nilai,
       nmbulan: nmbulanUpper,
-    });
+    };
 
-    await sequelizeTKD25.query(sql, {
-      type: QueryTypes.INSERT,
-      replacements: {
-        thang: thangNum,
-        bulan: bulanStr,
-        jenis_kmk: jenisNum,
-        kriteria: kriteriaNum,
-        no_kmk: String(no_kmk).trim(),
-        kdkppn: String(kdkppn).trim(),
-        kdkabkota: String(kdkabkota).trim(),
-        kdakun: String(kdakun).trim(),
-        kdsatker: String(kdsatker ?? "").trim(),
-        kdlokasi: String(kdlokasi ?? "").trim(),
-        nilai: nilaiNum,
-        nmbulan: nmbulanUpper,
-      },
-    });
+    await executeQueryWithLogging(
+      sequelizeTKD25,
+      sql,
+      { type: QueryTypes.INSERT, replacements },
+      "Insert DAU detail transaksi"
+    );
 
     // Invalidate DAU transaksi caches
-    try {
-      const keys = await transferCache.keys();
-      const dauKeys = keys.filter((k) => k.startsWith("dau_transaksi_"));
-      for (const key of dauKeys) {
-        await transferCache.del(key);
-      }
-    } catch {}
+    await invalidateCache(transferCache, ["dau_transaksi_"]);
 
-    return res.status(201).json({ success: true, message: "Detail transaksi created" });
+    return sendCreated(res, null, "Detail transaksi created");
   } catch (error) {
-    logger.error(`Error creating DAU detail transaksi: ${error.message}`, { stack: error.stack });
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return handleControllerError(res, error, "createDauDetailTransaksi", "Failed to create detail transaksi");
   }
 };
 

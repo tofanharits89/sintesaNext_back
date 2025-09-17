@@ -1,44 +1,24 @@
-import { SessionService } from "../services/sessionService.js";
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
+import { SessionService } from "../services/sessionService.ts";
+import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from "../utils/jwt.ts";
 import { validationResult } from "express-validator";
 import { Op } from "sequelize";
 import bcrypt from "bcryptjs";
-import logger from "../config/logger.js";
+import logger from "../config/logger.ts";
 import crypto from "crypto";
-import { User, Session } from "../models/index.js";
+import { User, Session } from "../models/index.ts";
 import {
   ValidationError,
   AuthenticationError,
   NotFoundError,
   RateLimitError,
   DatabaseError,
-} from "../utils/standardErrors.js";
+} from "../utils/standardErrors.ts";
 import { LoginHistoryService } from "../services/loginHistoryService.ts";
 import { getSocketInstance } from "../socket/socketHandlers.js";
 import { comparePassword } from "../utils/password.ts";
-
-// Map DB snake_case fields to frontend camelCase fields
-const mapUserFieldsToFrontend = (user) => {
-  if (!user || typeof user !== "object") return user;
-  const mapped = { ...user };
-  if (Object.prototype.hasOwnProperty.call(mapped, "kd_kanwil")) {
-    mapped.kdkanwil = mapped.kd_kanwil;
-    delete mapped.kd_kanwil;
-  }
-  if (Object.prototype.hasOwnProperty.call(mapped, "nm_kanwil")) {
-    mapped.nmkanwil = mapped.nm_kanwil;
-    delete mapped.nm_kanwil;
-  }
-  if (Object.prototype.hasOwnProperty.call(mapped, "kd_kppn")) {
-    mapped.kdkppn = mapped.kd_kppn;
-    delete mapped.kd_kppn;
-  }
-  if (Object.prototype.hasOwnProperty.call(mapped, "nm_kppn")) {
-    mapped.nmkppn = mapped.nm_kppn;
-    delete mapped.nm_kppn;
-  }
-  return mapped;
-};
+import { handleControllerError, createControllerError } from "../utils/controllerHelpers.js";
+import { mapUserFieldsToFrontend } from "../utils/fieldMapper.js";
+import { sendSuccess, sendError } from "../utils/responseHelpers.js";
 
 /**
  * Login endpoint
@@ -248,14 +228,10 @@ export const login = async (req, res) => {
 
     logger.info(`Cookies set for user: ${username} (secure: ${isProduction})`);
 
-    return res.status(200).json({
-      success: true,
-      message: "Login successful",
-      data: {
-        user: userData,
-        sessionId: session.id,
-      },
-    });
+    return sendSuccess(res, {
+      user: userData,
+      sessionId: session.id,
+    }, "Login successful");
   } catch (error) {
     // Re-throw standardized errors
     if (
@@ -266,7 +242,6 @@ export const login = async (req, res) => {
       throw error;
     }
 
-    logger.error(`Login error: ${error.message}`);
     throw createControllerError(error, "Login failed");
   }
 };
@@ -319,12 +294,8 @@ export const logout = async (req, res) => {
 
     logger.info("Authentication cookies cleared");
 
-    return res.status(200).json({
-      success: true,
-      message: "Logout successful",
-    });
+    return sendSuccess(res, null, "Logout successful");
   } catch (error) {
-    logger.error(`Logout error: ${error.message}`);
     throw createControllerError(error, "Logout failed");
   }
 };
@@ -437,20 +408,15 @@ export const refreshToken = async (req, res) => {
 
     logger.info(`Token refreshed for user: ${user.username}`);
 
-    return res.status(200).json({
-      success: true,
-      message: "Token refreshed successfully",
-      data: {
-        // Tokens are intentionally not returned in JSON when using httpOnly cookies
-      },
-    });
+    return sendSuccess(res, {
+      // Tokens are intentionally not returned in JSON when using httpOnly cookies
+    }, "Token refreshed successfully");
   } catch (error) {
     // Re-throw standardized errors
     if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;
     }
 
-    logger.error(`Refresh token error: ${error.message}`);
     throw createControllerError(error, "Token refresh failed");
   }
 };
@@ -474,17 +440,13 @@ export const getMe = async (req, res) => {
     // Get user data without password and map fields for frontend
     const userData = mapUserFieldsToFrontend(user.toJSON());
 
-    return res.status(200).json({
-      success: true,
-      data: userData,
-    });
+    return sendSuccess(res, userData);
   } catch (error) {
     // Re-throw standardized errors
     if (error instanceof AuthenticationError || error instanceof NotFoundError) {
       throw error;
     }
 
-    logger.error(`Get me error: ${error.message}`);
     throw createControllerError(error, "Failed to get user information");
   }
 };
@@ -495,13 +457,7 @@ export const getMe = async (req, res) => {
 export const verifyToken = async (req, res) => {
   try {
     // If we reach here, the token is valid (middleware already verified it)
-    return res.status(200).json({
-      success: true,
-      message: "Token is valid",
-      data: {
-        user: req.user,
-      },
-    });
+    return sendSuccess(res, { user: req.user }, "Token is valid");
   } catch (error) {
     throw error;
   }
@@ -519,36 +475,23 @@ export const verifyAuthFast = async (req, res) => {
     const token = extracted.token;
 
     if (!token) {
-      return res.status(200).json({
-        success: false,
-        message: "No token provided",
-      });
+      return sendError(res, "No token provided", 200);
     }
 
     // Use fast verification with cache
     const authResult = await SessionService.verifyAuthToken(token);
 
     if (!authResult.valid) {
-      return res.status(200).json({
-        success: false,
-        message: "Invalid or expired token",
-      });
+      return sendError(res, "Invalid or expired token", 200);
     }
 
-    return res.status(200).json({
-      success: true,
-      message: "Token is valid",
-      data: {
-        userId: authResult.userId,
-        role: authResult.role,
-      },
-    });
+    return sendSuccess(res, {
+      userId: authResult.userId,
+      role: authResult.role,
+    }, "Token is valid");
   } catch (error) {
     logger.error(`Fast auth verification error: ${error.message}`);
-    return res.status(200).json({
-      success: false,
-      message: "Verification failed",
-    });
+    return sendError(res, "Verification failed", 200);
   }
 };
 
