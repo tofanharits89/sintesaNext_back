@@ -239,7 +239,7 @@ export const getConversations = async (req, res) => {
             [Op.or]: [
               { read_status: null },
               { read_status: {} },
-              sequelize.literal(`JSON_EXTRACT(read_status, '$."{userId}"') IS NULL`),
+              sequelize.literal(`JSON_EXTRACT(read_status, '$."${userId}"') IS NULL`),
             ],
           },
           group: ["conversation_id"],
