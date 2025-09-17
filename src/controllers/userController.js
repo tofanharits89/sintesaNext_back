@@ -1,6 +1,6 @@
-import { validatePasswordStrength } from "../utils/password.js";
-import { User } from "../models/index.js";
-import logger from "../config/logger.js";
+import { validatePasswordStrength } from "../utils/password.ts";
+import { User } from "../models/index.ts";
+import logger from "../config/logger.ts";
 import { Op } from "sequelize";
 import {
   ValidationError,
@@ -8,61 +8,10 @@ import {
   NotFoundError,
   DatabaseError,
   AuthorizationError,
-} from "../utils/standardErrors.js";
-import { createControllerError } from "../middleware/errorHandler.js";
-
-/**
- * Convert snake_case database fields to camelCase for frontend
- */
-export const mapUserFieldsToFrontend = (userData) => {
-  if (!userData) return userData;
-
-  const mapped = { ...userData };
-
-  // Map snake_case to camelCase
-  if (mapped.kd_kanwil !== undefined) {
-    mapped.kdkanwil = mapped.kd_kanwil;
-    delete mapped.kd_kanwil;
-  }
-  if (mapped.nm_kanwil !== undefined) {
-    mapped.nmkanwil = mapped.nm_kanwil;
-    delete mapped.nm_kanwil;
-  }
-  if (mapped.kd_kppn !== undefined) {
-    mapped.kdkppn = mapped.kd_kppn;
-    delete mapped.kd_kppn;
-  }
-  if (mapped.nm_kppn !== undefined) {
-    mapped.nmkppn = mapped.nm_kppn;
-    delete mapped.nm_kppn;
-  }
-  if (mapped.limit_kode_ba !== undefined) {
-    mapped.limitKodeBA = mapped.limit_kode_ba;
-    delete mapped.limit_kode_ba;
-  }
-  if (mapped.last_login !== undefined) {
-    mapped.lastLogin = mapped.last_login;
-    delete mapped.last_login;
-  }
-  if (mapped.login_attempts !== undefined) {
-    mapped.loginAttempts = mapped.login_attempts;
-    delete mapped.login_attempts;
-  }
-  if (mapped.locked_until !== undefined) {
-    mapped.lockedUntil = mapped.locked_until;
-    delete mapped.locked_until;
-  }
-  if (mapped.created_at !== undefined) {
-    mapped.createdAt = mapped.created_at;
-    delete mapped.created_at;
-  }
-  if (mapped.updated_at !== undefined) {
-    mapped.updatedAt = mapped.updated_at;
-    delete mapped.updated_at;
-  }
-
-  return mapped;
-};
+} from "../utils/standardErrors.ts";
+import { handleControllerError, createControllerError } from "../utils/controllerHelpers.js";
+import { mapUserFieldsToFrontend, mapUserFieldsToDatabase, mapUserArrayToFrontend } from "../utils/fieldMapper.js";
+import { sendSuccess, sendCreated, sendNoContent } from "../utils/responseHelpers.js";
 
 /**
  * Get all users
@@ -88,14 +37,10 @@ export const getAllUsers = async (req, res) => {
     });
 
     // Convert to JSON (automatically removes passwords) and map fields to frontend format
-    const userData = users.map((user) => mapUserFieldsToFrontend(user.toJSON()));
+    const userData = mapUserArrayToFrontend(users.map(user => user.toJSON()));
 
-    return res.status(200).json({
-      success: true,
-      data: userData,
-    });
+    return sendSuccess(res, userData);
   } catch (error) {
-    logger.error(`Get all users error: ${error.message}`);
     throw createControllerError(error, "Failed to retrieve users");
   }
 };
@@ -125,12 +70,8 @@ export const getAdminUsers = async (req, res) => {
       };
     });
 
-    return res.status(200).json({
-      success: true,
-      data: userData,
-    });
+    return sendSuccess(res, userData);
   } catch (error) {
-    logger.error(`Get admin users error: ${error.message}`);
     throw createControllerError(error, "Failed to retrieve admin users");
   }
 };
@@ -150,12 +91,8 @@ export const getUserById = async (req, res) => {
     // Get user data without password and map fields to frontend format
     const userData = mapUserFieldsToFrontend(user.toJSON());
 
-    return res.status(200).json({
-      success: true,
-      data: userData,
-    });
+    return sendSuccess(res, userData);
   } catch (error) {
-    logger.error(`Get user by ID error: ${error.message}`);
     throw createControllerError(error, "Failed to retrieve user");
   }
 };
@@ -234,13 +171,8 @@ export const createUser = async (req, res) => {
 
     logger.info(`New user created: ${username} by ${req.user.username}`);
 
-    return res.status(201).json({
-      success: true,
-      message: "User created successfully",
-      data: userWithoutPassword,
-    });
+    return sendCreated(res, userWithoutPassword, "User created successfully");
   } catch (error) {
-    logger.error(`Create user error: ${error.message}`);
     if (error instanceof ValidationError) {
       throw error;
     }
@@ -268,27 +200,7 @@ export const updateUser = async (req, res) => {
     delete updates.createdAt;
 
     // Map camelCase frontend fields to snake_case database fields
-    const dbUpdates = { ...updates };
-    if (updates.kdkanwil !== undefined) {
-      dbUpdates.kd_kanwil = updates.kdkanwil;
-      delete dbUpdates.kdkanwil;
-    }
-    if (updates.nmkanwil !== undefined) {
-      dbUpdates.nm_kanwil = updates.nmkanwil;
-      delete dbUpdates.nmkanwil;
-    }
-    if (updates.kdkppn !== undefined) {
-      dbUpdates.kd_kppn = updates.kdkppn;
-      delete dbUpdates.kdkppn;
-    }
-    if (updates.nmkppn !== undefined) {
-      dbUpdates.nm_kppn = updates.nmkppn;
-      delete dbUpdates.nmkppn;
-    }
-    if (updates.limitKodeBA !== undefined) {
-      dbUpdates.limit_kode_ba = updates.limitKodeBA;
-      delete dbUpdates.limitKodeBA;
-    }
+    const dbUpdates = mapUserFieldsToDatabase(updates);
 
     // If updating username, check if it's already taken
     if (dbUpdates.username && dbUpdates.username !== existingUser.username) {
@@ -338,13 +250,8 @@ export const updateUser = async (req, res) => {
 
     logger.info(`User updated: ${existingUser.username} by ${req.user.username}`);
 
-    return res.status(200).json({
-      success: true,
-      message: "User updated successfully",
-      data: userWithoutPassword,
-    });
+    return sendSuccess(res, userWithoutPassword, "User updated successfully");
   } catch (error) {
-    logger.error(`Update user error: ${error.message}`);
     if (error instanceof ValidationError || error instanceof NotFoundError) {
       throw error;
     }
@@ -380,12 +287,8 @@ export const deleteUser = async (req, res) => {
 
     logger.info(`User deleted: ${user.username} by ${req.user.username}`);
 
-    return res.status(200).json({
-      success: true,
-      message: "User deleted successfully",
-    });
+    return sendNoContent(res);
   } catch (error) {
-    logger.error(`Delete user error: ${error.message}`);
     if (
       error instanceof ValidationError ||
       error instanceof NotFoundError ||
@@ -422,27 +325,7 @@ export const updateProfile = async (req, res) => {
     });
 
     // Map camelCase frontend fields to snake_case database fields
-    const dbUpdates = { ...filteredUpdates };
-    if (filteredUpdates.kdkanwil !== undefined) {
-      dbUpdates.kd_kanwil = filteredUpdates.kdkanwil;
-      delete dbUpdates.kdkanwil;
-    }
-    if (filteredUpdates.nmkanwil !== undefined) {
-      dbUpdates.nm_kanwil = filteredUpdates.nmkanwil;
-      delete dbUpdates.nmkanwil;
-    }
-    if (filteredUpdates.kdkppn !== undefined) {
-      dbUpdates.kd_kppn = filteredUpdates.kdkppn;
-      delete dbUpdates.kdkppn;
-    }
-    if (filteredUpdates.nmkppn !== undefined) {
-      dbUpdates.nm_kppn = filteredUpdates.nmkppn;
-      delete dbUpdates.nmkppn;
-    }
-    if (filteredUpdates.limitKodeBA !== undefined) {
-      dbUpdates.limit_kode_ba = filteredUpdates.limitKodeBA;
-      delete dbUpdates.limitKodeBA;
-    }
+    const dbUpdates = mapUserFieldsToDatabase(filteredUpdates);
 
     // Get current user
     const user = await User.findByPk(userId);
@@ -483,13 +366,8 @@ export const updateProfile = async (req, res) => {
 
     logger.info(`Profile updated: ${req.user.username}`);
 
-    return res.status(200).json({
-      success: true,
-      message: "Profile updated successfully",
-      data: userWithoutPassword,
-    });
+    return sendSuccess(res, userWithoutPassword, "Profile updated successfully");
   } catch (error) {
-    logger.error(`Update profile error: ${error.message}`);
     if (error instanceof ValidationError || error instanceof NotFoundError) {
       throw error;
     }

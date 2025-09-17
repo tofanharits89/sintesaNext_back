@@ -1,5 +1,7 @@
 import { SavedQueryService } from "../services/savedQueryService.js";
-import logger from "../config/logger.js";
+import logger from "../config/logger.ts";
+import { handleControllerError } from "../utils/controllerHelpers.js";
+import { sendSuccess, sendCreated, sendNoContent, sendError, sendNotFound } from "../utils/responseHelpers.js";
 
 /**
  * Controller for saved query operations
@@ -29,13 +31,9 @@ export class SavedQueryController {
 
       logger.info(`Saved query created successfully: ${savedQuery.id} by user: ${userId}`);
 
-      return res.status(201).json({
-        success: true,
-        message: "Query saved successfully",
-        data: savedQuery,
-      });
+      return sendCreated(res, savedQuery, "Query saved successfully");
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to save query");
+      return handleControllerError(res, error, "SavedQueryController.createQuery", "Failed to save query");
     }
   }
 
@@ -56,13 +54,9 @@ export class SavedQueryController {
 
       const result = await SavedQueryService.getUserQueries(userId, options);
 
-      return res.status(200).json({
-        success: true,
-        message: "Saved queries retrieved successfully",
-        data: result,
-      });
+      return sendSuccess(res, result, "Saved queries retrieved successfully");
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to retrieve saved queries");
+      return handleControllerError(res, error, "SavedQueryController.getUserQueries", "Failed to retrieve saved queries");
     }
   }
 
@@ -74,13 +68,9 @@ export class SavedQueryController {
       // The query is already attached to req.savedQuery by verifyQueryOwnership middleware
       const savedQuery = req.savedQuery;
 
-      return res.status(200).json({
-        success: true,
-        message: "Saved query retrieved successfully",
-        data: savedQuery,
-      });
+      return sendSuccess(res, savedQuery, "Saved query retrieved successfully");
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to retrieve saved query");
+      return handleControllerError(res, error, "SavedQueryController.getQueryById", "Failed to retrieve saved query");
     }
   }
 
@@ -101,22 +91,12 @@ export class SavedQueryController {
       const updatedQuery = await SavedQueryService.updateQuery(queryId, userId, updateData);
 
       if (!updatedQuery) {
-        return res.status(404).json({
-          success: false,
-          message: "Saved query not found or access denied",
-          error: {
-            code: "QUERY_NOT_FOUND",
-          },
-        });
+        return sendNotFound(res, "Saved query not found or access denied");
       }
 
-      return res.status(200).json({
-        success: true,
-        message: "Query updated successfully",
-        data: updatedQuery,
-      });
+      return sendSuccess(res, updatedQuery, "Query updated successfully");
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to update query");
+      return handleControllerError(res, error, "SavedQueryController.updateQuery", "Failed to update query");
     }
   }
 
@@ -131,18 +111,12 @@ export class SavedQueryController {
       const deleted = await SavedQueryService.deleteQuery(queryId, userId);
 
       if (!deleted) {
-        return res.status(404).json({
-          success: false,
-          message: "Saved query not found or access denied",
-          error: {
-            code: "QUERY_NOT_FOUND",
-          },
-        });
+        return sendNotFound(res, "Saved query not found or access denied");
       }
 
-      return res.status(204).send();
+      return sendNoContent(res);
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to delete query");
+      return handleControllerError(res, error, "SavedQueryController.deleteQuery", "Failed to delete query");
     }
   }
 
@@ -156,16 +130,12 @@ export class SavedQueryController {
 
       const deletedCount = await SavedQueryService.bulkDeleteQueries(queryIds, userId);
 
-      return res.status(200).json({
-        success: true,
-        message: `Successfully deleted ${deletedCount} queries`,
-        data: {
-          deletedCount,
-          requestedCount: queryIds.length,
-        },
-      });
+      return sendSuccess(res, {
+        deletedCount,
+        requestedCount: queryIds.length,
+      }, `Successfully deleted ${deletedCount} queries`);
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to delete queries");
+      return handleControllerError(res, error, "SavedQueryController.bulkDeleteQueries", "Failed to delete queries");
     }
   }
 
@@ -177,13 +147,9 @@ export class SavedQueryController {
       const userId = req.user.id;
       const stats = await SavedQueryService.getUserQueryStats(userId);
 
-      return res.status(200).json({
-        success: true,
-        message: "Query statistics retrieved successfully",
-        data: stats,
-      });
+      return sendSuccess(res, stats, "Query statistics retrieved successfully");
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to retrieve query statistics");
+      return handleControllerError(res, error, "SavedQueryController.getQueryStats", "Failed to retrieve query statistics");
     }
   }
 
@@ -197,13 +163,7 @@ export class SavedQueryController {
       const { excludeId, scope } = req.query;
 
       if (!name) {
-        return res.status(400).json({
-          success: false,
-          message: "Query name is required",
-          error: {
-            code: "MISSING_QUERY_NAME",
-          },
-        });
+        return sendError(res, "Query name is required", 400, "MISSING_QUERY_NAME");
       }
 
       const exists = await SavedQueryService.isNameExists(
@@ -213,91 +173,14 @@ export class SavedQueryController {
         scope?.toString().trim() || "general",
       );
 
-      return res.status(200).json({
-        success: true,
-        data: {
-          exists,
-          name: name.trim(),
-        },
+      return sendSuccess(res, {
+        exists,
+        name: name.trim(),
       });
     } catch (error) {
-      return SavedQueryController.handleError(res, error, "Failed to check query name");
+      return handleControllerError(res, error, "SavedQueryController.checkNameExists", "Failed to check query name");
     }
   }
 
-  /**
-   * Handle errors consistently across all controller methods
-   */
-  static handleError(res, error, defaultMessage) {
-    logger.error(`SavedQueryController error: ${error.message}`, {
-      stack: error.stack,
-      name: error.name,
-    });
 
-    // Handle specific database errors
-    if (error.name === "SequelizeUniqueConstraintError") {
-      return res.status(400).json({
-        success: false,
-        message: "A query with this name already exists",
-        error: {
-          code: "DUPLICATE_QUERY_NAME",
-          field: "name",
-        },
-      });
-    }
-
-    if (error.name === "SequelizeValidationError") {
-      return res.status(400).json({
-        success: false,
-        message: "Validation failed",
-        errors: error.errors.map((err) => ({
-          field: err.path,
-          message: err.message,
-          value: err.value,
-        })),
-      });
-    }
-
-    if (error.name === "SequelizeForeignKeyConstraintError") {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user reference",
-        error: {
-          code: "INVALID_USER_ID",
-        },
-      });
-    }
-
-    if (error.name === "SequelizeDatabaseError") {
-      return res.status(500).json({
-        success: false,
-        message: "Database operation failed",
-        error: {
-          code: "DATABASE_ERROR",
-        },
-      });
-    }
-
-    // Handle validation errors from express-validator
-    if (error.array && typeof error.array === "function") {
-      return res.status(400).json({
-        success: false,
-        message: "Validation failed",
-        errors: error.array().map((err) => ({
-          field: err.path || err.param,
-          message: err.msg,
-          value: err.value,
-        })),
-      });
-    }
-
-    // Default error response
-    return res.status(500).json({
-      success: false,
-      message: defaultMessage,
-      error: {
-        code: "INTERNAL_SERVER_ERROR",
-      },
-    });
-  }
 }
