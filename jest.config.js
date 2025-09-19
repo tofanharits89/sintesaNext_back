@@ -61,7 +61,7 @@ export default {
       }
     : undefined,
   testMatch: ["**/tests/**/*.test.js", "**/__tests__/**/*.test.js"],
-  testPathIgnorePatterns: ["/node_modules/", "/coverage/"],
+  testPathIgnorePatterns: ["/node_modules/", "/coverage/", "/dist/"],
   setupFilesAfterEnv: ["<rootDir>/tests/setup.js"],
   testTimeout: 30000, // 30 seconds for integration tests
   verbose: true,

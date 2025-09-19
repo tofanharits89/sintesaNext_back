@@ -1,5 +1,5 @@
 import express from "express";
-import { SavedQueryController } from "../controllers/savedQueryController.js";
+import { SavedQueryController } from "../controllers/savedQuery.controller.js";
 import {
   validateCreateSavedQuery,
   validateUpdateSavedQuery,

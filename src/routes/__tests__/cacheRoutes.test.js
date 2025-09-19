@@ -1,17 +1,17 @@
-const request = require('supertest');
-const express = require('express');
-const cacheRoutes = require('../cacheRoutes');
-const { getCacheWarmingStats, triggerCacheWarming } = require('../../services/cacheWarmingService');
-const NodeCache = require('node-cache');
+import { jest, describe, it, beforeEach, expect } from '@jest/globals';
+import request from 'supertest';
+import express from 'express';
 
-// Mock dependencies
-jest.mock('../../services/cacheWarmingService');
-jest.mock('node-cache');
-jest.mock('../../config/logger', () => ({
-  info: jest.fn(),
-  error: jest.fn(),
-  warn: jest.fn()
+// ESM mocks must be set up before importing module under test
+await jest.unstable_mockModule('node-cache', () => ({ default: jest.fn() }));
+await jest.unstable_mockModule('../../config/logger.js', () => ({
+  default: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() }
 }));
+// Allow service functions to be spied/mocked
+const serviceModule = await import('../../services/cacheWarmingService.js');
+const { getCacheWarmingStats, triggerCacheWarming } = serviceModule;
+const NodeCache = (await import('node-cache')).default;
+const cacheRoutes = (await import('../cacheRoutes.js')).default;
 
 // Mock middleware
 const mockAuthMiddleware = (req, res, next) => {

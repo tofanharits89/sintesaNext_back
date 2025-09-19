@@ -8,7 +8,7 @@ import {
   getRealisasiKLPaguTerbesar,
   getPersentaseRealisasiKL,
   getRealisasiKLPerFungsi,
-} from "../controllers/dashboardController.js";
+} from "../controllers/dashboard.controller.js";
 import { dailyPrivateAlignedCache } from "../middleware/cacheMiddleware.js";
 
 const router = express.Router();

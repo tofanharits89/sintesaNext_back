@@ -92,7 +92,7 @@ router.get("/detailed", async (req: any, res: any) => {
 
     // Test database connection if available
     try {
-      const { sequelize } = await import("../config/database.js");
+      const sequelize = (await import("../config/sequelize.js")).default as any;
       await sequelize.authenticate();
       healthData.services.database = "operational";
       (logger as any).debug("Database health check passed");

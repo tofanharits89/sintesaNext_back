@@ -107,23 +107,33 @@ export class AuthRecoveryManager {
     try {
       const refreshToken = this.extractRefreshToken(request);
       if (!refreshToken) return { success: false, reason: "No refresh token available" };
-      const refreshResult: any = await verifyRefreshToken(refreshToken);
-      if (!refreshResult.valid) return { success: false, reason: "Invalid refresh token" };
+      const refreshResult: any = await verifyRefreshToken(refreshToken as any);
+      if (!refreshResult?.valid) return { success: false, reason: "Invalid refresh token" };
+      // Derive user shape defensively from various possible return formats
+      const rr: any = refreshResult;
+      const rrUser: any =
+        rr.user ||
+        rr.payload?.user ||
+        {
+          id: rr.userId ?? rr.payload?.userId ?? rr.payload?.id,
+          username: rr.username ?? rr.payload?.username,
+          role: rr.role ?? rr.payload?.role,
+        };
       const access = await generateAccessToken({
-        id: refreshResult.user.id,
-        username: refreshResult.user.username,
-        role: refreshResult.user.role,
-      });
+        id: rrUser.id,
+        username: rrUser?.username,
+        role: rrUser?.role,
+      } as any);
       const refresh = await generateRefreshToken({
-        id: refreshResult.user.id,
-        username: refreshResult.user.username,
-        role: refreshResult.user.role,
-      });
+        id: rrUser.id,
+        username: rrUser?.username,
+        role: rrUser?.role,
+      } as any);
       const newTokens = { accessToken: access.token, refreshToken: refresh.token };
       return {
         success: true,
         strategy: "TOKEN_REFRESH",
-        user: refreshResult.user,
+        user: rrUser,
         tokens: newTokens,
         source: "refresh",
       };

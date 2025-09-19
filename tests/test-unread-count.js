@@ -360,7 +360,9 @@ async function runUnreadCountTest() {
         socket.disconnect();
       }
     });
-    process.exit(0);
+    if (typeof process.env.JEST_WORKER_ID === 'undefined') {
+      process.exit(0);
+    }
   }
 }
 

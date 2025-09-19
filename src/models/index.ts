@@ -40,11 +40,22 @@ ConversationParticipant.belongsTo(Conversation, {
   onDelete: "CASCADE",
 });
 
+// Conversation -> User (BelongsTo aliases for participant1 and participant2)
+Conversation.belongsTo(User, {
+  foreignKey: "participant1_id",
+  as: "user1",
+  onDelete: "CASCADE",
+});
+Conversation.belongsTo(User, {
+  foreignKey: "participant2_id",
+  as: "user2",
+  onDelete: "CASCADE",
+});
+
 // User -> ConversationParticipant (One to Many)
 User.hasMany(ConversationParticipant, {
   foreignKey: "user_id",
   as: "conversationParticipants",
-  onDelete: "CASCADE",
 });
 ConversationParticipant.belongsTo(User, {
   foreignKey: "user_id",

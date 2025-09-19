@@ -91,8 +91,8 @@ router.get("/status", authenticate, async (req: any, res: any) => {
     }
 
     const validation = await validateToken(token);
-    if (!validation.valid) {
-      return res.status(401).json({ success: false, error: "Invalid authentication token", details: validation.error });
+    if (!(validation as any).valid) {
+      return res.status(401).json({ success: false, error: "Invalid authentication token", details: (validation as any).error });
     }
 
     const decoded: any = jwt.decode(token, { complete: true });
@@ -160,7 +160,7 @@ router.post("/validate-token", async (req: any, res: any) => {
         username: payload.username,
       };
     } else {
-      response.error = validation.error;
+      response.error = (validation as any).error;
       (response as any).errorType = (validation as any).errorType;
     }
 

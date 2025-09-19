@@ -4,7 +4,7 @@ import {
   getLoginHistory,
   recordMenuUsage,
   getTopMenuUsage,
-} from "../controllers/analyticsController.js";
+} from "../controllers/analytics.controller.js";
 import { authenticate } from "../middleware/auth.js";
 import { requireRole } from "../middleware/authorize.js";
 

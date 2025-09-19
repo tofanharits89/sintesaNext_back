@@ -1,13 +1,14 @@
-const { BackendCacheWarmer, initializeBackendCacheWarming, getCacheWarmingStats, triggerCacheWarming } = require('../cacheWarmingService');
-const NodeCache = require('node-cache');
-
-// Mock dependencies
-jest.mock('node-cache');
-jest.mock('../../config/logger', () => ({
-  info: jest.fn(),
-  error: jest.fn(),
-  warn: jest.fn()
+import { jest } from '@jest/globals';
+// Hoisted ESM mocks
+await jest.unstable_mockModule('node-cache', () => ({ default: jest.fn() }));
+await jest.unstable_mockModule('../../config/logger.js', () => ({
+  default: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() }
 }));
+// Import after mocking
+const { BackendCacheWarmer, initializeBackendCacheWarming, getCacheWarmingStats, triggerCacheWarming } = await import('../cacheWarmingService.js');
+const NodeCache = (await import('node-cache')).default;
+
+// Mocks handled by unstable_mockModule above
 
 // Mock fetch
 global.fetch = jest.fn();

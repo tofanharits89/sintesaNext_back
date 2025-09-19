@@ -83,8 +83,11 @@ export class ConflictError extends StandardError {
 }
 
 export class RateLimitError extends StandardError {
-  constructor(message = "Too many requests", details: ErrorDetails | null = null) {
+  retryAfter?: number;
+
+  constructor(message = "Too many requests", details: ErrorDetails | null = null, retryAfter?: number) {
     super(message, "RATE_LIMIT_ERROR", "rate_limit", 429, details);
+    this.retryAfter = retryAfter;
   }
 }
 
