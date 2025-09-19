@@ -15,10 +15,10 @@ export const withTransaction = async <T>(
   operation: (transaction: Transaction) => Promise<T> | T,
   options: any = {}
 ): Promise<T> => {
-  const transaction = await sequelize.transaction({
+  const transaction = (await (sequelize as any).transaction({
     isolationLevel: options.isolationLevel || Transaction.ISOLATION_LEVELS.READ_COMMITTED,
     ...options,
-  });
+  })) as Transaction;
 
   const txId = (transaction as any).id;
 

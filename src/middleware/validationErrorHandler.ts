@@ -90,15 +90,14 @@ export function quickValidationCheck(req: any, res: any, next: any) {
     });
 
     const errorResponse: any = createErrorResponse(
-      userFriendlyError.message,
-      "VALIDATION_ERROR",
+      "validation",
+      (userFriendlyError as any)?.error?.message || primaryError.msg,
       {
-        type: "validation",
         field: primaryError.path || primaryError.param,
         validationErrors: validationErrors,
         errorCount: validationErrors.length,
+        requestId: req.id,
       },
-      req.id,
     );
 
     errorResponse.path = req.originalUrl || req.path;

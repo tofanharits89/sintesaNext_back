@@ -105,10 +105,10 @@ class JWTAuthStrategy extends AuthStrategy {
   constructor() {
     super("JWT", 100);
   }
-  canHandle(request: any) {
+  canHandle(request: any, _context: any = {}) {
     return !!(request.headers?.authorization || request.cookies?.accessToken);
   }
-  async authenticate(request: any) {
+  async authenticate(request: any, _context: any = {}): Promise<any> {
     authLog.info("Attempting JWT authentication", {
       hasAuthHeader: !!request.headers?.authorization,
       hasCookie: !!request.cookies?.accessToken,
@@ -143,7 +143,7 @@ class JWTAuthStrategy extends AuthStrategy {
       if (error instanceof AuthenticationError) throw error;
       throw new AuthenticationError(
         AUTH_ERROR_CATEGORIES.TOKEN_ISSUES,
-        TOKEN_ERROR_TYPES.VERIFICATION_FAILED,
+        TOKEN_ERROR_TYPES.INVALID,
         `JWT authentication failed: ${error?.message}`,
         { originalError: error?.message },
       );
@@ -158,7 +158,7 @@ class GuestAuthStrategy extends AuthStrategy {
   canHandle(_req: any, context: any = {}) {
     return context.allowGuest === true;
   }
-  async authenticate(_req: any, context: any = {}) {
+  async authenticate(_req: any, context: any = {}): Promise<any> {
     authLog.info("Using guest authentication");
     const guestUser = {
       id: "guest",
@@ -177,7 +177,7 @@ class ApiKeyAuthStrategy extends AuthStrategy {
   canHandle(request: any, context: any = {}) {
     return !!(request.headers?.["x-api-key"] && context.allowApiKey);
   }
-  async authenticate(request: any, context: any = {}) {
+  async authenticate(request: any, context: any = {}): Promise<any> {
     const apiKey = request.headers["x-api-key"];
     const validApiKeys = context.validApiKeys || process.env.VALID_API_KEYS?.split(",") || [];
     authLog.info("Attempting API key authentication", {

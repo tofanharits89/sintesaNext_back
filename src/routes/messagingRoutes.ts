@@ -8,7 +8,7 @@ import {
   markAsRead,
   getUnreadCount,
   checkUnreadConsistency,
-} from "../controllers/messagingController.js";
+} from "../controllers/messaging.controller.js";
 
 const router = express.Router();
 

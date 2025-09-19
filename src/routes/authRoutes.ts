@@ -8,7 +8,7 @@ import {
   verifyToken,
   verifyAuthFast,
   validateSessionLight,
-} from "../controllers/authController.js";
+} from "../controllers/auth.controller.js";
 import { authenticate, optionalAuthenticate } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 
@@ -44,6 +44,8 @@ const refreshLimiter = rateLimit({
 // Public routes
 router.post("/login", noCache(), loginLimiter, asyncHandler(login));
 router.post("/refresh-token", noCache(), refreshLimiter, refreshToken);
+// Alias for frontend compatibility: POST /api/auth/refresh
+router.post("/refresh", noCache(), refreshLimiter, refreshToken);
 // Lightweight session validation for middleware (no DB session lookup)
 router.get("/session/validate", noCache(), (req: any, res: any) => validateSessionLight(req, res));
 
@@ -57,4 +59,3 @@ router.get("/verify", noCache(), authenticate, verifyToken);
 router.get("/verify-fast", noCache(), verifyAuthFast);
 
 export default router;
-

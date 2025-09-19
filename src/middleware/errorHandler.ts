@@ -34,17 +34,18 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
     details: standardError.details,
   });
 
+  const friendlyMessage = (userFriendlyError as any)?.message ?? (userFriendlyError as any)?.error?.message ?? standardError.message;
   const errorResponse: any = createErrorResponse(
-    userFriendlyError.message,
-    standardError.code,
+    standardError.type,
+    friendlyMessage,
     {
-      type: standardError.type,
+      code: standardError.code,
+      requestId: standardError.requestId,
       ...(standardError.field && { field: standardError.field }),
       ...(process.env.NODE_ENV !== "production" &&
         standardError.details && { details: standardError.details }),
       ...(process.env.NODE_ENV !== "production" && { stack: (standardError as any).stack }),
     },
-    standardError.requestId,
   );
 
   errorResponse.path = req.originalUrl || req.path;

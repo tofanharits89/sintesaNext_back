@@ -34,7 +34,7 @@ import userRoutes from "./routes/userRoutes.js";
 import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
-import sessionRoutes from "./routes/sessionRoutes.js";
+import sessionRoutes from "./routes/session.routes.js";
 
 import carisatkerRoutes from "./routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
@@ -45,7 +45,7 @@ import dashboardRoutes from "./routes/dashboardRoutes.js";
 import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
 
 // Import Socket.IO handlers
-import { initializeSocket } from "./socket/socketHandlers.js";
+import { initializeSocket } from "./socket/socket.handlers.js";
 
 // Load environment variables (quiet to suppress console tips)
 dotenv.config({ quiet: true });

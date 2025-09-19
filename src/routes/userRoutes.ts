@@ -7,7 +7,7 @@ import {
   deleteUser,
   updateProfile,
   getAdminUsers,
-} from "../controllers/userController.js";
+} from "../controllers/user.controller.js";
 import { mapUserFieldsToFrontend } from "../utils/fieldMapper.js";
 import { authenticate } from "../middleware/auth.js";
 import { authorize, requireRole, authorizeOwnerOrAdmin } from "../middleware/authorize.js";

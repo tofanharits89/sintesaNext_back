@@ -1,10 +1,17 @@
-const request = require('supertest');
-const express = require('express');
-const NodeCache = require('node-cache');
-const { cacheMiddleware, invalidateCache, cleanupExpiredCache } = require('../cacheMiddleware');
+import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import request from 'supertest';
+import express from 'express';
 
-// Mock NodeCache
-jest.mock('node-cache');
+// Mock NodeCache and logger for ESM
+await jest.unstable_mockModule('node-cache', () => ({ default: jest.fn() }));
+await jest.unstable_mockModule('../../config/logger.js', () => ({
+  default: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() },
+}));
+
+const NodeCache = (await import('node-cache')).default;
+const cacheModule = await import('../cacheMiddleware.js');
+const cacheMiddleware = cacheModule.default || cacheModule.cacheMiddleware;
+const { invalidateCache, cleanupExpiredCache } = cacheModule;
 
 describe('Cache Middleware', () => {
   let app;

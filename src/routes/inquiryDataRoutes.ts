@@ -1,6 +1,6 @@
 import express from "express";
 import { authenticate } from "../middleware/auth.js";
-import { postInquiryQuery, getInquiryHealth } from "../controllers/inquiryDataController.js";
+import { postInquiryQuery, getInquiryHealth } from "../controllers/inquiryData.controller.js";
 
 const router = express.Router();
 

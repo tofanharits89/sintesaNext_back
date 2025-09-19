@@ -48,9 +48,13 @@ export const validateBulkDelete = [
     .notEmpty().withMessage("Query IDs are required")
     .isArray({ min: 1, max: 50 }).withMessage("Query IDs must be an array with 1-50 items")
     .custom((value: any[]) => {
+      const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/;
       for (const id of value) {
         if (typeof id !== "string" || id.length === 0) {
           throw new Error("Each query ID must be a non-empty string");
+        }
+        if (!uuidRegex.test(id)) {
+          throw new Error("Each query ID must be a valid UUID");
         }
       }
       return true;
@@ -71,7 +75,9 @@ export const validateUniqueQueryName = async (req: any, res: any, next: any) => 
     let scope = (req.body && typeof req.body.scope === "string" && req.body.scope.trim()) || undefined;
     if (!scope && queryId) {
       const existing = await SavedQuery.findByPk(queryId);
-      scope = existing?.scope;
+      // Cast to any to read instance attribute 'scope' (avoid clash with static Model.scope)
+      const existingAny = existing as any;
+      scope = (existingAny?.scope as string | undefined);
     }
     if (!scope) scope = "general";
 

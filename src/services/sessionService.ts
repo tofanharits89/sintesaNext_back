@@ -9,7 +9,7 @@ import { sha256Hex } from "../utils/tokenHash.js";
 import { Op } from "sequelize";
 import logger from "../config/logger.js";
 import NodeCache from "node-cache";
-import { getSocketInstance } from "../socket/socketHandlers.js";
+import { getSocketInstance } from "../socket/socket.handlers.js";
 
 // Types
 interface SessionCacheStats {
@@ -156,10 +156,11 @@ export class SessionService {
         ],
       });
 
+      const s: any = session as any;
       const result = {
-        valid: !!(session && session.user && session.user.status === "active"),
-        userId: session?.user?.id,
-        role: session?.user?.role,
+        valid: !!(s && s.user && s.user.status === "active"),
+        userId: s?.user?.id,
+        role: s?.user?.role,
       };
 
       // Cache auth result for 30 seconds
@@ -601,8 +602,8 @@ export class SessionService {
       // Get SocketCore instance to check active connections
       let socketCore: any = null;
       try {
-        const { socketCore: socketCoreInstance } = await import("../socket/core/SocketCore.js");
-        socketCore = socketCoreInstance;
+        const socketCoreMod: any = await import("../socket/core/SocketCore.js");
+        socketCore = socketCoreMod?.socketCore || null;
         if (socketCore && socketCore.getIO()) {
           logger.debug("SocketCore loaded successfully for session cleanup");
         } else {
@@ -764,14 +765,7 @@ export class SessionService {
     }
   }
 
-  /**
-   * Clear all session cache
-   */
-  static clearCache(): void {
-    sessionCache.flushAll();
-    cacheStats = { hits: 0, misses: 0, sets: 0, deletes: 0 };
-    logger.info("Session cache cleared");
-  }
+  
 }
 
 /**

@@ -1,5 +1,11 @@
 // Global test setup
 import { jest } from "@jest/globals";
+// Expose jest on global for tests that assume a CommonJS global 'jest'
+// This ensures files that use `jest.mock()` without importing from @jest/globals work.
+if (!global.jest) {
+  // eslint-disable-next-line no-undef
+  global.jest = jest;
+}
 import fs from "fs";
 import path from "path";
 import jwt from "jsonwebtoken";
@@ -123,6 +129,11 @@ if (process.env.NODE_ENV === "test") {
 // Global error handler for unhandled promises
 process.on("unhandledRejection", (reason, promise) => {
   console.error("Unhandled Rejection at:", promise, "reason:", reason);
+});
+
+// Surface uncaught exceptions (e.g., thrown during module load)
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught Exception:", err);
 });
 
 // Cleanup function for tests

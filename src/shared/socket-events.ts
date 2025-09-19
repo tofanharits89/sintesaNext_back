@@ -79,6 +79,10 @@ export const SOCKET_EVENTS = {
   NOTIFICATION_CREATED: "notification:created",
   NOTIFICATION_ERROR: "notification:error",
 
+  // Legacy aliases for backward compatibility with JS services
+  NEW_MESSAGE_NOTIFICATION: "notification:new-message",
+  USER_PRESENCE_CHANGED: "user:presence-changed",
+
   // Data Subscription Events
   DATA_SUBSCRIBE: "data:subscribe",
   DATA_SUBSCRIBED: "data:subscribed",

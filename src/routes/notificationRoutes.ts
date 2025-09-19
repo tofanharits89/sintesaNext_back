@@ -8,7 +8,7 @@ import {
   markAllAsRead,
   createNotification,
   deleteNotification,
-} from "../controllers/notificationController.js";
+} from "../controllers/notification.controller.js";
 
 const router = express.Router();
 
