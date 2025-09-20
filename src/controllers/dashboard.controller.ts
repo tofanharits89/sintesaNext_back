@@ -121,7 +121,24 @@ export const getQuickStats = async (req: Request, res: Response) => {
       secondsUntilNextJakartaRollover(5),
     );
 
-    return sendSuccess(res, (result as any).data, "Success", 200, (result as any).cached ? { cached: true } : {});
+    // Set meta headers for Next proxy so UI can show "Terakhir diperbarui"
+    try {
+      const ttlSeconds = secondsUntilNextJakartaRollover(5);
+      const nowUtcMs = Date.now();
+      const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+      const jakartaIso = new Date(nowUtcMs + 7 * 3600 * 1000).toISOString(); // UTC+7
+      (res as any).setHeader?.("x-as-of-jakarta", jakartaIso);
+      (res as any).setHeader?.("x-cache-expires-at-utc", expiresUtcIso);
+      (res as any).setHeader?.("x-cache-maxage", String(ttlSeconds));
+    } catch {}
+
+    return sendSuccess(
+      res,
+      (result as any).data,
+      "Success",
+      200,
+      (result as any).cached ? { cached: true } : {}
+    );
   } catch (error: any) {
     logger.error(`Error fetching dashboard quick stats: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);
@@ -138,7 +155,22 @@ export const getQuickStats = async (req: Request, res: Response) => {
 
     logger.warn("Returning mock data due to database error");
 
-    return sendSuccessWithWarning(res, mockStats, "Using mock data due to database connection issues");
+    // Even on fallback, provide meta headers so UI can still show last update time
+    try {
+      const ttlSeconds = secondsUntilNextJakartaRollover(5);
+      const nowUtcMs = Date.now();
+      const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+      const jakartaIso = new Date(nowUtcMs + 7 * 3600 * 1000).toISOString();
+      (res as any).setHeader?.("x-as-of-jakarta", jakartaIso);
+      (res as any).setHeader?.("x-cache-expires-at-utc", expiresUtcIso);
+      (res as any).setHeader?.("x-cache-maxage", String(ttlSeconds));
+    } catch {}
+
+    return sendSuccessWithWarning(
+      res,
+      mockStats,
+      "Using mock data due to database connection issues"
+    );
   }
 };
 

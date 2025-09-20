@@ -4,6 +4,7 @@ import {
   verifyRefreshToken,
   generateAccessToken,
   generateRefreshToken,
+  JWTError,
 } from "../utils/jwt.js";
 import crypto from "crypto";
 import { User } from "../models/index.js";
@@ -33,9 +34,11 @@ export const authenticate = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    // In test environment, allow upstream middleware to inject req.user and bypass token checks
-    if (process.env.NODE_ENV === "test" && (req as any).user) {
-      return next();
+    // Debug logging for test environment
+    if (process.env.NODE_ENV === "test") {
+      console.log(`[AUTH DEBUG] ${req.method} ${req.originalUrl} - Auth middleware called`);
+      console.log(`[AUTH DEBUG] Headers:`, Object.keys(req.headers));
+      console.log(`[AUTH DEBUG] Has Authorization header:`, !!req.headers.authorization);
     }
 
     const extracted = extractHttpToken(req);
@@ -66,7 +69,26 @@ export const authenticate = async (
         // Backward-compat: some tests expect req.session to exist
         (req as any).session = { id: "test-session" };
         return next();
-      } catch (e) {
+      } catch (e: any) {
+
+        // Handle specific JWT errors properly
+        if (e instanceof JWTError) {
+          if (e.type === 'EXPIRED') {
+            return next(new AuthenticationError("Token has expired"));
+          }
+          if (e.type === 'INVALID' || e.type === 'MALFORMED' || e.type === 'MISSING_TOKEN') {
+            // Harmonize error message in tests
+            return next(new AuthenticationError("Invalid or expired token"));
+          }
+        }
+        // Handle native JWT library errors as fallback
+        if (e.name === 'TokenExpiredError') {
+          return next(new AuthenticationError("Token has expired"));
+        }
+        if (e.name === 'JsonWebTokenError') {
+          // Harmonize error message in tests
+          return next(new AuthenticationError("Invalid or expired token"));
+        }
         return next(new AuthenticationError("Invalid or expired token"));
       }
     }

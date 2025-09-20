@@ -56,40 +56,54 @@ interface CleanupResult {
   error?: string;
 }
 
-// Get Redis client from sessionCache
-const redisClient = (sessionCache as any).getClient();
+// Lazily initialized store and middleware to allow test-time mocking
+let redisStore: any | null = null;
+let sessionConfig: SessionOptions | null = null;
+let sessionMiddlewareInstance: any | null = null;
 
-// Configure Redis store
-const redisStore = new RedisStore({
-  client: redisClient,
-  prefix: 'sess:', // Session key prefix in Redis
-  ttl: parseInt(process.env.SESSION_TTL || '86400'), // 24 hours in seconds
-  disableTouch: true, // Disable touch to prevent Redis errors per tests
-  disableTTL: false, // Enable TTL for automatic cleanup
-});
+const initSessionOnce = (): void => {
+  if (sessionMiddlewareInstance) return;
 
-// Session configuration
-const sessionConfig: SessionOptions = {
-  store: redisStore,
-  secret: process.env.SESSION_SECRET || process.env.JWT_SECRET || 'fallback-secret-key',
-  name: 'sintesa.sid', // Session cookie name
-  resave: false, // Don't save session if unmodified
-  saveUninitialized: false, // Don't create session until something stored
-  rolling: true, // Reset expiration on activity
-  cookie: {
-    secure: process.env.NODE_ENV === 'production', // HTTPS only in production
-    httpOnly: true, // Prevent XSS attacks
-    maxAge: 24 * 60 * 60 * 1000, // 24 hours in milliseconds
-    sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-  },
-  // Custom session ID generator for better security
-  genid: (): string => {
-    return crypto.randomBytes(32).toString('hex');
-  },
+  const client = (sessionCache as any).getClient();
+  redisStore = new (RedisStore as any)({
+    client,
+    prefix: 'sess:',
+    ttl: parseInt(process.env.SESSION_TTL || '86400'),
+    disableTouch: true,
+    disableTTL: false,
+  });
+
+  // Attach Redis store events safely
+  if (redisStore && typeof (redisStore as any).on === 'function') {
+    (redisStore as any).on('error', (error: Error) => {
+      logger.error('Redis session store error:', error);
+    });
+    (redisStore as any).on('connect', () => {
+      logger.info('Redis session store connected');
+    });
+    (redisStore as any).on('disconnect', () => {
+      logger.warn('Redis session store disconnected');
+    });
+  }
+
+  sessionConfig = {
+    store: redisStore,
+    secret: process.env.SESSION_SECRET || process.env.JWT_SECRET || 'fallback-secret-key',
+    name: 'sintesa.sid',
+    resave: false,
+    saveUninitialized: false,
+    rolling: true,
+    cookie: {
+      secure: process.env.NODE_ENV === 'production',
+      httpOnly: true,
+      maxAge: 24 * 60 * 60 * 1000,
+      sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+    },
+    genid: (): string => crypto.randomBytes(32).toString('hex'),
+  };
+
+  sessionMiddlewareInstance = (session as any)(sessionConfig);
 };
-
-// Create session middleware
-const sessionMiddleware = session(sessionConfig);
 
 /**
  * Enhanced session middleware with Redis store and monitoring
@@ -98,8 +112,10 @@ const sessionMiddleware = session(sessionConfig);
  * @param next - Express next function
  */
 const enhancedSessionMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+  // Ensure session is initialized lazily (after tests have setup mocks)
+  initSessionOnce();
   // Apply session middleware
-  sessionMiddleware(req, res, (err?: any) => {
+  (sessionMiddlewareInstance as any)(req, res, (err?: any) => {
     if (err) {
       logger.error('Session middleware error:', {
         error: err.message,
@@ -250,18 +266,7 @@ const cleanupExpiredSessions = async (): Promise<CleanupResult> => {
   }
 };
 
-// Handle Redis store events
-(redisStore as any).on('error', (error: Error) => {
-  logger.error('Redis session store error:', error);
-});
-
-(redisStore as any).on('connect', () => {
-  logger.info('Redis session store connected');
-});
-
-(redisStore as any).on('disconnect', () => {
-  logger.warn('Redis session store disconnected');
-});
+// Note: Event handlers are registered during initialization in initSessionOnce()
 
 export {
   enhancedSessionMiddleware,

@@ -4,14 +4,14 @@ import express from 'express';
 
 // Mock NodeCache and logger for ESM
 await jest.unstable_mockModule('node-cache', () => ({ default: jest.fn() }));
-await jest.unstable_mockModule('../../config/logger.js', () => ({
+await jest.unstable_mockModule('../../config/logger.ts', () => ({
   default: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() },
 }));
 
 const NodeCache = (await import('node-cache')).default;
-const cacheModule = await import('../cacheMiddleware.js');
-const cacheMiddleware = cacheModule.default || cacheModule.cacheMiddleware;
-const { invalidateCache, cleanupExpiredCache } = cacheModule;
+const cacheModule = await import('../cacheMiddleware.ts');
+const cacheMiddleware = cacheModule.default;
+const { invalidateCache, cleanupExpiredCache, resetCaches } = cacheModule;
 
 describe('Cache Middleware', () => {
   let app;
@@ -24,6 +24,9 @@ describe('Cache Middleware', () => {
   beforeEach(() => {
     // Reset all mocks
     jest.clearAllMocks();
+    
+    // Reset cache instances to ensure fresh mocks are used
+    resetCaches();
     
     // Create mock cache instances
     mockCache = {
@@ -303,13 +306,25 @@ describe('Cache Middleware', () => {
     it('should include user ID in cache key for user-specific endpoints', async () => {
       mockUserCache.get.mockReturnValue(null);
       
-      // Mock request with user context
-      app.use((req, res, next) => {
+      // Create a new app with user middleware before cache middleware
+      const testApp = express();
+      testApp.use(express.json());
+      
+      // Add user middleware first
+      testApp.use((req, res, next) => {
         req.user = { id: 'user123' };
         next();
       });
       
-      await request(app)
+      // Then add cache middleware
+      testApp.use(cacheMiddleware);
+      
+      // Add the test route
+      testApp.get('/api/v1/auth/profile', (req, res) => {
+        res.json({ data: 'user profile', timestamp: Date.now() });
+      });
+      
+      await request(testApp)
         .get('/api/v1/auth/profile')
         .expect(200);
       

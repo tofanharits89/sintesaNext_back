@@ -38,6 +38,13 @@ async function getAvailableAttributes(): Promise<string[]> {
  */
 export const getAllCarisatker = async (req: Request | any, res: Response | any) => {
   try {
+    // Debug logging for test environment
+    if (process.env.NODE_ENV === "test") {
+      console.log(`[CONTROLLER DEBUG] getAllCarisatker called`);
+      console.log(`[CONTROLLER DEBUG] req.user:`, (req as any).user ? 'exists' : 'undefined');
+      console.log(`[CONTROLLER DEBUG] Headers:`, Object.keys(req.headers));
+    }
+
     const { search, limit = 20 } = req.query || {};
 
     // Build where clause for search

@@ -62,6 +62,9 @@ export default {
     : undefined,
   testMatch: ["**/tests/**/*.test.js", "**/__tests__/**/*.test.js"],
   testPathIgnorePatterns: ["/node_modules/", "/coverage/", "/dist/"],
+  transformIgnorePatterns: [
+    "node_modules/(?!(node-fetch|fetch-blob|data-uri-to-buffer|formdata-polyfill)/)"
+  ],
   setupFilesAfterEnv: ["<rootDir>/tests/setup.js"],
   testTimeout: 30000, // 30 seconds for integration tests
   verbose: true,

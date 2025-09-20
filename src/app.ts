@@ -263,8 +263,21 @@ app.use((req, res, next) => {
   next();
 });
 
-// Apply cache middleware to API routes
-app.use(API_PREFIX, apiCache());
+// Apply cache middleware to API routes (disabled in test to avoid stale reads in suites)
+// NOTE:
+//  - We intentionally skip apiCache in NODE_ENV === "test" so that Jest suites
+//    which mutate data (create/delete) and immediately read it back are not served
+//    stale cached responses. This primarily affects routes like saved-queries,
+//    analytics, and dashboard where tests assert fresh counts or post-delete 404.
+//  - This guard changes TEST-ONLY behavior. Production and development keep
+//    caching enabled for performance.
+//  - To locally simulate production caching while running the server manually,
+//    start with NODE_ENV=development and run the app outside Jest.
+//  - If a specific suite needs caching, it should mount its own cache middleware
+//    within the test harness rather than relying on the global app instance.
+if (NODE_ENV !== "test") {
+  app.use(API_PREFIX, apiCache());
+}
 
 // API Routes
 try {
@@ -280,16 +293,32 @@ try {
   app.use(`${API_PREFIX}/messaging`, messagingRoutes);
   app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
   app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
-  app.use(`${API_PREFIX}/carisatker`, carisatkerRoutes);
+  app.use(`${API_PREFIX}/carisatker`, (req, res, next) => {
+    if (process.env.NODE_ENV === "test") {
+      console.log(`[ROUTE DEBUG] Hitting ${API_PREFIX}/carisatker route: ${req.method} ${req.originalUrl}`);
+    }
+    next();
+  }, carisatkerRoutes);
   app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
   app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
   // Mount cache routes only outside of test to avoid TS/JS export mismatches during unit tests
   if (NODE_ENV !== "test") {
-    const cacheMod = await import("./routes/cacheRoutes.js");
-    app.use(`${API_PREFIX}/cache`, cacheMod.default);
+    (async () => {
+      try {
+        const cacheMod = await import("./routes/cacheRoutes.js");
+        app.use(`${API_PREFIX}/cache`, cacheMod.default);
+      } catch (error) {
+        console.error("Failed to load cache routes:", error);
+      }
+    })();
   }
   // Add alias route for frontend compatibility
-  app.use("/api/satker", carisatkerRoutes);
+  app.use("/api/satker", (req, res, next) => {
+    if (process.env.NODE_ENV === "test") {
+      console.log(`[ROUTE DEBUG] Hitting /api/satker alias route: ${req.method} ${req.originalUrl}`);
+    }
+    next();
+  }, carisatkerRoutes);
 } catch (e) {
   if (process.env.NODE_ENV === "test") {
     // Surface route mounting failures clearly in Jest output
