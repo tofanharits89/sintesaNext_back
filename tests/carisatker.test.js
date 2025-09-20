@@ -22,6 +22,7 @@ describe("Carisatker API", () => {
 
     // Issue a valid JWT for the seeded test user
     authToken = global.testUtils.issueToken({
+      id: "39469013-df11-4d72-9f9c-6caa89fb70e5",
       userId: "39469013-df11-4d72-9f9c-6caa89fb70e5",
       username: "user",
       role: "lainnya",
@@ -33,6 +34,17 @@ describe("Carisatker API", () => {
   });
 
   describe("GET /api/v1/carisatker", () => {
+    test("should return 401 without auth token", async () => {
+      const response = await request(app)
+        .get("/api/v1/carisatker")
+        .expect(401);
+
+      // Check the actual response structure
+      expect(response.body).toHaveProperty("error");
+      expect(response.body.error).toHaveProperty("code", "AUTHENTICATION_ERROR");
+      expect(response.body.error).toHaveProperty("message", "No token provided");
+    });
+
     test("should return carisatker data with valid auth token", async () => {
       const response = await request(app)
         .get("/api/v1/carisatker")
@@ -52,10 +64,6 @@ describe("Carisatker API", () => {
 
       expect(response.body).toHaveProperty("success", true);
       expect(response.body).toHaveProperty("data");
-    });
-
-    test("should return 401 without auth token", async () => {
-      await request(app).get("/api/v1/carisatker").expect(401);
     });
   });
 

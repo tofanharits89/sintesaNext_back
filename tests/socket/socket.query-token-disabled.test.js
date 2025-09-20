@@ -1,6 +1,6 @@
 import { io as Client } from "socket.io-client";
 import http from "http";
-import { initializeSocket } from "../../src/socket/socketHandlers.js";
+import { initializeSocket } from "../../src/socket/socket.handlers.js";
 import logger from "../../src/config/logger.js";
 
 /**

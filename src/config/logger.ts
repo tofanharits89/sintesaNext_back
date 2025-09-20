@@ -5,7 +5,7 @@ import { fileURLToPath } from "url";
 import { dirname } from "path";
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const __loggerDirname = dirname(__filename);
 
 // Define log levels
 const levels = {
@@ -49,7 +49,7 @@ const transports: any[] = [
 
   // Error log file transport with daily rotation
   new DailyRotateFile({
-    filename: path.join(__dirname, "../../logs/error-%DATE%.log"),
+    filename: path.join(__loggerDirname, "../../logs/error-%DATE%.log"),
     datePattern: "YYYY-MM-DD",
     zippedArchive: true,
     maxSize: "20m",
@@ -60,7 +60,7 @@ const transports: any[] = [
 
   // Combined log file transport with daily rotation
   new DailyRotateFile({
-    filename: path.join(__dirname, "../../logs/combined-%DATE%.log"),
+    filename: path.join(__loggerDirname, "../../logs/combined-%DATE%.log"),
     datePattern: "YYYY-MM-DD",
     zippedArchive: true,
     maxSize: "20m",

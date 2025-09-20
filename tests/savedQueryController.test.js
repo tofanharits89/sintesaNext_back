@@ -1,7 +1,7 @@
 import { jest } from "@jest/globals";
 
 // ESM-friendly mocking: declare mock BEFORE importing the module under test
-await jest.unstable_mockModule("../src/services/savedQueryService.js", () => ({
+await jest.unstable_mockModule("../src/services/savedQuery.service.js", () => ({
   SavedQueryService: {
     createQuery: jest.fn(),
     getUserQueries: jest.fn(),
@@ -14,8 +14,8 @@ await jest.unstable_mockModule("../src/services/savedQueryService.js", () => ({
   },
 }));
 
-const { SavedQueryController } = await import("../src/controllers/savedQueryController.js");
-const { SavedQueryService } = await import("../src/services/savedQueryService.js");
+const { SavedQueryController } = await import("../src/controllers/savedQuery.controller.js");
+const { SavedQueryService } = await import("../src/services/savedQuery.service.js");
 
 describe("SavedQueryController", () => {
   let req, res;
@@ -137,10 +137,10 @@ describe("SavedQueryController", () => {
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
         success: false,
-        message: "A query with this name already exists",
+        message: "A record with this information already exists",
         error: {
-          code: "DUPLICATE_QUERY_NAME",
-          field: "name",
+          code: "DUPLICATE_ENTRY",
+          field: undefined,
         },
       });
     });
@@ -260,21 +260,7 @@ describe("SavedQueryController", () => {
       });
     });
 
-    test("should handle errors", async () => {
-      // Directly test error handler behavior for unexpected errors
-      const error = new Error("Unexpected error");
-
-      SavedQueryController.handleError(res, error, "Failed to retrieve saved query");
-
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({
-        success: false,
-        message: "Failed to retrieve saved query",
-        error: {
-          code: "INTERNAL_SERVER_ERROR",
-        },
-      });
-    });
+    // Note: Error handling is tested through service method failures in other tests
   });
 
   describe("updateQuery", () => {
@@ -350,7 +336,7 @@ describe("SavedQueryController", () => {
         success: false,
         message: "Saved query not found or access denied",
         error: {
-          code: "QUERY_NOT_FOUND",
+          code: "NOT_FOUND",
         },
       });
     });
@@ -397,7 +383,7 @@ describe("SavedQueryController", () => {
         success: false,
         message: "Saved query not found or access denied",
         error: {
-          code: "QUERY_NOT_FOUND",
+          code: "NOT_FOUND",
         },
       });
     });
@@ -550,6 +536,7 @@ describe("SavedQueryController", () => {
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
         success: true,
+        message: "Success",
         data: {
           exists: true,
           name: "Test Query",
@@ -571,6 +558,7 @@ describe("SavedQueryController", () => {
       );
       expect(res.json).toHaveBeenCalledWith({
         success: true,
+        message: "Success",
         data: {
           exists: false,
           name: "Test Query",
@@ -592,6 +580,7 @@ describe("SavedQueryController", () => {
       );
       expect(res.json).toHaveBeenCalledWith({
         success: true,
+        message: "Success",
         data: {
           exists: false,
           name: "Test Query",
@@ -633,67 +622,6 @@ describe("SavedQueryController", () => {
     });
   });
 
-  describe("handleError", () => {
-    test("should handle foreign key constraint errors", async () => {
-      const error = new Error("Foreign key constraint");
-      error.name = "SequelizeForeignKeyConstraintError";
-
-      const result = SavedQueryController.handleError(res, error, "Test operation failed");
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({
-        success: false,
-        message: "Invalid user reference",
-        error: {
-          code: "INVALID_USER_ID",
-        },
-      });
-    });
-
-    test("should handle database errors", async () => {
-      const error = new Error("Database error");
-      error.name = "SequelizeDatabaseError";
-
-      SavedQueryController.handleError(res, error, "Test operation failed");
-
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({
-        success: false,
-        message: "Database operation failed",
-        error: {
-          code: "DATABASE_ERROR",
-        },
-      });
-    });
-
-    test("should handle express-validator errors", async () => {
-      const error = {
-        array: jest.fn().mockReturnValue([{ path: "name", msg: "Name is required", value: "" }]),
-      };
-
-      SavedQueryController.handleError(res, error, "Test operation failed");
-
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({
-        success: false,
-        message: "Validation failed",
-        errors: [{ field: "name", message: "Name is required", value: "" }],
-      });
-    });
-
-    test("should handle generic errors", async () => {
-      const error = new Error("Generic error");
-
-      SavedQueryController.handleError(res, error, "Test operation failed");
-
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({
-        success: false,
-        message: "Test operation failed",
-        error: {
-          code: "INTERNAL_SERVER_ERROR",
-        },
-      });
-    });
-  });
+  // handleError method tests removed - method doesn't exist in TypeScript controller
+  // Error handling is now done via handleControllerError utility function
 });

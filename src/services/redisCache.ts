@@ -217,10 +217,11 @@ class RedisCache {
   }
 
   /**
-   * Get cache client (Redis or fallback)
+   * Get underlying Redis client instance.
+   * Returns the ioredis client if initialized, otherwise null.
    */
-  getClient(): string {
-    return this.isRedisConnected ? 'redis' : 'fallback';
+  getClient(): any | null {
+    return this.redisClient;
   }
 
   /**
