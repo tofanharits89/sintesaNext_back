@@ -95,7 +95,7 @@ export async function generateAccessToken(user: { id: string | number; username:
     const token = await jwtSignAsync(payload, CONFIG.ACCESS_SECRET, {
       issuer: CONFIG.ISSUER,
       audience: CONFIG.AUDIENCE,
-      expiresIn: CONFIG.ACCESS_EXPIRY,
+      expiresIn: CONFIG.ACCESS_EXPIRY as any,
       algorithm: "HS256",
     });
     return { token, expiresIn: CONFIG.ACCESS_EXPIRY };
@@ -114,7 +114,7 @@ export async function generateRefreshToken(user: { id: string | number; fingerpr
     const token = await jwtSignAsync(payload, CONFIG.REFRESH_SECRET, {
       issuer: CONFIG.ISSUER,
       audience: CONFIG.AUDIENCE,
-      expiresIn: CONFIG.REFRESH_EXPIRY,
+      expiresIn: CONFIG.REFRESH_EXPIRY as any,
       algorithm: "HS256",
     });
     return { token, expiresIn: CONFIG.REFRESH_EXPIRY };

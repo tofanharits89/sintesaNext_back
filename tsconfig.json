@@ -10,7 +10,7 @@
     "resolveJsonModule": true,
     "allowJs": false,
     "checkJs": false,
-    "strict": false,
+    "strict": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "sourceMap": true

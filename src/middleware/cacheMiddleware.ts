@@ -349,7 +349,7 @@ export const cacheInvalidation = {
 
     targetCaches.forEach((cache) => {
       const keys = cache.keys();
-      const matching = keys.filter((k) => String(k).includes(pattern));
+      const matching = keys.filter((k: string) => String(k).includes(pattern));
       if (matching.length > 0) {
         cache.del(matching);
         invalidatedCount += matching.length;
@@ -491,9 +491,14 @@ export const cacheCleanup = {
 /**
  * Schedule periodic cache cleanup
  */
-setInterval(() => {
+const cacheCleanupInterval = setInterval(() => {
   cacheCleanup.performCleanup();
 }, 5 * 60 * 1000); // Every 5 minutes
+
+// Prevent keeping the event loop alive solely for this timer (useful for tests and graceful shutdown)
+try {
+  (cacheCleanupInterval as any)?.unref?.();
+} catch {}
 
 // Export cleanup function for backward compatibility with tests
 export const cleanupExpiredCache = (mockCaches?: any) => {

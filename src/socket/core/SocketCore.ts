@@ -244,6 +244,13 @@ export class SocketCore {
       return socket.handshake.auth.token;
     }
 
+    // Try to get token from Authorization header (Bearer)
+    const authz = socket.handshake.headers?.authorization || socket.handshake.headers?.Authorization;
+    if (typeof authz === "string" && authz.toLowerCase().startsWith("bearer ")) {
+      const bearer = authz.slice(7).trim();
+      if (bearer) return bearer;
+    }
+
     // Try to get token from cookies
     const cookies = socket.handshake.headers.cookie;
     if (cookies) {
@@ -257,11 +264,9 @@ export class SocketCore {
       }
     }
 
-    // Try to get token from query parameters
+    // Explicitly ignore query-string tokens for security hardening
     if (socket.handshake.query?.token) {
-      return Array.isArray(socket.handshake.query.token) 
-        ? socket.handshake.query.token[0] 
-        : socket.handshake.query.token;
+      logger.warn("[SocketAuth] Token supplied via query string is not allowed; ignoring.");
     }
 
     return null;
@@ -299,7 +304,7 @@ export class SocketCore {
         }
 
         // Add connection to manager (expects Socket instance)
-        this.connectionManager.addConnection(socket as unknown as Socket, user);
+        this.connectionManager!.addConnection(socket as unknown as Socket, user);
 
         // Join user-specific room
         await this._joinUserRoom(socket, user);
@@ -470,7 +475,7 @@ export class SocketCore {
         if (!validation.isValid) {
           socket.emit(
             "handshake:response",
-            this._createErrorResponse("INVALID_INPUT", validation.error),
+            this._createErrorResponse("INVALID_INPUT", validation.error || "Invalid input"),
           );
           return;
         }

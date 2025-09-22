@@ -3,6 +3,7 @@ import DailyRotateFile from "winston-daily-rotate-file";
 import path from "path";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
+import fs from "fs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __loggerDirname = dirname(__filename);
@@ -28,7 +29,7 @@ const colors = {
 winston.addColors(colors as any);
 
 // Define log format
-const format = winston.format.combine(
+const devConsoleFormat = winston.format.combine(
   winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss:ms" }),
   winston.format.colorize({ all: true }),
   winston.format.printf((info) => `${info.timestamp} ${info.level}: ${info.message}`),
@@ -40,14 +41,40 @@ const fileFormat = winston.format.combine(
   winston.format.printf((info) => `${info.timestamp} ${info.level}: ${info.message}`),
 );
 
-// Define which transports the logger must use
-const transports: any[] = [
-  // Console transport
-  new winston.transports.Console({
-    format,
-  }),
+// Ensure logs directory exists
+const logsDir = path.join(__loggerDirname, "../../logs");
+try {
+  if (!fs.existsSync(logsDir)) {
+    fs.mkdirSync(logsDir, { recursive: true });
+  }
+} catch {
+  // ignore directory creation errors; console transport will still work
+}
 
-  // Error log file transport with daily rotation
+// Define which transports the logger must use
+const transports: any[] = [];
+
+// Console transport: colorized in non-production, JSON in production
+if (process.env.NODE_ENV === "production") {
+  transports.push(
+    new winston.transports.Console({
+      format: winston.format.combine(
+        winston.format.timestamp(),
+        winston.format.errors({ stack: true }),
+        winston.format.json(),
+      ),
+    }),
+  );
+} else {
+  transports.push(
+    new winston.transports.Console({
+      format: devConsoleFormat,
+    }),
+  );
+}
+
+// Error log file transport with daily rotation
+transports.push(
   new DailyRotateFile({
     filename: path.join(__loggerDirname, "../../logs/error-%DATE%.log"),
     datePattern: "YYYY-MM-DD",
@@ -57,8 +84,10 @@ const transports: any[] = [
     level: "error",
     format: fileFormat,
   }),
+);
 
-  // Combined log file transport with daily rotation
+// Combined log file transport with daily rotation
+transports.push(
   new DailyRotateFile({
     filename: path.join(__loggerDirname, "../../logs/combined-%DATE%.log"),
     datePattern: "YYYY-MM-DD",
@@ -67,7 +96,7 @@ const transports: any[] = [
     maxFiles: "14d",
     format: fileFormat,
   }),
-];
+);
 
 // Create the logger
 const logger = winston.createLogger({

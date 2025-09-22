@@ -11,10 +11,7 @@ import logger from '../config/logger.js';
 
 // Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {
-  user: {
-    id: string;
-    role: string;
-  };
+  user?: { id: string; role: string } | null;
 }
 
 const router = express.Router();
@@ -27,21 +24,22 @@ router.get('/stats', authenticate, (req: AuthenticatedRequest, res: Response) =>
   try {
     const stats = cacheCleanup.getStats();
     const warmingStats = getCacheWarmingStats();
-    
-    res.json({
+
+    return res.json({
       success: true,
       data: {
         cacheStats: stats.caches,
-        warmingStats
+        global: stats.global,
+        warmingStats,
       },
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
   } catch (error: any) {
     logger.error('Error getting cache stats:', error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Failed to retrieve cache statistics',
-      error: error.message
+      error: error.message,
     });
   }
 });
@@ -63,12 +61,12 @@ router.post('/invalidate', authenticate, (req: AuthenticatedRequest, res: Respon
     }
     
     const invalidatedCount = cacheInvalidation.invalidateByPattern(pattern, cacheType);
-    
-    logger.info(`Cache invalidation requested by user ${req.user.id}`, {
+
+    logger.info(`Cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       pattern,
       cacheType,
       invalidatedCount,
-      userId: req.user.id
+      userId: req.user?.id ?? 'unknown'
     });
     
     res.json({
@@ -116,6 +114,9 @@ router.post('/invalidate/pattern', authenticate, (req: AuthenticatedRequest, res
 router.post('/invalidate/user/:userId', authenticate, (req: AuthenticatedRequest, res: Response) => {
   try {
     const { userId } = req.params;
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     
     // Only allow users to invalidate their own cache, or admins to invalidate any
     if (req.user.id !== userId && req.user.role !== 'admin') {
@@ -174,9 +175,9 @@ router.post('/invalidate/dashboard', authenticate, (req: AuthenticatedRequest, r
   try {
     const invalidatedCount = cacheInvalidation.invalidateDashboardCache();
     
-    logger.info(`Dashboard cache invalidation requested by user ${req.user.id}`, {
+    logger.info(`Dashboard cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       invalidatedCount,
-      userId: req.user.id
+      userId: req.user?.id ?? 'unknown'
     });
     
     res.json({
@@ -205,9 +206,9 @@ router.post('/invalidate/financial', authenticate, (req: AuthenticatedRequest, r
   try {
     const invalidatedCount = cacheInvalidation.invalidateFinancialCache();
     
-    logger.info(`Financial cache invalidation requested by user ${req.user.id}`, {
+    logger.info(`Financial cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       invalidatedCount,
-      userId: req.user.id
+      userId: req.user?.id ?? 'unknown'
     });
     
     res.json({
@@ -239,10 +240,10 @@ router.post('/invalidate/messaging', authenticate, (req: AuthenticatedRequest, r
     
     const invalidatedCount = cacheInvalidation.invalidateMessagingCache(conversationId);
     
-    logger.info(`Messaging cache invalidation requested by user ${req.user.id}`, {
+    logger.info(`Messaging cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       conversationId,
       invalidatedCount,
-      userId: req.user.id
+      userId: req.user?.id ?? 'unknown'
     });
     
     res.json({
@@ -274,10 +275,11 @@ router.post('/cleanup', authenticate, (req: AuthenticatedRequest, res: Response)
   try {
     const cleanedCount = cacheCleanup.performCleanup();
     
-    logger.info(`Cache cleanup requested by user ${req.user.id}`, {
+    logger.info(`Cache cleanup requested by user ${req.user?.id ?? 'unknown'}`, {
       cleanedCount,
-      userId: req.user.id
+      userId: req.user?.id ?? 'unknown'
     });
+
     
     res.json({
       success: true,
@@ -303,7 +305,7 @@ router.post('/cleanup', authenticate, (req: AuthenticatedRequest, res: Response)
 router.post('/reset-stats', authenticate, (req: AuthenticatedRequest, res: Response) => {
   try {
     // Only allow admins to reset stats
-    if (req.user.role !== 'admin') {
+    if (!req.user || req.user.role !== 'admin') {
       return res.status(403).json({
         success: false,
         message: 'Insufficient permissions to reset cache statistics'
@@ -312,9 +314,10 @@ router.post('/reset-stats', authenticate, (req: AuthenticatedRequest, res: Respo
     
     cacheCleanup.resetStats();
     
-    logger.info(`Cache statistics reset by admin user ${req.user.id}`, {
-      userId: req.user.id
+    logger.info(`Cache statistics reset by admin user ${req.user?.id ?? 'unknown'}`, {
+      userId: req.user?.id ?? 'unknown'
     });
+
     
     res.json({
       success: true,
@@ -338,10 +341,9 @@ router.post('/warm', authenticate, async (req: AuthenticatedRequest, res: Respon
   try {
     const result = await triggerCacheWarming();
     
-    logger.info(`Manual cache warming triggered by user ${req.user.id}`, {
-      userId: req.user.id
+    logger.info(`Manual cache warming triggered by user ${req.user?.id ?? 'unknown'}`, {
+      userId: req.user?.id ?? 'unknown'
     });
-    
     res.json({
       success: true,
       data: {

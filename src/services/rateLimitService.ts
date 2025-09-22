@@ -270,7 +270,7 @@ export class AdvancedRateLimiter {
       const recentMessages = await this.redis!.lrange(recentKey, 0, 9); // Last 10 messages
       
       // Check for duplicate content
-      const duplicateCount = recentMessages.filter(msg => msg === content).length;
+      const duplicateCount = recentMessages.filter((msg: string) => msg === content).length;
       
       // Check for rapid identical messages (spam pattern)
       // Only flag as spam if there are 5+ identical messages (much more reasonable)

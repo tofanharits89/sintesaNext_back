@@ -151,7 +151,7 @@ export class NotificationHandler {
         if (!validation.isValid) {
           socket.emit(
             "notification:error",
-            this.createErrorResponse("INVALID_INPUT", validation.error),
+            this.createErrorResponse("INVALID_INPUT", validation.error || "Invalid input"),
           );
           return;
         }
@@ -226,7 +226,7 @@ export class NotificationHandler {
 
         const validation = this.validateInput(data, ["channel"]);
         if (!validation.isValid) {
-          socket.emit("error", this.createErrorResponse("INVALID_INPUT", validation.error));
+          socket.emit("error", this.createErrorResponse("INVALID_INPUT", validation.error || "Invalid input"));
           return;
         }
 
