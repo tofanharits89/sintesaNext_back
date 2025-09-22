@@ -10,7 +10,7 @@ import Redis from 'ioredis';
 
 // Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {
-  user: {
+  user?: {
     id: string;
     role: string;
     username?: string;
@@ -47,6 +47,9 @@ const router = express.Router();
  */
 router.get('/stats', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     // Only allow admins to view session statistics
     if (req.user.role !== 'admin') {
       return res.status(403).json({
@@ -102,6 +105,9 @@ router.get('/stats', authenticate, async (req: AuthenticatedRequest, res: Respon
  */
 router.get('/current', authenticate, (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     const sessionData: Partial<SessionData> = {
       userId: req.user.id,
       username: req.user.username,
@@ -134,6 +140,9 @@ router.get('/current', authenticate, (req: AuthenticatedRequest, res: Response) 
  */
 router.get('/active', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     // Only allow admins to view all active sessions
     if (req.user.role !== 'admin') {
       return res.status(403).json({
@@ -205,6 +214,9 @@ router.get('/active', authenticate, async (req: AuthenticatedRequest, res: Respo
  */
 router.delete('/:sessionId', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     const { sessionId } = req.params;
     
     // Only allow admins to terminate sessions, or users to terminate their own
@@ -260,6 +272,9 @@ router.delete('/:sessionId', authenticate, async (req: AuthenticatedRequest, res
  */
 router.post('/cleanup', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     // Only allow admins to cleanup sessions
     if (req.user.role !== 'admin') {
       return res.status(403).json({
@@ -328,6 +343,9 @@ router.post('/cleanup', authenticate, async (req: AuthenticatedRequest, res: Res
  */
 router.post('/logout', authenticate, (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     // Clear the session cookie
     res.clearCookie('sessionToken', {
       httpOnly: true,

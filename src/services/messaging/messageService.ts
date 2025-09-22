@@ -167,6 +167,7 @@ export class MessageService {
             recipient_id: recipientId,
             sender_type: isAdmin(senderRole) ? "admin" : "user",
             content: content.trim(),
+            timestamp: new Date(),
             sequence,
             message_hash: messageHash,
             client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,

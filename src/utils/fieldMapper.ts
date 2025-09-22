@@ -90,7 +90,10 @@ export const mapUserArrayToFrontend = <T extends Record<string, any>>(
     return userArray;
   }
 
-  return userArray.map((user) => mapUserFieldsToFrontend(user));
+  const mapped = userArray
+    .map((user) => mapUserFieldsToFrontend(user))
+    .filter((u): u is T => !!u);
+  return mapped;
 };
 
 /**

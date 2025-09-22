@@ -1,16 +1,15 @@
-// @ts-nocheck
-import express from "express";
+import express, { Request, Response, NextFunction, RequestHandler } from "express";
 import cors from "cors";
-import helmet from "helmet";
+import { baseHelmet } from "./config/security.js";
 import morgan from "morgan";
 import dotenv from "dotenv";
-import rateLimit from "express-rate-limit";
 import cookieParser from "cookie-parser";
 import csrf from "csurf";
 import compression from "compression";
 
 // Import configurations
 import logger from "./config/logger.js";
+import { buildCorsOptions } from "./config/cors.js";
 
 // Import error handling middleware
 import errorHandler, {
@@ -23,7 +22,9 @@ import errorHandler, {
 } from "./middleware/errorHandler.js";
 
 // Import cache middleware
-import { healthCache, staticCache, noCache, apiCache } from "./middleware/cacheMiddleware.js";
+import { staticCache, noCache, apiCache } from "./middleware/cacheMiddleware.js";
+import { generalRateLimit } from "./middleware/rateLimitMiddleware.js";
+import { sessionCache } from "./services/redisCache.js";
 
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
@@ -34,6 +35,7 @@ import userRoutes from "./routes/userRoutes.js";
 import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import cacheRoutes from "./routes/cacheRoutes.js";
 import carisatkerRoutes from "./routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "./routes/savedQueryRoutes.js";
@@ -42,87 +44,37 @@ import dashboardRoutes from "./routes/dashboardRoutes.js";
 // Load environment variables (quiet to suppress console tips)
 dotenv.config({ quiet: true });
 
-// Create Express app
-const app = express();
+// Factory to create and configure the Express app
+function createApp(
+  prepend?: (app: express.Express) => void,
+  beforeSecurity?: (app: express.Express) => void,
+  append?: (app: express.Express) => void,
+) {
+  const app = express();
 
 // Configuration
 const API_PREFIX = process.env.API_PREFIX || "/api/v1";
 const NODE_ENV = process.env.NODE_ENV || "development";
 
-// CORS configuration
-const corsOptions = {
-  origin: function (origin, callback) {
-    const allowedOrigins = [
-      "http://localhost:3000",
-      "http://localhost:3001",
-      "https://7qjnphnv-3000.asse.devtunnels.ms",
-      process.env.FRONTEND_URL,
-    ].filter(Boolean);
+// CORS configuration (centralized)
+const corsOptions = buildCorsOptions();
 
-    // In development, allow any localhost/127.0.0.1 port
-    const isLocalhost = (url) => {
-      try {
-        const u = new URL(url);
-        const hostMatch = ["localhost", "127.0.0.1"].includes(u.hostname);
-        return hostMatch && /^\d+$/.test((u.port || "").toString());
-      } catch {
-        return false;
-      }
-    };
-
-    // Allow requests with no origin (like mobile apps or curl requests)
-    if (
-      !origin ||
-      allowedOrigins.indexOf(origin) !== -1 ||
-      (NODE_ENV !== "production" && isLocalhost(origin))
-    ) {
-      callback(null, true);
-    } else {
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowedHeaders: [
-    "Content-Type",
-    "Authorization",
-    "X-CSRF-Token",
-    "x-csrf-token",
-    "X-XSRF-TOKEN",
-    "x-xsrf-token",
-  ],
-  exposedHeaders: ["X-Total-Count"],
-};
-
-// Rate limiting configuration
-const limiter = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000, // 15 minutes
-  max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS) || 100, // limit each IP to 100 requests per windowMs
-  message: "Too many requests from this IP, please try again later.",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+// Rate limiting configuration (Redis-backed via generalRateLimit)
+const WINDOW_SECONDS = Number.parseInt(process.env.RATE_LIMIT_WINDOW_SECONDS || "900", 10); // 15 minutes
+const MAX_REQ = Number.parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || "100", 10);
 
 // Compression middleware configuration
 const compressionOptions = {
-  // Enable Brotli compression (highest priority)
-  brotli: {
-    enabled: true,
-    zlib: {
-      level: 6, // Balanced compression level (1-11)
-      chunkSize: 1024,
-    },
-  },
   // Fallback to gzip/deflate
   level: 6, // gzip compression level (1-9)
   threshold: 1024, // Only compress responses > 1KB
-  filter: (req, res) => {
+  filter: (req: Request, res: Response) => {
     // Don't compress if client doesn't accept encoding
     if (req.headers["x-no-compression"]) {
       return false;
     }
     // Use compression filter function
-    return compression.filter(req, res);
+    return (compression as any).filter(req, res);
   },
   // Custom compression for different content types
   chunkSize: 1024,
@@ -130,49 +82,75 @@ const compressionOptions = {
   memLevel: 8,
 };
 
-// Apply middleware
-app.use(
-  helmet({
-    crossOriginResourcePolicy: { policy: "cross-origin" },
-  }),
-);
-app.use(cors(corsOptions));
-// Apply compression middleware early for optimal performance
-app.use(compression(compressionOptions));
-// Parse cookies before CSRF middleware
-app.use(cookieParser());
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+  // Allow caller to inject early middleware (e.g., trust proxy, session) before core stack
+  if (typeof prepend === "function") {
+    prepend(app);
+  }
 
-// Add request ID for tracking
-app.use(addRequestId);
+  // Apply middleware
+  app.use(baseHelmet());
+  app.use(cors(corsOptions));
+  // Apply compression middleware early for optimal performance
+  app.use(compression(compressionOptions));
+  // Parse cookies before CSRF middleware
+  app.use(cookieParser());
+  app.use(express.json({ limit: "10mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
-// Logging middleware
-app.use(morgan("combined", { stream: logger.stream }));
+  // Add request ID for tracking
+  app.use(addRequestId);
 
-// Apply rate limiting to API routes (disabled in test to avoid flakiness)
+  // Duration tracking middleware for request timing
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const start = process.hrtime.bigint();
+    res.on("finish", () => {
+      const end = process.hrtime.bigint();
+      const durationMs = Number(end - start) / 1_000_000;
+      // Store for morgan and potential downstream consumers
+      (res.locals as any).durationMs = durationMs;
+    });
+    next();
+  });
+
+  // Logging middleware
+  // Add request-id token and use a custom format to include it for correlation
+  morgan.token("id", (req: any) => (req as any).id || "-");
+  morgan.token("dur", (_req, res) => {
+    const v = (res as any).locals?.durationMs;
+    return typeof v === "number" ? v.toFixed(2) : "-";
+  });
+  const morganFormat =
+    ":remote-addr - :remote-user [:date[clf]] \":method :url HTTP/:http-version\" :status :res[content-length] \":referrer\" \":user-agent\" req_id=:id dur_ms=:dur";
+  app.use(morgan(morganFormat, { stream: (logger as any).stream }));
+
+// Apply Redis-backed rate limiting to API routes (disabled in test to avoid flakiness)
 if (NODE_ENV !== "test") {
-  app.use(API_PREFIX, limiter);
+  app.use(API_PREFIX, generalRateLimit("api", Math.max(1, Math.floor(WINDOW_SECONDS)), Math.max(1, Math.floor(MAX_REQ))));
 }
+
+  // Allow caller to inject middleware before security (e.g., sessions) and before CSRF/routes
+  if (typeof beforeSecurity === "function") {
+    beforeSecurity(app);
+  }
 
 // CSRF Protection - use cookie-based tokens
 // IMPORTANT: use a separate httpOnly cookie to store the CSRF secret (e.g., "_csrf")
 // and expose the actual token to the browser via a different readable cookie ("XSRF-TOKEN").
 // Using the same cookie name for both will overwrite the secret and cause EBADCSRFTOKEN errors.
 const SHOULD_USE_CSRF = NODE_ENV !== "test";
-const csrfProtection = SHOULD_USE_CSRF
-  ? csrf({
+const csrfProtection: RequestHandler = SHOULD_USE_CSRF
+  ? (csrf({
       cookie: {
         key: "_csrf", // secret storage cookie (httpOnly)
         httpOnly: true,
         sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
         secure: process.env.NODE_ENV === "production",
       },
-    })
-  : (req, _res, next) => next();
+    }) as unknown as RequestHandler)
+  : ((req: Request, _res: Response, next: NextFunction) => next());
 
 // Expose a route to fetch CSRF token for the frontend (no cache for security)
-app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req, res) => {
+app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req: Request & { csrfToken?: () => string }, res: Response) => {
   try {
     // In tests, provide a stable dummy token to keep integration tests simple
     const token = SHOULD_USE_CSRF ? req.csrfToken?.() : "test-csrf-token";
@@ -190,7 +168,7 @@ app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req, res) => {
 });
 
 // Health check endpoint with caching (before CSRF protection)
-app.get("/health", (req, res) => {
+app.get("/health", (req: Request, res: Response) => {
   // Health endpoint accessed
   res.status(200).json({
     status: "healthy",
@@ -200,8 +178,40 @@ app.get("/health", (req, res) => {
   });
 });
 
+// Liveness probe - light-weight, no external deps
+app.get("/healthz", (req: Request, res: Response) => {
+  res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+});
+
+// Readiness probe - checks DB and Redis
+app.get("/readyz", async (_req: Request, res: Response) => {
+  const checks: Record<string, any> = { ts: new Date().toISOString() };
+  let dbOk = false;
+  let redisOk = false;
+  try {
+    const mod = await import("./config/sequelize.js");
+    const { testConnection } = mod as any;
+    dbOk = typeof testConnection === "function" ? await testConnection() : false;
+  } catch (e: any) {
+    checks.dbError = e?.message || String(e);
+  }
+  try {
+    const client = (sessionCache as any).getClient?.();
+    if (client) {
+      await client.ping();
+      redisOk = true;
+    } else {
+      redisOk = false;
+    }
+  } catch (e: any) {
+    checks.redisError = e?.message || String(e);
+  }
+  const ready = dbOk && redisOk;
+  res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "not_ready", db: dbOk, redis: redisOk, ...checks });
+});
+
 // Root endpoint with static caching (before CSRF protection)
-app.get("/", staticCache(), (req, res) => {
+app.get("/", staticCache(), (req: Request, res: Response) => {
   // Root endpoint accessed
   res.json({
     name: "Sintesa Backend API",
@@ -212,13 +222,13 @@ app.get("/", staticCache(), (req, res) => {
 });
 
 // Simple test endpoint without middleware (before CSRF protection)
-app.get("/test-simple", (req, res) => {
+app.get("/test-simple", (req: Request, res: Response) => {
   // Simple test endpoint accessed
   res.json({ message: "Simple test", timestamp: new Date().toISOString() });
 });
 
 // Test endpoint for compression and caching (before CSRF protection)
-app.get("/test-compression", staticCache(), (req, res) => {
+app.get("/test-compression", staticCache(), (req: Request, res: Response) => {
   // Test compression endpoint accessed
   const largeData = {
     message: "This is a test endpoint for compression and caching",
@@ -247,7 +257,7 @@ app.get("/test-compression", staticCache(), (req, res) => {
 app.use(API_PREFIX, csrfProtection);
 
 // Middleware to ensure CSRF token cookie is set for each request
-app.use((req, res, next) => {
+app.use((req: Request & { csrfToken?: () => string }, res: Response, next: NextFunction) => {
   try {
     const token = req.csrfToken?.();
     if (token) {
@@ -279,64 +289,70 @@ if (NODE_ENV !== "test") {
   app.use(API_PREFIX, apiCache());
 }
 
-// API Routes
-try {
-  app.use(`${API_PREFIX}/health`, healthRoutes);
-  app.use(`${API_PREFIX}/health`, phase1HealthRoutes);
-  app.use(`${API_PREFIX}/auth`, authHealthRoutes);
-  app.use(`${API_PREFIX}/auth`, authRoutes);
-  // Expose unversioned auth routes for frontend compatibility (e.g., /api/auth/refresh)
-  app.use(`/api/auth`, authHealthRoutes);
-  app.use(`/api/auth`, authRoutes);
-  app.use(`${API_PREFIX}/users`, userRoutes);
-  app.use(`${API_PREFIX}/notifications`, notificationRoutes);
-  app.use(`${API_PREFIX}/messaging`, messagingRoutes);
-  app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
-  app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
-  app.use(`${API_PREFIX}/carisatker`, (req, res, next) => {
-    if (process.env.NODE_ENV === "test") {
-      console.log(`[ROUTE DEBUG] Hitting ${API_PREFIX}/carisatker route: ${req.method} ${req.originalUrl}`);
-    }
-    next();
-  }, carisatkerRoutes);
-  app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
-  app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
-  // Mount cache routes only outside of test to avoid TS/JS export mismatches during unit tests
-  if (NODE_ENV !== "test") {
-    (async () => {
-      try {
-        const cacheMod = await import("./routes/cacheRoutes.js");
-        app.use(`${API_PREFIX}/cache`, cacheMod.default);
-      } catch (error) {
-        console.error("Failed to load cache routes:", error);
+  // API Routes
+  try {
+    app.use(`${API_PREFIX}/health`, healthRoutes);
+    app.use(`${API_PREFIX}/health`, phase1HealthRoutes);
+    app.use(`${API_PREFIX}/auth`, authHealthRoutes);
+    app.use(`${API_PREFIX}/auth`, authRoutes);
+    // Expose unversioned auth routes for frontend compatibility (e.g., /api/auth/refresh)
+    app.use(`/api/auth`, authHealthRoutes);
+    app.use(`/api/auth`, authRoutes);
+    app.use(`${API_PREFIX}/users`, userRoutes);
+    app.use(`${API_PREFIX}/notifications`, notificationRoutes);
+    app.use(`${API_PREFIX}/messaging`, messagingRoutes);
+    app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
+    app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
+    app.use(`${API_PREFIX}/carisatker`, (req, res, next) => {
+      if (process.env.NODE_ENV === "test") {
+        console.log(`[ROUTE DEBUG] Hitting ${API_PREFIX}/carisatker route: ${req.method} ${req.originalUrl}`);
       }
-    })();
-  }
-  // Add alias route for frontend compatibility
-  app.use("/api/satker", (req, res, next) => {
-    if (process.env.NODE_ENV === "test") {
-      console.log(`[ROUTE DEBUG] Hitting /api/satker alias route: ${req.method} ${req.originalUrl}`);
+      next();
+    }, carisatkerRoutes);
+    app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
+    app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
+    // Mount cache routes for all environments
+    app.use(`${API_PREFIX}/cache`, cacheRoutes);
+    // In tests, also expose unprefixed '/cache' for compatibility with test suite expectations
+    if (NODE_ENV === "test") {
+      app.use(`/cache`, cacheRoutes);
     }
-    next();
-  }, carisatkerRoutes);
-} catch (e) {
-  if (process.env.NODE_ENV === "test") {
-    // Surface route mounting failures clearly in Jest output
-    console.error("[TestInit] Route mounting failed:", e);
+    // Add alias route for frontend compatibility
+    app.use("/api/satker", (req, res, next) => {
+      if (process.env.NODE_ENV === "test") {
+        console.log(`[ROUTE DEBUG] Hitting /api/satker alias route: ${req.method} ${req.originalUrl}`);
+      }
+      next();
+    }, carisatkerRoutes);
+  } catch (e) {
+    if (process.env.NODE_ENV === "test") {
+      // Surface route mounting failures clearly in Jest output
+      console.error("[TestInit] Route mounting failed:", e);
+    }
+    throw e;
   }
-  throw e;
+
+  // Allow caller to inject late middleware (e.g., CSP additions)
+  if (typeof append === "function") {
+    append(app);
+  }
+
+  // Specific error handlers (order matters)
+  app.use(csrfErrorHandler);
+  app.use(rateLimitErrorHandler);
+  app.use(jwtErrorHandler);
+  app.use(fileUploadErrorHandler);
+
+  // 404 handler - must come before global error handler
+  app.use(notFoundHandler);
+
+  // Global error handling middleware - must be last
+  app.use(errorHandler);
+
+  return app;
 }
 
-// Specific error handlers (order matters)
-app.use(csrfErrorHandler);
-app.use(rateLimitErrorHandler);
-app.use(jwtErrorHandler);
-app.use(fileUploadErrorHandler);
+// Default app instance to preserve existing imports/behavior
+const app = createApp();
 
-// 404 handler - must come before global error handler
-app.use(notFoundHandler);
-
-// Global error handling middleware - must be last
-app.use(errorHandler);
-
-export { app };
+export { app, createApp };

@@ -1,6 +1,6 @@
 import express from "express";
 import { getAllCarisatker, getCarisatkerByCode } from "../controllers/carisatker.controller.js";
-import { authenticate } from "../middleware/auth.ts";
+import { authenticate } from "../middleware/auth.js";
 import {
   validateGetAllCarisatker,
   validateGetCarisatkerByCode,

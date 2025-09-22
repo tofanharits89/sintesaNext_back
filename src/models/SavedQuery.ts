@@ -149,19 +149,21 @@ const SavedQuery = sequelize.define<SavedQueryModel>(
       {
         unique: true,
         fields: ["user_id", "scope", "name"],
-        name: "unique_user_scope_query_name",
       },
     ],
     validate: {
       // Custom validation to ensure unique query names per user and scope
       async uniqueNamePerUser(this: SavedQueryModel) {
+        const where: any = {
+          user_id: this.user_id,
+          scope: this.scope || "general",
+          name: this.name,
+        };
+        if (this.id) {
+          where.id = { [Op.ne]: this.id };
+        }
         const existingQuery = await SavedQuery.findOne({
-          where: {
-            user_id: this.user_id,
-            scope: this.scope || "general",
-            name: this.name,
-            id: { [Op.ne]: this.id || null },
-          },
+          where,
         });
 
         if (existingQuery) {

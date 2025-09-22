@@ -283,7 +283,7 @@ export class ConversationService {
         return [];
       }
 
-      return [conversation.user1, conversation.user2].filter(Boolean);
+      return [conversation.user1, conversation.user2].filter((u): u is ConversationUser => !!u);
     } catch (error: any) {
       logger.error('Error getting conversation participants:', error);
       return [];
@@ -466,9 +466,9 @@ export class ConversationService {
     if (!conversation) return null;
     
     if (conversation.participant1_id === currentUserId) {
-      return conversation.user2;
+      return conversation.user2 ?? null;
     } else if (conversation.participant2_id === currentUserId) {
-      return conversation.user1;
+      return conversation.user1 ?? null;
     }
     
     return null;

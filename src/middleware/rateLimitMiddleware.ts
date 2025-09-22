@@ -80,9 +80,9 @@ export const messageRateLimit = async (req: AuthenticatedRequest, res: Response,
 
     // Add rate limit info to response headers
     res.set({
-      'X-RateLimit-Limit': rateLimit.limit.toString(),
-      'X-RateLimit-Remaining': Math.max(0, rateLimit.limit - rateLimit.current).toString(),
-      'X-RateLimit-Reset': new Date(rateLimit.resetTime).toISOString()
+      'X-RateLimit-Limit': String(rateLimit.limit ?? 0),
+      'X-RateLimit-Remaining': String(Math.max(0, (rateLimit.limit ?? 0) - (rateLimit.current ?? 0))),
+      'X-RateLimit-Reset': rateLimit.resetTime ? new Date(rateLimit.resetTime).toISOString() : ''
     });
 
     next();

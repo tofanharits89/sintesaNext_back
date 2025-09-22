@@ -304,7 +304,7 @@ export class SessionService {
       await session.update(updates);
 
       // Invalidate cache entries
-      this.invalidateSessionCache(session.token_hash, session.refresh_token_hash);
+      this.invalidateSessionCache(session.token_hash || undefined, session.refresh_token_hash || undefined);
 
       logger.debug(`Session updated and cache invalidated: ${sessionId}`);
       return session;
@@ -419,7 +419,7 @@ export class SessionService {
       await session.update({ is_active: false });
 
       // Clean up cache
-      this.invalidateSessionCache(session.token_hash, session.refresh_token_hash);
+      this.invalidateSessionCache(session.token_hash || undefined, session.refresh_token_hash || undefined);
 
       // Proactively disconnect any active sockets for this user
       try {

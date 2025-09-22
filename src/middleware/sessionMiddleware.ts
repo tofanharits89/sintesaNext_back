@@ -10,19 +10,13 @@ import logger from '../config/logger.js';
  * Replaces in-memory session storage with Redis for enterprise-grade scalability
  */
 
-// Extend Express Request interface to include session properties
-declare global {
-  namespace Express {
-    interface Request {
-      session: import('express-session').Session & Partial<import('express-session').SessionData> & {
-        userId?: string;
-        username?: string;
-        loginTime?: number;
-        lastActivity?: number;
-        isNew?: boolean;
-      };
-      sessionID: string;
-    }
+// Augment express-session to include our custom session data fields
+declare module 'express-session' {
+  interface SessionData {
+    userId?: string;
+    username?: string;
+    loginTime?: number;
+    lastActivity?: number;
   }
 }
 
@@ -134,7 +128,6 @@ const enhancedSessionMiddleware = (req: AuthenticatedRequest, res: Response, nex
         userId: req.session.userId || req.user?.id,
         path: req.path,
         method: req.method,
-        isNew: req.session.isNew,
       });
     }
 

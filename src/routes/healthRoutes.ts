@@ -50,8 +50,12 @@ router.get('/', (req: Request, res: Response) => {
  * Detailed health check with authentication
  * GET /api/v1/health/detailed
  */
-router.get('/detailed', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.get('/detailed', authenticate, (req: Request, res: Response) => {
   try {
+    const user = (req as any as AuthenticatedRequest).user;
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     const memoryUsage = process.memoryUsage();
     const cpuUsage = process.cpuUsage();
     
@@ -78,7 +82,7 @@ router.get('/detailed', authenticate, (req: AuthenticatedRequest, res: Response)
       }
     };
 
-    logger.info(`Detailed health check requested by user ${req.user.id}`);
+    logger.info(`Detailed health check requested by user ${user.id}`);
 
     res.json({
       success: true,
@@ -98,8 +102,12 @@ router.get('/detailed', authenticate, (req: AuthenticatedRequest, res: Response)
  * Database health check
  * GET /api/v1/health/database
  */
-router.get('/database', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/database', authenticate, async (req: Request, res: Response) => {
   try {
+    const user = (req as any as AuthenticatedRequest).user;
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     // Import sequelize instances dynamically to avoid circular dependencies
     const { default: sequelize } = await import('../config/sequelize.js');
     const { default: sequelizeTKD25 } = await import('../config/sequelizeTKD25.js');
@@ -133,7 +141,7 @@ router.get('/database', authenticate, async (req: AuthenticatedRequest, res: Res
     const allHealthy = dbHealth.every(db => db.status === 'connected');
     const overallStatus = allHealthy ? 'healthy' : 'degraded';
 
-    logger.info(`Database health check requested by user ${req.user.id}`, {
+    logger.info(`Database health check requested by user ${user.id}`, {
       overallStatus,
       databases: dbHealth.map(db => ({ name: db.name, status: db.status }))
     });
@@ -160,14 +168,14 @@ router.get('/database', authenticate, async (req: AuthenticatedRequest, res: Res
  * Redis health check
  * GET /api/v1/health/redis
  */
-router.get('/redis', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/redis', authenticate, async (req: Request, res: Response) => {
   let redisClient;
   
   try {
     // Create a temporary Redis client for health check
     redisClient = new (Redis as any)(process.env.REDIS_URL || 'redis://localhost:6379');
 
-    redisClient.on('error', (err) => {
+    redisClient.on('error', (err: any) => {
       logger.error('Redis health check client error:', err);
     });
     
@@ -187,7 +195,8 @@ router.get('/redis', authenticate, async (req: AuthenticatedRequest, res: Respon
     const memoryMatch = redisMemory.match(/used_memory_human:([^\r\n]+)/);
     const memoryUsed = memoryMatch ? memoryMatch[1].trim() : 'unknown';
 
-    logger.info(`Redis health check requested by user ${req.user.id}`);
+    const user = (req as any as AuthenticatedRequest).user;
+    logger.info(`Redis health check requested by user ${user?.id}`);
 
     res.json({
       success: true,
@@ -220,8 +229,12 @@ router.get('/redis', authenticate, async (req: AuthenticatedRequest, res: Respon
  * Comprehensive system health check
  * GET /api/v1/health/system
  */
-router.get('/system', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/system', authenticate, async (req: Request, res: Response) => {
   try {
+    const user = (req as any as AuthenticatedRequest).user;
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
     const startTime = Date.now();
     
     // Get basic system info
@@ -285,7 +298,7 @@ router.get('/system', authenticate, async (req: AuthenticatedRequest, res: Respo
       }
     };
 
-    logger.info(`System health check requested by user ${req.user.id}`, {
+    logger.info(`System health check requested by user ${user.id}`, {
       status: overallStatus,
       responseTime
     });
