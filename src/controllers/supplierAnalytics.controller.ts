@@ -118,6 +118,40 @@ export const getDashboard = async (req: Request, res: Response) => {
     `;
     const topVendorsNonKontraktualBySpm = (await safeQuery<any>(topNonKontraktualSql, replacements)) || [];
 
+    // New: Top vendors by distinct count of NOMOR_KONTRAK (Kontraktual)
+    const kontrakCountWhere = whereClause
+      ? `${whereClause} AND NOMOR_KONTRAK IS NOT NULL AND TRIM(NOMOR_KONTRAK) <> ''`
+      : `WHERE NOMOR_KONTRAK IS NOT NULL AND TRIM(NOMOR_KONTRAK) <> ''`;
+    const topByKontrakCountSql = `
+      SELECT 
+        NPWP_SUPPLIER,
+        COALESCE(NAMA_VENDOR, NPWP_SUPPLIER) AS nama_vendor,
+        COUNT(DISTINCT NOMOR_KONTRAK) AS kontrak_count
+      FROM data_analytics.pa_supplier_tren
+      ${kontrakCountWhere}
+      GROUP BY NPWP_SUPPLIER, NAMA_VENDOR
+      ORDER BY kontrak_count DESC
+      LIMIT 5
+    `;
+    const topVendorsByKontrakCount = (await safeQuery<any>(topByKontrakCountSql, replacements)) || [];
+
+    // New: Top vendors by transaction count for Non-Kontraktual (rows without NOMOR_KONTRAK)
+    const nonKontrakTxnWhere = whereClause
+      ? `${whereClause} AND (NOMOR_KONTRAK IS NULL OR TRIM(NOMOR_KONTRAK) = '')`
+      : `WHERE (NOMOR_KONTRAK IS NULL OR TRIM(NOMOR_KONTRAK) = '')`;
+    const topNonKontraktualByTxnCountSql = `
+      SELECT 
+        NPWP_SUPPLIER,
+        COALESCE(NAMA_VENDOR, NPWP_SUPPLIER) AS nama_vendor,
+        COUNT(*) AS txn_count
+      FROM data_analytics.pa_supplier_tren
+      ${nonKontrakTxnWhere}
+      GROUP BY NPWP_SUPPLIER, NAMA_VENDOR
+      ORDER BY txn_count DESC
+      LIMIT 5
+    `;
+    const topVendorsNonKontraktualByTxnCount = (await safeQuery<any>(topNonKontraktualByTxnCountSql, replacements)) || [];
+
     // Trend monthly and yearly if date columns exist
     // Attempt using TANGGAL_KONTRAK, else fallback to TAHUN only
     const trendByDateSql = `
@@ -162,6 +196,8 @@ export const getDashboard = async (req: Request, res: Response) => {
       top_vendors_by_kontrak: topVendors,
       top_vendors_by_spm: topVendorsBySpm,
       top_vendors_non_kontraktual_by_spm: topVendorsNonKontraktualBySpm,
+      top_vendors_by_kontrak_count: topVendorsByKontrakCount,
+      top_vendors_non_kontraktual_by_txn_count: topVendorsNonKontraktualByTxnCount,
       trend,
     };
 
