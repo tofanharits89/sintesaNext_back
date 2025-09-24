@@ -41,6 +41,7 @@ import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "./routes/savedQueryRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import supplierAnalyticsRoutes from "./routes/supplierAnalyticsRoutes.js";
+import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
 
 // Load environment variables (quiet to suppress console tips)
 dotenv.config({ quiet: true });
@@ -305,6 +306,7 @@ if (NODE_ENV !== "test") {
     app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
     app.use(`${API_PREFIX}/supplier-analytics`, supplierAnalyticsRoutes);
     app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
+    app.use(`${API_PREFIX}/transfer-daerah`, transferDaerahRoutes);
     app.use(`${API_PREFIX}/carisatker`, (req, res, next) => {
       if (process.env.NODE_ENV === "test") {
         console.log(`[ROUTE DEBUG] Hitting ${API_PREFIX}/carisatker route: ${req.method} ${req.originalUrl}`);
