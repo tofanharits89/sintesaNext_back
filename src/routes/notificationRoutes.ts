@@ -47,7 +47,46 @@ router.get("/admin", requireRole("super_admin", "co_admin"), async (req: any, re
       ],
       order: [["created_at", "DESC"]],
     });
-    res.json({ success: true, data: { notifications: items } });
+
+    const notifications = (items as any[]).map((item) => {
+      const plain = item.get({ plain: true });
+
+      return {
+        id: plain.id,
+        title: plain.title,
+        message: plain.message,
+        type: plain.type,
+        priority: plain.priority,
+        recipients: plain.recipients,
+        createdAt: plain.created_at,
+        updatedAt: plain.updated_at,
+        expiresAt: plain.expires_at,
+        sender: plain.sender
+          ? {
+              id: plain.sender.id,
+              username: plain.sender.username,
+              name: plain.sender.name,
+              role: plain.sender.role,
+            }
+          : null,
+        reads: Array.isArray(plain.reads)
+          ? plain.reads.map((read: any) => ({
+              id: read.id,
+              readAt: read.read_at,
+              user: read.user
+                ? {
+                    id: read.user.id,
+                    username: read.user.username,
+                    name: read.user.name,
+                    role: read.user.role,
+                  }
+                : null,
+            }))
+          : [],
+      };
+    });
+
+    res.json({ success: true, data: { notifications } });
   } catch (e: any) {
     res.status(500).json({ success: false, message: "Failed to list notifications" });
   }
