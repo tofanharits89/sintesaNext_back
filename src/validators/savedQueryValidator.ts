@@ -18,8 +18,8 @@ export const validateCreateSavedQuery = [
       if (Array.isArray(value)) throw new Error("Filter values must be an object, not an array");
       return true;
     }),
-  // Allow rkakl_detail scope in addition to existing scopes
-  body("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail"),
+  // Allow rkakl_detail and kontrak scopes
+  body("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail", "kontrak"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail, kontrak"),
 ];
 
 // Validation rules for updating a saved query
@@ -33,8 +33,8 @@ export const validateGetSavedQueries = [
   query("page").optional().isInt({ min: 1 }).withMessage("Page must be a positive integer"),
   query("limit").optional().isInt({ min: 1, max: 100 }).withMessage("Limit must be between 1 and 100"),
   query("search").optional().isString().trim().isLength({ min: 1, max: 255 }).withMessage("Search term must be between 1 and 255 characters"),
-  // Allow rkakl_detail here as well so the list API accepts the scope
-  query("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail"),
+  // Allow rkakl_detail and kontrak so the list API accepts the scope
+  query("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail", "kontrak"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail, kontrak"),
 ];
 
 // Validation rules for saved query ID parameter
