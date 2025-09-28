@@ -187,6 +187,11 @@ export class ConversationService {
     senderRole: string
   ): Promise<ConversationWithUsers> {
     try {
+      // Validate required IDs
+      if (!senderId || !recipientId) {
+        throw new Error('Both senderId and recipientId are required');
+      }
+
       // Determine user order (admin first for consistency)
       let user1Id: string, user2Id: string;
       if (isAdmin(senderRole)) {

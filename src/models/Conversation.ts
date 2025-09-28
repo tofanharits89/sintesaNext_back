@@ -6,7 +6,7 @@ interface ConversationModel extends Model<InferAttributes<ConversationModel>, In
   // Primary key
   id: CreationOptional<string>;
   
-  // Legacy schema support: participant columns
+  // Participant columns
   participant1_id: string;
   participant2_id: string;
   
@@ -23,7 +23,7 @@ const Conversation = sequelize.define<ConversationModel>(
       defaultValue: DataTypes.UUIDV4,
       primaryKey: true,
     },
-    // Legacy schema support: participant columns
+    // Participant columns
     participant1_id: {
       type: DataTypes.UUID,
       allowNull: false,
