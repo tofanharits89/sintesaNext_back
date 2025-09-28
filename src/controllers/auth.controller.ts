@@ -249,12 +249,15 @@ export const login = async (req: Request, res: Response) => {
 
     // Set simplified cookies - only accessToken and refreshToken
     const isProduction = process.env.NODE_ENV === "production";
+    const cookieDomain = process.env.COOKIE_DOMAIN;
+
     const accessCookieOptions = {
       httpOnly: true,
       secure: isProduction,
       sameSite: isProduction ? "strict" : "lax",
       maxAge: 8 * 60 * 60 * 1000, // 8 hours
       path: "/",
+      ...(isProduction && cookieDomain ? { domain: cookieDomain } : {}),
     };
 
     const refreshCookieOptions = {
@@ -263,6 +266,7 @@ export const login = async (req: Request, res: Response) => {
       sameSite: isProduction ? "strict" : "lax",
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
       path: "/",
+      ...(isProduction && cookieDomain ? { domain: cookieDomain } : {}),
     };
 
     // Set only the essential cookies
@@ -600,12 +604,16 @@ export const refreshToken = async (req: Request, res: Response) => {
     });
 
     // Set new tokens as cookies for seamless frontend experience
+    const isProduction = process.env.NODE_ENV === "production";
+    const cookieDomain = process.env.COOKIE_DOMAIN;
+
     const cookieOptions = {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+      secure: isProduction,
+      sameSite: isProduction ? "strict" : "lax",
       path: "/",
-      maxAge: 24 * 60 * 60 * 1000, // 24 hours for access token
+      maxAge: 8 * 60 * 60 * 1000, // 8 hours for access token (align with JWT exp)
+      ...(isProduction && cookieDomain ? { domain: cookieDomain } : {}),
     };
 
     const refreshCookieOptions = {

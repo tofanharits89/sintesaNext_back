@@ -733,6 +733,7 @@ export class SessionService {
         sessionKey,
         userId,
         type,
+        tokenHash: sessionKey,
         timestamp: new Date().toISOString()
       };
       
