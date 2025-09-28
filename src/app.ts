@@ -257,8 +257,12 @@ app.get("/test-compression", staticCache(), (req: Request, res: Response) => {
   res.json(largeData);
 });
 
-// Apply CSRF protection to API routes only (not to test routes)
-app.use(API_PREFIX, csrfProtection);
+// Apply CSRF protection to both versioned and unversioned API routes
+// Guard against double application when the configured prefix already falls under "/api"
+app.use("/api", csrfProtection);
+if (!API_PREFIX.startsWith("/api")) {
+  app.use(API_PREFIX, csrfProtection);
+}
 
 // Middleware to ensure CSRF token cookie is set for each request
 app.use((req: Request & { csrfToken?: () => string }, res: Response, next: NextFunction) => {
