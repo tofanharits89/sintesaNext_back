@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { SessionService } from "../services/sessionService.js";
+import { sessionCache, authCache } from "../services/redisCache.js";
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -67,6 +68,26 @@ export const login = async (req: Request, res: Response) => {
       throw new RateLimitError("Too many failed attempts. Please try again later.", {
         retryAfter: Math.ceil(retryAfterMs / 1000),
       });
+    }
+
+    // Execute comprehensive login cache invalidation workflow to prevent cross-account data leakage
+    try {
+      const sessionInfo = {
+        frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
+        userAgent: (req.headers as any)["user-agent"] as string,
+        ipAddress: Array.isArray((req.headers as any)["x-forwarded-for"])
+          ? ((req.headers as any)["x-forwarded-for"] as string[])[0]
+          : typeof (req.headers as any)["x-forwarded-for"] === "string"
+            ? ((req.headers as any)["x-forwarded-for"] as string).split(",")[0].trim()
+            : (req as any).ip
+      };
+
+      await SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo);
+      logger.info(`Login cache invalidation workflow completed for user: ${user.username}`);
+
+    } catch (cacheError: any) {
+      // Log cache clearing errors but don't fail the login process
+      logger.warn(`Login cache invalidation workflow failed for user ${user.id}: ${cacheError.message}`);
     }
 
     // Verify password
@@ -164,7 +185,7 @@ export const login = async (req: Request, res: Response) => {
     const accessToken = accessTokenResult.token;
     const refreshToken = refreshTokenResult.token;
 
-    // Create session
+    // Create fresh session with proper isolation (no cache inheritance)
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 8); // 8 hours expiry
 
@@ -174,6 +195,8 @@ export const login = async (req: Request, res: Response) => {
       : typeof xffHeader === "string"
         ? xffHeader.split(",")[0].trim()
         : (req as any).ip;
+
+    // Create session with additional metadata for account switching tracking
     const session = await (Session as any).create({
       user_id: user.id,
       // Stop writing raw token fields; store only hashes
@@ -183,7 +206,23 @@ export const login = async (req: Request, res: Response) => {
       ip_address: sessionIp || (req as any).ip,
       expires_at: expiresAt,
       is_active: true,
+      // Add metadata to track fresh session creation
+      created_at: new Date(),
+      last_activity: new Date()
     });
+
+    // Ensure no cache inheritance and reset authentication state for new session
+    try {
+      const tokenHash = crypto.createHash("sha256").update(accessToken).digest("hex");
+      SessionService.invalidateSessionCache(tokenHash);
+      
+      // Reset authentication state to ensure complete isolation
+      await SessionService.resetAuthenticationState(user.id, session.id);
+      
+      logger.debug(`Cleared cache inheritance and reset auth state for new session: ${session.id}`);
+    } catch (cacheError: any) {
+      logger.warn(`Failed to clear cache inheritance for new session: ${cacheError.message}`);
+    }
 
     // Get user data without password and map fields for frontend
     const userData = mapUserFieldsToFrontend(typeof user.toJSON === "function" ? user.toJSON() : user);
@@ -260,35 +299,146 @@ export const login = async (req: Request, res: Response) => {
 export const logout = async (req: Request, res: Response) => {
   try {
     const { refreshToken, sessionId } = (req as any).body || {};
+    let logoutErrors: string[] = [];
 
-    // Delete session if provided
+    // Get session info from auth middleware if available
+    const currentSessionId = (req as any).authSession?.id || sessionId;
+    
+    const tokenHash = (req as any).tokenHash;
+    
+    logger.info(`[Logout Debug] Starting logout process`, {
+      hasUser: !!(req as any).user,
+      hasSession: !!currentSessionId,
+      providedSessionId: !!sessionId,
+      hasTokenHash: !!tokenHash,
+      userId: (req as any).user?.id
+    });
+    
+    // Delete specific session if provided
     if (sessionId) {
-      await SessionService.deactivateSession(sessionId);
-    }
-
-    // If user is authenticated, delete all their sessions
-    if ((req as any).user) {
-      await (Session as any).update({ is_active: false }, { where: { user_id: (req as any).user.id } });
-      // Clear cache for user sessions
-      SessionService.clearCache();
-      // Proactively disconnect sockets for this user
       try {
-        await SessionService.disconnectUserSockets((req as any).user.id, "USER_LOGOUT");
-      } catch (e: any) {
-        logger.warn(`Failed to disconnect sockets on logout for user ${(req as any).user.id}: ${e.message}`);
+        await SessionService.deactivateSession(sessionId);
+        logger.debug(`Session deactivated: ${sessionId}`);
+      } catch (error: any) {
+        logger.error(`Failed to deactivate session ${sessionId}: ${error.message}`);
+        logoutErrors.push(`Session deactivation failed: ${error.message}`);
       }
-      logger.info(`User logged out: ${(req as any).user.username}`);
     }
 
-    // Clear authentication cookies
+    // If user is authenticated, perform comprehensive logout
+    if ((req as any).user) {
+      const userId = (req as any).user.id;
+      const username = (req as any).user.username;
+
+      try {
+        // Step 1: Deactivate all user sessions in database
+        const updateResult = await (Session as any).update({ is_active: false }, { where: { user_id: userId } });
+        logger.info(`[Logout Debug] Sessions deactivated for user ${userId}: ${updateResult[0]} rows affected`);
+
+        // Debug: Check if the specific token hash session was deactivated
+        if (tokenHash) {
+          const specificSession = await (Session as any).findOne({
+            where: { token_hash: tokenHash },
+            attributes: ['id', 'user_id', 'is_active', 'token_hash']
+          });
+          logger.info(`[Logout Debug] Specific session check after deactivation: sessionFound=${!!specificSession}, isActive=${specificSession?.is_active}, tokenHash=${tokenHash.substring(0, 8)}...`);
+        }
+
+        // Step 1.5: Force database transaction to commit by adding a small delay
+        await new Promise(resolve => setTimeout(resolve, 100));
+
+        // Step 2: Implement dynamic cache expiration based on logout events (Requirement 4.2)
+        await SessionService.invalidateCacheOnLogoutEvent(userId, currentSessionId, tokenHash);
+
+        // Step 2.5: Add additional cache clearing with force refresh
+        if (tokenHash) {
+          const keys = SessionService.generateCacheKeys(tokenHash, undefined, userId);
+          // Force delete again to ensure it's gone
+          sessionCache.del(keys.sessionKey);
+          authCache.del(keys.authKey);
+          logger.info(`[Logout Debug] Additional cache clearing completed for token ${tokenHash.substring(0, 8)}...`);
+        }
+        logger.debug(`Dynamic cache expiration implemented for logout event: ${userId}`);
+
+        // Step 3: Disconnect user sockets
+        try {
+          await SessionService.disconnectUserSockets(userId, "USER_LOGOUT");
+          logger.debug(`User sockets disconnected for user: ${userId}`);
+        } catch (e: any) {
+          logger.warn(`Failed to disconnect sockets on logout for user ${userId}: ${e.message}`);
+          logoutErrors.push(`Socket disconnection failed: ${e.message}`);
+        }
+
+        logger.info(`User logged out successfully: ${username}`);
+
+      } catch (error: any) {
+        logger.error(`Error during user logout process for user ${userId}: ${error.message}`);
+        logoutErrors.push(`User logout process failed: ${error.message}`);
+        // Continue with cookie clearing even if cache invalidation fails
+      }
+    } else if (currentSessionId) {
+      // No user but we have session info - try to clean up the session
+      try {
+        await SessionService.deactivateSession(currentSessionId);
+        logger.debug(`Session deactivated without user context: ${currentSessionId}`);
+      } catch (error: any) {
+        logger.error(`Failed to deactivate session ${currentSessionId}: ${error.message}`);
+        logoutErrors.push(`Session cleanup failed: ${error.message}`);
+      }
+    } else {
+      // No user and no session - try deactivation by token hash if available, else just clear cookies
+      if (tokenHash) {
+        try {
+          const sessionByToken = await (Session as any).findOne({
+            where: { token_hash: tokenHash },
+            attributes: ['id', 'user_id', 'is_active']
+          });
+          if (sessionByToken) {
+            await (Session as any).update({ is_active: false }, { where: { id: sessionByToken.id } });
+            logger.info(`[Logout Debug] Deactivated session by token hash: ${sessionByToken.id}`);
+            // Attempt targeted cache invalidation with discovered user id
+            try {
+              await SessionService.invalidateCacheOnLogoutEvent(sessionByToken.user_id, sessionByToken.id, tokenHash);
+            } catch (invErr: any) {
+              logger.warn(`[Logout Debug] Cache invalidation by token hash failed: ${invErr.message}`);
+            }
+          } else {
+            logger.warn(`[Logout Debug] No session found for provided token hash, clearing cookies only`);
+          }
+        } catch (thErr: any) {
+          logger.warn(`[Logout Debug] Token-hash deactivation failed: ${thErr.message}`);
+        }
+      } else {
+        logger.warn("Logout called without user or session info, clearing cookies only");
+      }
+    }
+
+    // As a resilient fallback, ensure bypass is set even if previous steps failed
+    try {
+      const uidForBypass = ((req as any).user?.id) || undefined;
+      if (uidForBypass || tokenHash) {
+        await SessionService.setCacheBypassForLogout(uidForBypass as any, tokenHash);
+        logger.info(`[Logout Debug] Fallback bypass set for user/token`, {
+          userId: uidForBypass,
+          hasTokenHash: !!tokenHash
+        });
+      }
+    } catch (fallbackErr: any) {
+      logger.warn(`[Logout Debug] Failed to set fallback bypass: ${fallbackErr.message}`);
+    }
+
+    // Clear authentication cookies with proper domain/path settings
+    const isProduction = process.env.NODE_ENV === "production";
     const cookieOptions = {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+      secure: isProduction,
+      sameSite: isProduction ? "strict" : "lax",
       path: "/",
+      // Add domain clearing for production environments
+      ...(isProduction && process.env.COOKIE_DOMAIN && { domain: process.env.COOKIE_DOMAIN })
     };
 
-    // Clear only the essential cookies
+    // Clear essential cookies
     (res as any).clearCookie("accessToken", cookieOptions);
     (res as any).clearCookie("refreshToken", cookieOptions);
 
@@ -302,8 +452,62 @@ export const logout = async (req: Request, res: Response) => {
 
     logger.info("Authentication cookies cleared");
 
-    return sendSuccess(res, null, "Logout successful");
+    // Clear CSRF cookies and regenerate a fresh CSRF token for subsequent requests
+    try {
+      const csrfCookieOptions = {
+        httpOnly: true,
+        secure: isProduction,
+        sameSite: isProduction ? "strict" : "lax",
+        path: "/",
+        ...(isProduction && process.env.COOKIE_DOMAIN && { domain: process.env.COOKIE_DOMAIN }),
+      } as any;
+
+      // Clear existing CSRF cookies (secret + readable token)
+      (res as any).clearCookie("_csrf", csrfCookieOptions);
+      (res as any).clearCookie("XSRF-TOKEN", { ...csrfCookieOptions, httpOnly: false });
+
+      // Regenerate and expose a fresh CSRF token (if middleware is available on this request)
+      const newCsrfToken = (req as any).csrfToken?.();
+      if (newCsrfToken) {
+        (res as any).cookie("XSRF-TOKEN", newCsrfToken, {
+          httpOnly: false,
+          sameSite: isProduction ? "strict" : "lax",
+          secure: isProduction,
+          path: "/",
+          // align with app.ts token exposure semantics
+        });
+        logger.info("CSRF token regenerated after logout");
+      }
+    } catch (csrfErr: any) {
+      logger.warn(`Failed to regenerate CSRF token after logout: ${csrfErr?.message || csrfErr}`);
+    }
+
+    // Add cache-busting response headers
+    (res as any).set({
+      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+      'Pragma': 'no-cache',
+      'Expires': '0',
+      'Surrogate-Control': 'no-store',
+      'X-Accel-Expires': '0', // Nginx cache control
+      'X-Cache-Control': 'no-cache', // Additional cache control
+      'Last-Modified': new Date().toUTCString(),
+      'ETag': `"logout-${Date.now()}"` // Unique ETag to prevent caching
+    });
+
+    // Prepare response with session invalidation confirmation
+    const responseData = {
+      sessionInvalidated: true,
+      timestamp: new Date().toISOString(),
+      cacheCleared: true,
+      ...(logoutErrors.length > 0 && { 
+        warnings: logoutErrors,
+        note: "Logout completed with some non-critical errors"
+      })
+    };
+
+    return sendSuccess(res, responseData, "Logout successful");
   } catch (error: any) {
+    logger.error(`Logout process failed: ${error.message}`);
     throw createControllerError(error, "Logout failed");
   }
 };

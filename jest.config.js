@@ -60,7 +60,7 @@ export default {
         },
       }
     : undefined,
-  testMatch: ["**/tests/**/*.test.js", "**/__tests__/**/*.test.js"],
+  testMatch: ["**/tests/**/*.test.js", "**/tests/**/*.test.ts", "**/__tests__/**/*.test.js", "**/__tests__/**/*.test.ts"],
   testPathIgnorePatterns: ["/node_modules/", "/coverage/", "/dist/"],
   transformIgnorePatterns: [
     "node_modules/(?!(node-fetch|fetch-blob|data-uri-to-buffer|formdata-polyfill)/)"

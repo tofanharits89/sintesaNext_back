@@ -44,6 +44,19 @@ export const authenticate = async (
     const extracted = extractHttpToken(req);
     let token = extracted.token;
 
+    // If both header and cookie tokens are present and differ, prefer cookie token to avoid stale Authorization header
+    try {
+      const headerAuth = req.headers?.authorization as string | undefined;
+      const cookieToken = (req as any)?.cookies?.accessToken || (req as any)?.cookies?.access_token || (req as any)?.cookies?.authToken || (req as any)?.cookies?.auth_token || (req as any)?.cookies?.token;
+      if (headerAuth && typeof headerAuth === 'string' && headerAuth.startsWith('Bearer ') && cookieToken) {
+        const headerToken = headerAuth.substring(7);
+        if (headerToken !== cookieToken) {
+          logger.info('[Auth Debug] Token conflict detected: header vs cookie. Preferring cookie token.');
+          token = cookieToken;
+        }
+      }
+    } catch {}
+
     logger.debug(`[Auth Debug] Authentication attempt for ${req.method} ${req.originalUrl}`, {
       hasToken: !!token,
       tokenSource: extracted.source,
@@ -103,6 +116,15 @@ export const authenticate = async (
           sessionLookup: "by-token",
         });
         return next(new AuthenticationError("Invalid or expired session"));
+      }
+
+      // Debug: Check if session is active
+      if (!session.is_active) {
+        logger.warn("[Auth Debug] Session is inactive", {
+          sessionId: session.id,
+          isActive: session.is_active,
+        });
+        return next(new AuthenticationError("Session has been deactivated"));
       }
 
       let payload: any;
@@ -307,6 +329,73 @@ export const optionalAuthenticate = async (
   } catch (error: any) {
     logger.error(`Optional authentication middleware error: ${error.message}`);
     req.user = null;
+    next();
+  }
+};
+
+/**
+ * Logout authentication middleware - tries to get full session info but doesn't fail
+ * This is specifically for logout endpoints that need session info for proper cleanup
+ */
+export const logoutAuthenticate = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const extracted = extractHttpToken(req);
+    let token = extracted.token;
+
+    if (!token) {
+      req.user = undefined;
+      req.authSession = undefined;
+      return next();
+    }
+
+    try {
+      // Store token hash for logout cache invalidation
+      const crypto = await import("crypto");
+      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      (req as any).tokenHash = tokenHash;
+
+      // Try to get session with full authentication flow
+      const session = await SessionService.getSessionByToken(token);
+
+      if (session) {
+        // Verify JWT token structure
+        try {
+          const { payload } = await verifyAccessToken(token);
+          const user = session.user;
+
+          if (user && user.status === "active") {
+            req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
+            req.authSession = { id: session.id, lastActivity: session.last_activity };
+            logger.debug(`[Logout Auth] Session found for logout: ${session.id}`);
+          } else {
+            req.user = undefined;
+            req.authSession = undefined;
+          }
+        } catch (jwtError) {
+          // JWT invalid but session exists - still try to clean up session
+          req.user = undefined;
+          req.authSession = { id: session.id, lastActivity: session.last_activity };
+          logger.debug(`[Logout Auth] JWT invalid but session found: ${session.id}`);
+        }
+      } else {
+        req.user = undefined;
+        req.authSession = undefined;
+      }
+    } catch (error: any) {
+      logger.debug(`[Logout Auth] Session lookup failed: ${error.message}`);
+      req.user = undefined;
+      req.authSession = undefined;
+    }
+
+    next();
+  } catch (error: any) {
+    logger.error(`[Logout Auth] Logout authentication middleware error: ${error.message}`);
+    req.user = undefined;
+    req.authSession = undefined;
     next();
   }
 };

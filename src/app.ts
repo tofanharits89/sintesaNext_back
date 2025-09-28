@@ -29,6 +29,7 @@ import { sessionCache } from "./services/redisCache.js";
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
 import authHealthRoutes from "./routes/auth-health.js";
+import sessionRoutes from "./routes/sessionRoutes.js";
 import healthRoutes from "./routes/health.js";
 import phase1HealthRoutes from "./routes/healthRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -36,6 +37,7 @@ import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import cacheRoutes from "./routes/cacheRoutes.js";
+import cacheDebugRoutes from "./routes/cache-debug.routes.js";
 import carisatkerRoutes from "./routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "./routes/savedQueryRoutes.js";
@@ -300,6 +302,7 @@ if (NODE_ENV !== "test") {
     // Expose unversioned auth routes for frontend compatibility (e.g., /api/auth/refresh)
     app.use(`/api/auth`, authHealthRoutes);
     app.use(`/api/auth`, authRoutes);
+    app.use(`${API_PREFIX}/sessions`, sessionRoutes);
     app.use(`${API_PREFIX}/users`, userRoutes);
     app.use(`${API_PREFIX}/notifications`, notificationRoutes);
     app.use(`${API_PREFIX}/messaging`, messagingRoutes);
@@ -317,9 +320,14 @@ if (NODE_ENV !== "test") {
     app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
     // Mount cache routes for all environments
     app.use(`${API_PREFIX}/cache`, cacheRoutes);
+    
+    // Mount cache debug routes (admin/developer only)
+    app.use(`${API_PREFIX}/debug/cache`, cacheDebugRoutes);
+    
     // In tests, also expose unprefixed '/cache' for compatibility with test suite expectations
     if (NODE_ENV === "test") {
       app.use(`/cache`, cacheRoutes);
+      app.use(`/debug/cache`, cacheDebugRoutes);
     }
     // Add alias route for frontend compatibility
     app.use("/api/satker", (req, res, next) => {

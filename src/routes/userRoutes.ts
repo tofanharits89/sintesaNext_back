@@ -11,6 +11,8 @@ import {
 import { mapUserFieldsToFrontend } from "../utils/fieldMapper.js";
 import { authenticate } from "../middleware/auth.js";
 import { authorize, requireRole, authorizeOwnerOrAdmin } from "../middleware/authorize.js";
+import { getMe } from "../controllers/auth.controller.js";
+import { noCache } from "../middleware/cacheMiddleware.js";
 
 const router = express.Router();
 
@@ -26,12 +28,8 @@ router.put("/:id", authorize("users", "edit"), updateUser);
 router.delete("/:id", authorize("users", "delete"), deleteUser);
 
 // Profile routes (users can update their own profile)
-router.get("/profile/me", (req: any, res: any) => {
-  // Return current user's profile with proper field mapping
-  const { password, ...userWithoutPassword } = req.user || {};
-  const mappedUser = mapUserFieldsToFrontend(userWithoutPassword);
-  res.json({ success: true, data: mappedUser });
-});
+// Use getMe to fetch fresh user from DB to avoid stale cached req.user and disable caching
+router.get("/profile/me", noCache(), (req: any, res: any, next: any) => (getMe as any)(req, res).catch(next));
 router.put("/profile/me", updateProfile);
 
 export default router;
