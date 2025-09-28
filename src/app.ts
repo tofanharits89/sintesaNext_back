@@ -1,3 +1,4 @@
+import { validateSecrets } from "./config/secrets.js";
 import express, { Request, Response, NextFunction, RequestHandler } from "express";
 import cors from "cors";
 import { baseHelmet } from "./config/security.js";
@@ -54,7 +55,10 @@ function createApp(
   beforeSecurity?: (app: express.Express) => void,
   append?: (app: express.Express) => void,
 ) {
-  const app = express();
+  
+// Validate environment variables
+validateSecrets();
+const app = express();
 
 // Configuration
 const API_PREFIX = process.env.API_PREFIX || "/api/v1";

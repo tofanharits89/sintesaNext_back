@@ -13,7 +13,7 @@ import { dailyPrivateAlignedCache } from "../middleware/cacheMiddleware.js";
 
 const router = express.Router();
 
-// All routes protected
+// All routes protected - 24h cache for daily data
 router.get("/quick-stats", authenticate, dailyPrivateAlignedCache(), getQuickStats);
 router.get(
   "/realisasi-per-jenis-belanja",

@@ -22,10 +22,15 @@ export const getQuickStats = async (req: Request, res: Response) => {
     // Generate cache key based on kanwil filter
     const cacheKey = generateCacheKey("quickStats", { kanwil });
 
-    const result = await withCache(
-      dashboardCache,
-      cacheKey,
-      async () => {
+    // Check cache first
+    const cachedResult = await dashboardCache.get(cacheKey);
+    if (cachedResult) {
+      logger.info(`Cache HIT for quick-stats: ${cacheKey}`);
+      return sendSuccess(res, cachedResult, "Success (cached)", 200, { cached: true });
+    }
+    
+    logger.info(`Cache MISS for quick-stats: ${cacheKey}`);
+    const result = await (async () => {
         // Build WHERE clause for kanwil filtering
         let whereClause = "WHERE kddept <> 999";
         if (kanwil && kanwil !== "all") {
@@ -117,9 +122,10 @@ export const getQuickStats = async (req: Request, res: Response) => {
         );
 
         return quickStats;
-      },
-      secondsUntilNextJakartaRollover(5),
-    );
+    })();
+    
+    // Cache the result for 24 hours
+    await dashboardCache.set(cacheKey, result, secondsUntilNextJakartaRollover(5));
 
     // Set meta headers for Next proxy so UI can show "Terakhir diperbarui"
     try {
@@ -132,13 +138,7 @@ export const getQuickStats = async (req: Request, res: Response) => {
       (res as any).setHeader?.("x-cache-maxage", String(ttlSeconds));
     } catch {}
 
-    return sendSuccess(
-      res,
-      (result as any).data,
-      "Success",
-      200,
-      (result as any).cached ? { cached: true } : {}
-    );
+    return sendSuccess(res, result, "Success", 200, {});
   } catch (error: any) {
     logger.error(`Error fetching dashboard quick stats: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);
