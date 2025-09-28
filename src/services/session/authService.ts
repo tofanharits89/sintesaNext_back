@@ -1,0 +1,186 @@
+/**
+ * Authentication Service Module
+ */
+
+import { Session, User } from "../../models/index.js";
+import { sha256Hex } from "../../utils/tokenHash.js";
+import { Op } from "sequelize";
+import logger from "../../config/logger.js";
+import { sessionCache, authCache } from "./config.js";
+import { CacheManager } from "./cacheManager.js";
+import { 
+  getSecurityOptimizedTTL,
+  calculateCacheExpiration,
+  isSecurityExpired
+} from "../../config/cacheConfig.js";
+
+export class AuthService {
+  static async verifyAuthToken(
+    token: string,
+  ): Promise<{ valid: boolean; userId?: string; role?: string }> {
+    const startTime = Date.now();
+    const tokenHash = sha256Hex(token);
+    const keys = CacheManager.generateCacheKeys(tokenHash);
+    
+    // Bypass check: if a logout event recently set a bypass for this token, short-circuit
+    try {
+      const tokenBypass = sessionCache.get<any>(`bypass:token:${tokenHash}`);
+      if (tokenBypass?.bypassed) {
+        logger.debug("[Auth Bypass] Token bypass active for auth verification", {
+          tokenHash: tokenHash.substring(0, 8) + '...',
+          reason: tokenBypass?.reason,
+        });
+        CacheManager.trackPerformance('get', startTime, true);
+        return { valid: false };
+      }
+    } catch {}
+    
+    try {
+      // Check short-lived auth cache first with security expiration check
+      let authResult = authCache.get<any>(keys.authKey);
+      if (authResult) {
+        // Additional security expiration check for auth operations
+        if (!isSecurityExpired(authResult, 'auth')) {
+          // User-level bypass check (e.g., logout without tokenHash)
+          try {
+            if (authResult?.userId) {
+              const userBypass = sessionCache.get<any>(`bypass:user:${authResult.userId}`);
+              if (userBypass?.bypassed) {
+                // Evict cached auth and treat as invalid
+                authCache.del(keys.authKey);
+                CacheManager.addAuditEntry({
+                  operation: 'invalidate',
+                  cacheType: 'auth',
+                  key: keys.authKey,
+                  userId: authResult.userId,
+                  success: true,
+                  metadata: { reason: 'logout_user_bypass' }
+                });
+                CacheManager.trackPerformance('get', startTime, true);
+                return { valid: false };
+              }
+            }
+          } catch {}
+          CacheManager.updateStats('hits');
+          
+          // Log cache hit
+          CacheManager.addAuditEntry({
+            operation: 'get',
+            cacheType: 'auth',
+            key: keys.authKey,
+            userId: authResult.userId,
+            success: true,
+            duration: Date.now() - startTime,
+            metadata: { hit: true, valid: authResult.valid, securityChecked: true }
+          });
+          
+          CacheManager.trackPerformance('get', startTime, true);
+          return authResult;
+        } else {
+          // Cache entry expired due to security rules, remove it
+          authCache.del(keys.authKey);
+          logger.debug('Auth cache entry expired due to security rules', {
+            key: keys.authKey,
+            userId: authResult.userId
+          });
+        }
+      }
+
+      CacheManager.updateStats('misses');
+
+      // Log cache miss
+      CacheManager.addAuditEntry({
+        operation: 'get',
+        cacheType: 'auth',
+        key: keys.authKey,
+        success: true,
+        duration: Date.now() - startTime,
+        metadata: { hit: false }
+      });
+
+      // Quick database check for auth verification only
+      const session = await Session.findOne({
+        where: {
+          token_hash: tokenHash,
+          is_active: true,
+          expires_at: { [Op.gt]: new Date() },
+        },
+        include: [
+          {
+            model: User,
+            as: "user",
+            attributes: ["id", "role", "status"],
+          },
+        ],
+      });
+
+      const s: any = session as any;
+      const result = {
+        valid: !!(s && s.user && s.user.status === "active"),
+        userId: s?.user?.id,
+        role: s?.user?.role,
+      };
+
+      // User-level bypass check post-DB fetch
+      try {
+        if (result.userId) {
+          const userBypass = sessionCache.get<any>(`bypass:user:${result.userId}`);
+          if (userBypass?.bypassed) {
+            CacheManager.addAuditEntry({
+              operation: 'invalidate',
+              cacheType: 'auth',
+              key: keys.authKey,
+              userId: result.userId,
+              success: true,
+              metadata: { reason: 'logout_user_bypass_db' }
+            });
+            CacheManager.trackPerformance('get', startTime, true);
+            return { valid: false };
+          }
+        }
+      } catch {}
+
+      // Cache auth result with security-optimized TTL
+      const authTTL = getSecurityOptimizedTTL('auth');
+      const enhancedResult = {
+        ...result,
+        created: Date.now(),
+        exp: calculateCacheExpiration('auth')
+      };
+      
+      authCache.set(keys.authKey, enhancedResult, authTTL);
+      CacheManager.updateStats('sets');
+
+      // Log cache set operation
+      CacheManager.addAuditEntry({
+        operation: 'set',
+        cacheType: 'auth',
+        key: keys.authKey,
+        userId: result.userId,
+        success: true,
+        duration: Date.now() - startTime,
+        metadata: { ttl: authTTL, valid: result.valid, securityOptimized: true }
+      });
+
+      CacheManager.trackPerformance('set', startTime, true);
+      return result;
+    } catch (error: any) {
+      // Log cache operation error
+      CacheManager.addAuditEntry({
+        operation: 'get',
+        cacheType: 'auth',
+        key: keys.authKey,
+        success: false,
+        duration: Date.now() - startTime,
+        metadata: { error: error.message }
+      });
+      
+      CacheManager.trackPerformance('get', startTime, false);
+      logger.error(`Error verifying auth token: ${error.message}`, {
+        tokenHash: tokenHash.substring(0, 8) + '...',
+        duration: Date.now() - startTime
+      });
+      return { valid: false };
+    }
+  }
+}
