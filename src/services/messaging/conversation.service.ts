@@ -68,6 +68,11 @@ export class ConversationService {
    */
   static async createNewConversation(senderId: any, recipientId: any, senderRole: any) {
     try {
+      // Validate required IDs
+      if (!senderId || !recipientId) {
+        throw new Error('Both senderId and recipientId are required');
+      }
+
       // Determine user order (admin first for consistency)
       let user1Id: any, user2Id: any;
       if (isAdmin(senderRole)) {
