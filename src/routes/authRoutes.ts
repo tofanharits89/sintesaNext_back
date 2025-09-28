@@ -9,7 +9,7 @@ import {
   verifyAuthFast,
   validateSessionLight,
 } from "../controllers/auth.controller.js";
-import { authenticate, optionalAuthenticate } from "../middleware/auth.js";
+import { authenticate, optionalAuthenticate, logoutAuthenticate } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 
 import { noCache } from "../middleware/cacheMiddleware.js";
@@ -49,8 +49,8 @@ router.post("/refresh", noCache(), refreshLimiter, refreshToken);
 // Lightweight session validation for middleware (no DB session lookup)
 router.get("/session/validate", noCache(), (req: any, res: any) => validateSessionLight(req, res));
 
-// Optional auth routes
-router.post("/logout", noCache(), optionalAuthenticate, logout);
+// Logout route with special middleware that tries to get session info but doesn't fail
+router.post("/logout", noCache(), logoutAuthenticate, logout);
 
 // Protected routes
 router.get("/me", noCache(), authenticate, getMe);

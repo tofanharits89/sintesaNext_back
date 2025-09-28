@@ -24,6 +24,16 @@ interface CacheStats {
   lastReset: number;
 }
 
+// Global cache statistics
+const cacheStats: CacheStats = {
+  hits: 0,
+  misses: 0,
+  sets: 0,
+  deletes: 0,
+  errors: 0,
+  lastReset: Date.now(),
+};
+
 interface CacheOptions {
   defaultTTL?: number;
   varyHeaders?: string[];
@@ -168,7 +178,8 @@ export function apiCache() {
   return enhancedCacheMiddleware({
     defaultTTL: 300, // 5 minutes
     varyHeaders: ['Accept', 'Accept-Language', 'Authorization'],
-    skipPaths: ['/auth/login', '/auth/logout', '/auth/refresh'],
+    // Never cache auth-critical or user-identity endpoints
+    skipPaths: ['/auth/login', '/auth/logout', '/auth/refresh', '/users/profile/me'],
     skipMethods: ['POST', 'PUT', 'DELETE', 'PATCH'],
     enableStats: true
   });
@@ -176,27 +187,19 @@ export function apiCache() {
 
 /**
  * Daily private aligned cache for dashboard data
- * Caches data for 24 hours with user-specific keys
+ *  - Long TTL (24h) for heavy dashboard queries
+ *  - User-aligned via generateCacheKey (includes userId)
  */
-export function dailyPrivateAlignedCache() {
+export function dailyPrivateAlignedCache(ttlSeconds: number = 24 * 60 * 60) {
   return enhancedCacheMiddleware({
-    defaultTTL: 86400, // 24 hours
+    defaultTTL: ttlSeconds,
     varyHeaders: ['Accept', 'Accept-Language', 'Authorization'],
-    skipPaths: [],
+    // Keep auth endpoints excluded; dashboard routes are separate
+    skipPaths: ['/auth/login', '/auth/logout', '/auth/refresh'],
     skipMethods: ['POST', 'PUT', 'DELETE', 'PATCH'],
-    enableStats: true
+    enableStats: true,
   });
 }
-
-// Cache statistics
-const cacheStats: CacheStats = {
-  hits: 0,
-  misses: 0,
-  sets: 0,
-  deletes: 0,
-  errors: 0,
-  lastReset: Date.now()
-};
 
 /**
  * Generate cache key based on request
@@ -204,22 +207,15 @@ const cacheStats: CacheStats = {
 function generateCacheKey(req: AuthenticatedRequest): string {
   const { method, originalUrl, query, headers } = req;
   const userId = req.user?.id || 'anonymous';
-  
-  // Include relevant headers that affect response
-  const relevantHeaders = {
-    'accept-language': headers['accept-language'],
-    'user-agent': headers['user-agent']?.split(' ')[0], // Just browser type
-    'accept': headers['accept']
-  };
-  
   const keyData = {
     method,
     url: originalUrl,
     query,
     userId,
-    headers: relevantHeaders
-  };
-  
+    accept: (headers['accept'] as string) || '',
+    language: (headers['accept-language'] as string) || '',
+    auth: headers['authorization'] ? '1' : '0',
+  } as const;
   return createHash('md5').update(JSON.stringify(keyData)).digest('hex');
 }
 

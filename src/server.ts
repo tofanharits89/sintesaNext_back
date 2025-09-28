@@ -142,6 +142,11 @@ const initializeApp = async () => {
     await initializeBackendCacheWarming();
     logger.info("Backend cache warming initialized");
 
+    // Initialize cache services with security-optimized TTL configuration
+    const { cacheInitService } = await import("./services/cacheInitService.js");
+    await cacheInitService.initialize();
+    logger.info("Cache services initialized with security-optimized configuration");
+
     // Check if port is available, find alternative if needed
     let serverPort: number = PORT;
     if (!(await isPortAvailable(PORT))) {
@@ -204,6 +209,14 @@ const initializeApp = async () => {
 process.on("SIGTERM", () => {
   logger.info("SIGTERM signal received: closing HTTP server");
   server.close(async () => {
+    // Shutdown cache services
+    try {
+      const { cacheInitService } = await import("./services/cacheInitService.js");
+      await cacheInitService.shutdown();
+    } catch (error: any) {
+      logger.warn(`Cache shutdown error: ${error.message}`);
+    }
+    
     await sequelize.close();
     try { io?.close?.(); } catch {}
     try { await (sessionCache as any)?.close?.(); } catch {}
@@ -215,6 +228,14 @@ process.on("SIGTERM", () => {
 process.on("SIGINT", () => {
   logger.info("SIGINT signal received: closing HTTP server");
   server.close(async () => {
+    // Shutdown cache services
+    try {
+      const { cacheInitService } = await import("./services/cacheInitService.js");
+      await cacheInitService.shutdown();
+    } catch (error: any) {
+      logger.warn(`Cache shutdown error: ${error.message}`);
+    }
+    
     await sequelize.close();
     try { io?.close?.(); } catch {}
     try { await (sessionCache as any)?.close?.(); } catch {}
