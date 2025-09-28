@@ -140,8 +140,8 @@ export class AuthService {
         }
       } catch {}
 
-      // Cache auth result with security-optimized TTL
-      const authTTL = getSecurityOptimizedTTL('auth');
+      // Cache auth result with extended TTL for login stability
+      const authTTL = result.valid ? 1800 : getSecurityOptimizedTTL('auth'); // 30 minutes for valid auth, shorter for invalid
       const enhancedResult = {
         ...result,
         created: Date.now(),

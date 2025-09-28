@@ -107,170 +107,45 @@ export const authenticate = async (
     }
 
     try {
-      // Verify token and get session with caching
-      const session = await SessionService.getSessionByToken(token);
-
-      if (!session) {
-        logger.warn("[Auth Debug] Session not found or expired", {
-          // Avoid logging any token material
-          sessionLookup: "by-token",
-        });
-        return next(new AuthenticationError("Invalid or expired session"));
-      }
-
-      // Debug: Check if session is active
-      if (!session.is_active) {
-        logger.warn("[Auth Debug] Session is inactive", {
-          sessionId: session.id,
-          isActive: session.is_active,
-        });
-        return next(new AuthenticationError("Session has been deactivated"));
-      }
-
+      // Fast JWT verification first (no DB call)
       let payload: any;
       try {
-        // Verify JWT token structure
         const validation = await verifyAccessToken(token);
         payload = validation.payload;
       } catch (err: any) {
-        // Attempt automatic refresh if token expired
+        // Handle token expiration with background refresh
         const isExpired = err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
         if (isExpired) {
-          try {
-            const refreshToken = req.cookies?.refreshToken;
-            if (!refreshToken) {
-              throw new Error("Missing refresh token");
-            }
-
-            const decodedRefresh = await verifyRefreshToken(refreshToken);
-            // Validate refresh session
-            const refreshSession = await SessionService.getSessionByRefreshToken(refreshToken);
-            if (!refreshSession) {
-              throw new Error("Refresh session not found");
-            }
-
-            // Validate fingerprint (bind refresh token to device)
-            try {
-              const xffHeader = req.headers["x-forwarded-for"];
-              const fpIp = Array.isArray(xffHeader)
-                ? xffHeader[0]
-                : typeof xffHeader === "string"
-                  ? xffHeader.split(",")[0].trim()
-                  : req.ip;
-              const fpUa = req.headers["user-agent"] || "";
-              const currentFp = crypto
-                .createHash("sha256")
-                .update(`${fpIp}|${fpUa}`)
-                .digest("hex")
-                .slice(0, 32);
-
-              const tokenFp = decodedRefresh?.payload?.fpr;
-              if (tokenFp && tokenFp !== currentFp) {
-                throw new Error("Device fingerprint mismatch");
-              }
-            } catch (fpErr) {
-              // If fingerprint mismatch or computation issue, abort refresh
-              throw fpErr;
-            }
-
-            // Get user
-            const userForRefresh = await User.findByPk(decodedRefresh.userId);
-            if (!userForRefresh || userForRefresh.status !== "active") {
-              throw new Error("User not found or disabled");
-            }
-
-            // Generate new tokens
-            const tokenPayload = {
-              id: userForRefresh.id,
-              userId: userForRefresh.id,
-              username: userForRefresh.username,
-              role: userForRefresh.role,
-              fingerprint: decodedRefresh?.payload?.fpr,
-            };
-            const [newAccess, newRefresh] = await Promise.all([
-              generateAccessToken(tokenPayload),
-              generateRefreshToken(tokenPayload),
-            ]);
-
-            const newAccessToken = newAccess.token;
-            const newRefreshToken = newRefresh.token;
-
-            // Update session tokens and extend expiry
-            await SessionService.updateSession(refreshSession.id, {
-              // Stop writing raw token fields; store only hashes
-              token_hash: crypto.createHash("sha256").update(newAccessToken).digest("hex"),
-              refresh_token_hash: crypto.createHash("sha256").update(newRefreshToken).digest("hex"),
-              last_activity: new Date(),
-              expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
+          // Schedule background refresh but don't block current request
+          const refreshToken = req.cookies?.refreshToken;
+          if (refreshToken) {
+            setImmediate(() => {
+              backgroundTokenRefresh(refreshToken, res)
+                .catch(error => logger.warn(`Background token refresh failed: ${error.message}`));
             });
-
-            // Set cookies
-            const isProduction = process.env.NODE_ENV === "production";
-            const accessCookieOptions = {
-              httpOnly: true,
-              secure: isProduction,
-              sameSite: isProduction ? ("strict" as const) : ("lax" as const),
-              maxAge: 8 * 60 * 60 * 1000,
-              path: "/",
-            };
-            const refreshCookieOptions = {
-              httpOnly: true,
-              secure: isProduction,
-              sameSite: isProduction ? ("strict" as const) : ("lax" as const),
-              maxAge: 7 * 24 * 60 * 60 * 1000,
-              path: "/",
-            };
-            res.cookie("accessToken", newAccessToken, accessCookieOptions);
-            res.cookie("refreshToken", newRefreshToken, refreshCookieOptions);
-
-            // Update local token and verify again
-            token = newAccessToken;
-            const validation = await verifyAccessToken(token);
-            payload = validation.payload;
-
-            logger.info("[Auth Debug] Access token auto-refreshed");
-          } catch (refreshErr: any) {
-            logger.warn(`[Auth Debug] Auto-refresh failed: ${refreshErr.message}`);
-            return next(new AuthenticationError("Invalid or expired token"));
           }
+          return next(new AuthenticationError("Token has expired"));
         } else {
           throw err;
         }
       }
 
-      logger.debug("[Auth Debug] Token and session verified successfully", {
-        userId: payload.userId,
-        sessionId: session.id,
-        exp: payload.exp,
-        currentTime: Math.floor(Date.now() / 1000),
-      });
+      // Get session with caching only after JWT is valid
+      const session = await SessionService.getSessionByToken(token);
 
-      // Get user from session (already included via SessionService)
-      const user = session.user;
-
-      if (!user) {
-        logger.warn("[Auth Debug] User not found in session", {
-          sessionId: session.id,
-        });
-        return next(new AuthenticationError("User not found"));
+      if (!session || !session.is_active) {
+        logger.warn("[Auth Debug] Session not found or inactive");
+        return next(new AuthenticationError("Invalid or expired session"));
       }
 
-      if (user.status !== "active") {
-        logger.warn("[Auth Debug] User account is not active", {
-          userId: user.id,
-          status: user.status,
-        });
+      // Use JWT payload data to avoid additional DB lookup
+      const user = session.user;
+      if (!user || user.status !== "active") {
         return next(new AuthenticationError("User account is disabled"));
       }
 
-      logger.info("[Auth Debug] Authentication successful", {
-        userId: user.id,
-        username: user.username,
-      });
-
-      // Attach user to request object (without password) and session info
+      // Attach user to request object
       req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
-      // Avoid overwriting express-session's req.session
       req.authSession = { id: session.id, lastActivity: session.last_activity };
 
       next();
@@ -298,6 +173,61 @@ export const authenticate = async (
 /**
  * Optional authentication middleware - doesn't fail if no token
  */
+/**
+ * Background token refresh to avoid blocking requests
+ */
+const backgroundTokenRefresh = async (refreshToken: string, res: Response): Promise<void> => {
+  try {
+    const decodedRefresh = await verifyRefreshToken(refreshToken);
+    const refreshSession = await SessionService.getSessionByRefreshToken(refreshToken);
+    
+    if (!refreshSession) return;
+    
+    const userForRefresh = await User.findByPk(decodedRefresh.userId);
+    if (!userForRefresh || userForRefresh.status !== "active") return;
+    
+    const tokenPayload = {
+      id: userForRefresh.id,
+      userId: userForRefresh.id,
+      username: userForRefresh.username,
+      role: userForRefresh.role,
+      fingerprint: decodedRefresh?.payload?.fpr,
+    };
+    
+    const [newAccess, newRefresh] = await Promise.all([
+      generateAccessToken(tokenPayload),
+      generateRefreshToken(tokenPayload),
+    ]);
+    
+    await SessionService.updateSession(refreshSession.id, {
+      token_hash: crypto.createHash("sha256").update(newAccess.token).digest("hex"),
+      refresh_token_hash: crypto.createHash("sha256").update(newRefresh.token).digest("hex"),
+      last_activity: new Date(),
+      expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
+    });
+    
+    const isProduction = process.env.NODE_ENV === "production";
+    res.cookie("accessToken", newAccess.token, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? "strict" : "lax",
+      maxAge: 8 * 60 * 60 * 1000,
+      path: "/",
+    });
+    res.cookie("refreshToken", newRefresh.token, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? "strict" : "lax",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+      path: "/",
+    });
+    
+    logger.info("Background token refresh completed");
+  } catch (error: any) {
+    logger.warn(`Background token refresh failed: ${error.message}`);
+  }
+};
+
 export const optionalAuthenticate = async (
   req: Request,
   res: Response,

@@ -96,7 +96,7 @@ export class SocketManager {
         },
         body: JSON.stringify(payload),
         // Add timeout to prevent hanging
-        signal: AbortSignal.timeout(5000) // 5 second timeout
+        signal: AbortSignal.timeout(2000) // 2 second timeout to prevent blocking
       });
       
       if (!response.ok) {

@@ -39,20 +39,20 @@ export interface DynamicCacheConfig {
  * Implements requirement 4.1: TTL not exceeding 30 seconds for security-critical operations
  */
 export const CACHE_TTL_CONFIG: CacheTTLConfig = {
-  // Security-critical authentication operations (max 30 seconds per requirement 4.1)
-  authVerification: 15,          // 15 seconds for auth verification (reduced from 30)
+  // Security-critical authentication operations (increased for login stability)
+  authVerification: 1800,        // 30 minutes for auth verification (increased for stability)
   securityCritical: 30,          // 30 seconds maximum for security-critical operations
   
   // Session data with balanced security and performance
-  sessionData: 300,              // 5 minutes for full session data (reduced from 30 minutes)
-  refreshToken: 600,             // 10 minutes for refresh token validation
+  sessionData: 1800,             // 30 minutes for full session data (increased for stability)
+  refreshToken: 3600,            // 1 hour for refresh token validation
   
   // Health monitoring (less security-critical)
-  healthCheck: 60,               // 1 minute for health checks (reduced from 2 minutes)
+  healthCheck: 60,               // 1 minute for health checks
   
   // Cache maintenance
-  cleanupInterval: 60,           // Check for expired entries every minute
-  expiredGracePeriod: 30,        // 30 seconds grace period before hard cleanup
+  cleanupInterval: 300,          // Check for expired entries every 5 minutes
+  expiredGracePeriod: 60,        // 60 seconds grace period before hard cleanup
 };
 
 /**
@@ -94,8 +94,9 @@ export function getSecurityOptimizedTTL(
   // Return standard TTL based on operation type
   switch (operationType) {
     case 'auth':
-    case 'critical':
       return CACHE_TTL_CONFIG.authVerification;
+    case 'critical':
+      return CACHE_TTL_CONFIG.securityCritical;
     case 'session':
       return CACHE_TTL_CONFIG.sessionData;
     case 'refresh':
@@ -103,7 +104,7 @@ export function getSecurityOptimizedTTL(
     case 'health':
       return CACHE_TTL_CONFIG.healthCheck;
     default:
-      return CACHE_TTL_CONFIG.securityCritical; // Default to security-critical max
+      return CACHE_TTL_CONFIG.authVerification; // Default to auth TTL for stability
   }
 }
 

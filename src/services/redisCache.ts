@@ -225,47 +225,46 @@ class RedisCache {
   }
 
   /**
-   * Compress data using Brotli (preferred) or gzip fallback
+   * Compress data using Brotli (preferred) or gzip fallback - async optimized
    */
   private async compressData(data: string): Promise<CompressionResult> {
-    try {
-      const originalSize = Buffer.byteLength(data, 'utf8');
-      let compressed: Buffer;
-      let method: string;
-
-      if (this.options.preferBrotli) {
+    return new Promise((resolve, reject) => {
+      setImmediate(async () => {
         try {
-          compressed = await brotliCompressAsync(Buffer.from(data, 'utf8'));
-          method = 'brotli';
-          this.compressionStats.brotliCompressions++;
-        } catch (brotliError: any) {
-          logger.warn('[RedisCache] Brotli compression failed, falling back to gzip:', brotliError.message);
-          compressed = await gzipAsync(Buffer.from(data, 'utf8'));
-          method = 'gzip';
-          this.compressionStats.gzipCompressions++;
+          const originalSize = Buffer.byteLength(data, 'utf8');
+          let compressed: Buffer;
+          let method: string;
+
+          if (this.options.preferBrotli) {
+            try {
+              compressed = await brotliCompressAsync(Buffer.from(data, 'utf8'));
+              method = 'brotli';
+              this.compressionStats.brotliCompressions++;
+            } catch {
+              compressed = await gzipAsync(Buffer.from(data, 'utf8'));
+              method = 'gzip';
+              this.compressionStats.gzipCompressions++;
+            }
+          } else {
+            compressed = await gzipAsync(Buffer.from(data, 'utf8'));
+            method = 'gzip';
+            this.compressionStats.gzipCompressions++;
+          }
+
+          const compressedSize = compressed.length;
+          const ratio = originalSize > 0 ? (compressedSize / originalSize) : 1;
+
+          this.compressionStats.totalCompressions++;
+          this.compressionStats.totalOriginalSize += originalSize;
+          this.compressionStats.totalCompressedSize += compressedSize;
+
+          resolve({ compressed, method, ratio });
+        } catch (error: any) {
+          this.compressionStats.compressionErrors++;
+          reject(error);
         }
-      } else {
-        compressed = await gzipAsync(Buffer.from(data, 'utf8'));
-        method = 'gzip';
-        this.compressionStats.gzipCompressions++;
-      }
-
-      const compressedSize = compressed.length;
-      const ratio = originalSize > 0 ? (compressedSize / originalSize) : 1;
-
-      // Update statistics
-      this.compressionStats.totalCompressions++;
-      this.compressionStats.totalOriginalSize += originalSize;
-      this.compressionStats.totalCompressedSize += compressedSize;
-
-      logger.debug(`[RedisCache] Compressed ${originalSize} bytes to ${compressedSize} bytes using ${method} (ratio: ${ratio.toFixed(3)})`);
-
-      return { compressed, method, ratio };
-    } catch (error: any) {
-      this.compressionStats.compressionErrors++;
-      logger.error('[RedisCache] Compression error:', error.message);
-      throw error;
-    }
+      });
+    });
   }
 
   /**
@@ -300,6 +299,48 @@ class RedisCache {
   private shouldCompress(data: string): boolean {
     return this.options.enableCompression && 
            Buffer.byteLength(data, 'utf8') >= this.options.compressionThreshold;
+  }
+
+  /**
+   * Batch set multiple key-value pairs using Redis pipeline
+   */
+  async setBatch(entries: Array<{key: string, value: any, ttl?: number}>): Promise<number> {
+    if (entries.length === 0) return 0;
+    
+    try {
+      if (this.isRedisConnected && this.redisClient) {
+        const pipeline = this.redisClient.pipeline();
+        
+        for (const entry of entries) {
+          const serializedValue = JSON.stringify(entry.value);
+          const finalTTL = entry.ttl || this.options.stdTTL;
+          
+          if (finalTTL > 0) {
+            pipeline.setex(entry.key, finalTTL, serializedValue);
+          } else {
+            pipeline.set(entry.key, serializedValue);
+          }
+        }
+        
+        const results = await pipeline.exec();
+        const successCount = results?.reduce((count, [err]) => 
+          err ? count : count + 1, 0) || 0;
+        logger.debug(`[RedisCache] Batch set ${successCount}/${entries.length} keys in Redis`);
+        return successCount;
+      } else {
+        let successCount = 0;
+        entries.forEach(entry => {
+          const ttl = entry.ttl || this.options.stdTTL;
+          if (this.fallbackCache!.set(entry.key, entry.value, ttl)) {
+            successCount++;
+          }
+        });
+        return successCount;
+      }
+    } catch (error: any) {
+      logger.error(`[RedisCache] Error batch setting keys:`, error.message);
+      return 0;
+    }
   }
 
   /**
@@ -428,18 +469,44 @@ class RedisCache {
         logger.debug(`[RedisCache] Deleted key '${key}' from Redis`);
         return result > 0;
       } else {
-        // Fallback to NodeCache
         const result = this.fallbackCache!.del(key);
         logger.debug(`[RedisCache] Deleted key '${key}' from fallback cache`);
         return result > 0;
       }
     } catch (error: any) {
       logger.error(`[RedisCache] Error deleting key '${key}':`, error.message);
-      // Try fallback on Redis error
       if (this.fallbackCache) {
         return this.fallbackCache.del(key) > 0;
       }
       return false;
+    }
+  }
+
+  /**
+   * Batch delete multiple keys using Redis pipeline
+   */
+  async delBatch(keys: string[]): Promise<number> {
+    if (keys.length === 0) return 0;
+    
+    try {
+      if (this.isRedisConnected && this.redisClient) {
+        const pipeline = this.redisClient.pipeline();
+        keys.forEach(key => pipeline.del(key));
+        const results = await pipeline.exec();
+        const deletedCount = results?.reduce((count, [err, result]) => 
+          err ? count : count + (result as number), 0) || 0;
+        logger.debug(`[RedisCache] Batch deleted ${deletedCount}/${keys.length} keys from Redis`);
+        return deletedCount;
+      } else {
+        let deletedCount = 0;
+        keys.forEach(key => {
+          if (this.fallbackCache!.del(key) > 0) deletedCount++;
+        });
+        return deletedCount;
+      }
+    } catch (error: any) {
+      logger.error(`[RedisCache] Error batch deleting keys:`, error.message);
+      return 0;
     }
   }
 
@@ -618,14 +685,14 @@ export const transferCache = new RedisCache({
 });  
 
 export const sessionCache = new RedisCache({ 
-  stdTTL: 1800, // 30 minutes
-  compressionThreshold: 512, // 512B - session data is usually smaller but frequent
+  stdTTL: 3600, // 1 hour for better performance
+  compressionThreshold: 1024, // 1KB - optimized threshold
   enableCompression: true
 });
 
 export const authCache = new RedisCache({ 
-  stdTTL: 30, // 30 seconds
-  compressionThreshold: 256, // 256B - auth tokens are small but benefit from compression
+  stdTTL: 300, // 5 minutes for stable sessions
+  compressionThreshold: 2048, // 2KB - avoid compression overhead for small auth data
   enableCompression: true
 });
 
