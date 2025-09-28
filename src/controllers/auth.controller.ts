@@ -81,12 +81,13 @@ export const login = async (req: Request, res: Response) => {
           : (req as any).ip
     };
 
-    // Delay cache invalidation to prevent race conditions with session creation
-    setTimeout(() => {
-      SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo)
-        .then(() => logger.info(`Login cache invalidation workflow completed for user: ${user.username}`))
-        .catch((error: any) => logger.warn(`Login cache invalidation workflow failed for user ${user.id}: ${error.message}`));
-    }, 500); // 500ms delay to ensure session is fully created
+    // Cache invalidation temporarily disabled to isolate login issues
+    logger.debug(`Cache invalidation skipped for user: ${user.username} (temporarily disabled)`);
+    
+    // TODO: Re-enable after fixing login issues
+    // setTimeout(() => {
+    //   SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo)
+    // }, 500);
 
     // Verify password
     const isPasswordValid = await comparePassword(password, user.password);

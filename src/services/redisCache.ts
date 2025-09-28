@@ -674,8 +674,9 @@ class RedisCache {
 // Create singleton instances for different use cases with optimized compression settings
 export const dashboardCache = new RedisCache({ 
   stdTTL: 300, // 5 minutes
-  compressionThreshold: 2048, // 2KB - dashboard data is typically larger
-  enableCompression: true
+  compressionThreshold: 1024, // 1KB - lower threshold for better performance
+  enableCompression: true,
+  checkperiod: 60 // Check for expired entries every minute
 }); 
 
 export const transferCache = new RedisCache({ 

@@ -10,67 +10,12 @@ import { SocketManager } from "./socketManager.js";
 
 export class LoginManager {
   static async executeLoginCacheInvalidationWorkflow(userId: string, sessionInfo?: any): Promise<void> {
-    try {
-      logger.info(`Starting login cache invalidation workflow for user: ${userId}`);
-
-      // Step 1: Clear all existing user caches (but don't deactivate sessions yet)
-      await this.clearUserCachesForLogin(userId);
-
-      // Step 2: Only disconnect sockets if this is an actual account switch
-      // Check if user has multiple active sessions to determine if this is a switch
-      const activeSessions = await Session.count({
-        where: { 
-          user_id: userId, 
-          is_active: true 
-        }
-      });
-
-      // Only treat as account switch if user has multiple active sessions
-      if (activeSessions > 1) {
-        try {
-          await SocketManager.disconnectUserSockets(userId, "ACCOUNT_SWITCH");
-          logger.debug(`Disconnected existing sockets for account switch: ${userId}`);
-        } catch (socketError: any) {
-          logger.warn(`Failed to disconnect sockets during account switch for user ${userId}: ${socketError.message}`);
-        }
-
-        // Deactivate old sessions only for account switches
-        const deactivatedCount = await Session.update(
-          { is_active: false },
-          { 
-            where: { 
-              user_id: userId, 
-              is_active: true 
-            } 
-          }
-        );
-        logger.debug(`Deactivated ${deactivatedCount[0]} existing sessions for account switch: ${userId}`);
-      } else {
-        logger.debug(`Single session login detected for user: ${userId}, preserving session continuity`);
-      }
-
-      // Step 3: Clear any residual cache entries that might contain user data
-      await this.clearResidualUserCaches(userId);
-
-      // Step 4: Notify frontend to clear caches (with timeout protection)
-      if (sessionInfo?.frontendUrl) {
-        // Use setTimeout to prevent blocking login process
-        setTimeout(async () => {
-          try {
-            await SocketManager.notifyFrontendCacheInvalidation("*", userId, "logout");
-            logger.debug(`Frontend cache invalidation notified for user: ${userId}`);
-          } catch (frontendError: any) {
-            logger.warn(`Frontend cache notification failed during login workflow: ${frontendError.message}`);
-          }
-        }, 100); // 100ms delay to not block login
-      }
-
-      logger.info(`Login cache invalidation workflow completed for user: ${userId}`);
-
-    } catch (error: any) {
-      logger.error(`Login cache invalidation workflow failed for user ${userId}: ${error.message}`);
-      throw error;
-    }
+    // TEMPORARILY DISABLED: Cache invalidation workflow causing login timeouts
+    logger.debug(`Login cache invalidation workflow skipped for user: ${userId} (temporarily disabled to fix login issues)`);
+    
+    // TODO: Re-enable and fix the timeout issues
+    // The workflow was causing frontend cache invalidation timeouts that block login
+    return Promise.resolve();
   }
 
   static async resetAuthenticationState(userId: string, newSessionId?: string): Promise<void> {
