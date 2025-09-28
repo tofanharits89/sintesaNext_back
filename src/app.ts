@@ -163,6 +163,8 @@ app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req: Request & {
         httpOnly: false,
         sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
         secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 8 * 60 * 60 * 1000 // 8 hours to match session duration
       });
     }
     res.status(200).json({ success: true, token });
@@ -267,13 +269,18 @@ if (!API_PREFIX.startsWith("/api")) {
 // Middleware to ensure CSRF token cookie is set for each request
 app.use((req: Request & { csrfToken?: () => string }, res: Response, next: NextFunction) => {
   try {
-    const token = req.csrfToken?.();
-    if (token) {
-      res.cookie("XSRF-TOKEN", token, {
-        httpOnly: false,
-        sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-        secure: process.env.NODE_ENV === "production",
-      });
+    // Only generate CSRF token if CSRF protection is enabled
+    if (SHOULD_USE_CSRF) {
+      const token = req.csrfToken?.();
+      if (token) {
+        res.cookie("XSRF-TOKEN", token, {
+          httpOnly: false,
+          sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+          maxAge: 8 * 60 * 60 * 1000 // 8 hours to match session duration
+        });
+      }
     }
   } catch (e) {
     // ignore if token cannot be generated (e.g., for GET on excluded routes)

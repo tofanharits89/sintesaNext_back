@@ -48,6 +48,9 @@ export class CacheManager {
   }
 
   static addAuditEntry(entry: Omit<CacheAuditEntry, 'timestamp'>): void {
+    // Sample audit entries (1 in 100) to reduce overhead
+    if (Math.random() > 0.01) return;
+    
     const auditEntry: CacheAuditEntry = {
       ...entry,
       timestamp: new Date().toISOString()
@@ -55,21 +58,16 @@ export class CacheManager {
     
     cacheAuditTrail.push(auditEntry);
     
-    // Keep audit trail size manageable
     if (cacheAuditTrail.length > MAX_AUDIT_ENTRIES) {
       cacheAuditTrail.shift();
     }
     
-    // Log cache operations in debug mode
-    if (process.env.LOG_LEVEL === 'debug' || process.env.DEBUG_CACHE === '1') {
+    // Reduced logging frequency
+    if (process.env.LOG_LEVEL === 'debug' && Math.random() < 0.1) {
       logger.debug(`Cache operation: ${entry.operation}`, {
         cacheType: entry.cacheType,
-        key: entry.key,
-        userId: entry.userId,
-        sessionId: entry.sessionId,
         success: entry.success,
-        duration: entry.duration,
-        metadata: entry.metadata
+        duration: entry.duration
       });
     }
   }

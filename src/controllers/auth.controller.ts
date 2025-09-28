@@ -70,25 +70,23 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
-    // Execute comprehensive login cache invalidation workflow to prevent cross-account data leakage
-    try {
-      const sessionInfo = {
-        frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
-        userAgent: (req.headers as any)["user-agent"] as string,
-        ipAddress: Array.isArray((req.headers as any)["x-forwarded-for"])
-          ? ((req.headers as any)["x-forwarded-for"] as string[])[0]
-          : typeof (req.headers as any)["x-forwarded-for"] === "string"
-            ? ((req.headers as any)["x-forwarded-for"] as string).split(",")[0].trim()
-            : (req as any).ip
-      };
+    // Execute cache invalidation in background to avoid blocking login
+    const sessionInfo = {
+      frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
+      userAgent: (req.headers as any)["user-agent"] as string,
+      ipAddress: Array.isArray((req.headers as any)["x-forwarded-for"])
+        ? ((req.headers as any)["x-forwarded-for"] as string[])[0]
+        : typeof (req.headers as any)["x-forwarded-for"] === "string"
+          ? ((req.headers as any)["x-forwarded-for"] as string).split(",")[0].trim()
+          : (req as any).ip
+    };
 
-      await SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo);
-      logger.info(`Login cache invalidation workflow completed for user: ${user.username}`);
-
-    } catch (cacheError: any) {
-      // Log cache clearing errors but don't fail the login process
-      logger.warn(`Login cache invalidation workflow failed for user ${user.id}: ${cacheError.message}`);
-    }
+    // Delay cache invalidation to prevent race conditions with session creation
+    setTimeout(() => {
+      SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo)
+        .then(() => logger.info(`Login cache invalidation workflow completed for user: ${user.username}`))
+        .catch((error: any) => logger.warn(`Login cache invalidation workflow failed for user ${user.id}: ${error.message}`));
+    }, 500); // 500ms delay to ensure session is fully created
 
     // Verify password
     const isPasswordValid = await comparePassword(password, user.password);
@@ -211,17 +209,16 @@ export const login = async (req: Request, res: Response) => {
       last_activity: new Date()
     });
 
-    // Ensure no cache inheritance and reset authentication state for new session
+    // Clear any bypass flags that might prevent session validation
     try {
       const tokenHash = crypto.createHash("sha256").update(accessToken).digest("hex");
-      SessionService.invalidateSessionCache(tokenHash);
       
-      // Reset authentication state to ensure complete isolation
+      // Only clear bypass flags, don't invalidate the session cache we just created
       await SessionService.resetAuthenticationState(user.id, session.id);
       
-      logger.debug(`Cleared cache inheritance and reset auth state for new session: ${session.id}`);
+      logger.debug(`Reset auth state for new session: ${session.id}`);
     } catch (cacheError: any) {
-      logger.warn(`Failed to clear cache inheritance for new session: ${cacheError.message}`);
+      logger.warn(`Failed to reset auth state for new session: ${cacheError.message}`);
     }
 
     // Get user data without password and map fields for frontend
@@ -329,56 +326,46 @@ export const logout = async (req: Request, res: Response) => {
       }
     }
 
-    // If user is authenticated, perform comprehensive logout
+    // If user is authenticated, perform fast logout with background cleanup
     if ((req as any).user) {
       const userId = (req as any).user.id;
       const username = (req as any).user.username;
 
       try {
-        // Step 1: Deactivate all user sessions in database
-        const updateResult = await (Session as any).update({ is_active: false }, { where: { user_id: userId } });
-        logger.info(`[Logout Debug] Sessions deactivated for user ${userId}: ${updateResult[0]} rows affected`);
-
-        // Debug: Check if the specific token hash session was deactivated
-        if (tokenHash) {
-          const specificSession = await (Session as any).findOne({
-            where: { token_hash: tokenHash },
-            attributes: ['id', 'user_id', 'is_active', 'token_hash']
-          });
-          logger.info(`[Logout Debug] Specific session check after deactivation: sessionFound=${!!specificSession}, isActive=${specificSession?.is_active}, tokenHash=${tokenHash.substring(0, 8)}...`);
+        // Fast session deactivation - only current session for immediate effect
+        if (currentSessionId) {
+          await (Session as any).update({ is_active: false }, { where: { id: currentSessionId } });
         }
 
-        // Step 1.5: Force database transaction to commit by adding a small delay
-        await new Promise(resolve => setTimeout(resolve, 100));
-
-        // Step 2: Implement dynamic cache expiration based on logout events (Requirement 4.2)
-        await SessionService.invalidateCacheOnLogoutEvent(userId, currentSessionId, tokenHash);
-
-        // Step 2.5: Add additional cache clearing with force refresh
-        if (tokenHash) {
-          const keys = SessionService.generateCacheKeys(tokenHash, undefined, userId);
-          // Force delete again to ensure it's gone
-          sessionCache.del(keys.sessionKey);
-          authCache.del(keys.authKey);
-          logger.info(`[Logout Debug] Additional cache clearing completed for token ${tokenHash.substring(0, 8)}...`);
-        }
-        logger.debug(`Dynamic cache expiration implemented for logout event: ${userId}`);
-
-        // Step 3: Disconnect user sockets
-        try {
-          await SessionService.disconnectUserSockets(userId, "USER_LOGOUT");
-          logger.debug(`User sockets disconnected for user: ${userId}`);
-        } catch (e: any) {
-          logger.warn(`Failed to disconnect sockets on logout for user ${userId}: ${e.message}`);
-          logoutErrors.push(`Socket disconnection failed: ${e.message}`);
-        }
+        // Background cleanup for all user sessions and cache
+        setImmediate(async () => {
+          try {
+            // Deactivate all user sessions
+            await (Session as any).update({ is_active: false }, { where: { user_id: userId } });
+            
+            // Cache invalidation
+            await SessionService.invalidateCacheOnLogoutEvent(userId, currentSessionId, tokenHash);
+            
+            if (tokenHash) {
+              const keys = SessionService.generateCacheKeys(tokenHash, undefined, userId);
+              sessionCache.del(keys.sessionKey);
+              authCache.del(keys.authKey);
+            }
+            
+            // Socket disconnection
+            await SessionService.disconnectUserSockets(userId, "USER_LOGOUT");
+            
+            logger.info(`Background logout cleanup completed for user: ${username}`);
+          } catch (error: any) {
+            logger.error(`Background logout cleanup failed for user ${userId}: ${error.message}`);
+          }
+        });
 
         logger.info(`User logged out successfully: ${username}`);
 
       } catch (error: any) {
         logger.error(`Error during user logout process for user ${userId}: ${error.message}`);
         logoutErrors.push(`User logout process failed: ${error.message}`);
-        // Continue with cookie clearing even if cache invalidation fails
       }
     } else if (currentSessionId) {
       // No user but we have session info - try to clean up the session
@@ -417,18 +404,13 @@ export const logout = async (req: Request, res: Response) => {
       }
     }
 
-    // As a resilient fallback, ensure bypass is set even if previous steps failed
-    try {
-      const uidForBypass = ((req as any).user?.id) || undefined;
-      if (uidForBypass || tokenHash) {
-        await SessionService.setCacheBypassForLogout(uidForBypass as any, tokenHash);
-        logger.info(`[Logout Debug] Fallback bypass set for user/token`, {
-          userId: uidForBypass,
-          hasTokenHash: !!tokenHash
-        });
-      }
-    } catch (fallbackErr: any) {
-      logger.warn(`[Logout Debug] Failed to set fallback bypass: ${fallbackErr.message}`);
+    // Set cache bypass immediately for fast logout response
+    const uidForBypass = ((req as any).user?.id) || undefined;
+    if (uidForBypass || tokenHash) {
+      setImmediate(() => {
+        SessionService.setCacheBypassForLogout(uidForBypass as any, tokenHash)
+          .catch((error: any) => logger.warn(`Cache bypass failed: ${error.message}`));
+      });
     }
 
     // Clear authentication cookies with proper domain/path settings
