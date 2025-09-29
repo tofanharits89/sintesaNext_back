@@ -178,8 +178,8 @@ export function apiCache() {
   return enhancedCacheMiddleware({
     defaultTTL: 300, // 5 minutes
     varyHeaders: ['Accept', 'Accept-Language', 'Authorization'],
-    // Never cache auth-critical or user-identity endpoints
-    skipPaths: ['/auth/login', '/auth/logout', '/auth/refresh', '/users/profile/me'],
+    // Never cache auth-critical or user-identity endpoints; also skip users to keep CRUD real-time
+    skipPaths: ['/auth/login', '/auth/logout', '/auth/refresh', '/users/profile/me', '/users'],
     skipMethods: ['POST', 'PUT', 'DELETE', 'PATCH'],
     enableStats: true
   });
@@ -187,7 +187,6 @@ export function apiCache() {
 
 /**
  * Daily private aligned cache for dashboard data
- *  - Long TTL (24h) for heavy dashboard queries
  *  - User-aligned via generateCacheKey (includes userId)
  */
 export function dailyPrivateAlignedCache(ttlSeconds: number = 24 * 60 * 60) {
