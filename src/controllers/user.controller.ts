@@ -13,6 +13,7 @@ import {
 import { handleControllerError, createControllerError } from "../utils/controllerHelpers.js";
 import { mapUserFieldsToFrontend, mapUserFieldsToDatabase, mapUserArrayToFrontend } from "../utils/fieldMapper.js";
 import { sendSuccess, sendCreated, sendNoContent } from "../utils/responseHelpers.js";
+import { invalidateCache } from "../middleware/cacheMiddleware.js";
 
 /**
  * Get all users
@@ -172,6 +173,9 @@ export const createUser = async (req: Request, res: Response) => {
 
     logger.info(`New user created: ${username} by ${(req as any).user.username}`);
 
+    // Invalidate user cache to ensure fresh list
+    try { invalidateCache('user'); } catch {}
+
     return sendCreated(res, userWithoutPassword, "User created successfully");
   } catch (error: any) {
     if (error instanceof ValidationError) {
@@ -251,6 +255,9 @@ export const updateUser = async (req: Request, res: Response) => {
 
     logger.info(`User updated: ${(existingUser as any).username} by ${(req as any).user.username}`);
 
+    // Invalidate user cache to ensure fresh list
+    try { invalidateCache('user'); } catch {}
+
     return sendSuccess(res, userWithoutPassword, "User updated successfully");
   } catch (error: any) {
     if (error instanceof ValidationError || error instanceof NotFoundError) {
@@ -287,6 +294,9 @@ export const deleteUser = async (req: Request, res: Response) => {
     await (user as any).destroy();
 
     logger.info(`User deleted: ${(user as any).username} by ${(req as any).user.username}`);
+
+    // Invalidate user cache to ensure fresh list
+    try { invalidateCache('user'); } catch {}
 
     return sendNoContent(res);
   } catch (error: any) {
