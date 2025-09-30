@@ -9,6 +9,8 @@ import jwt from "jsonwebtoken";
 import { authenticate } from "../middleware/auth.js";
 import { verifyAccessToken as validateToken } from "../utils/jwt.js";
 import { healthCache } from "../middleware/cacheMiddleware.js";
+import { generateDeviceFingerprint } from "../utils/deviceFingerprint.js";
+import { SessionService } from "../services/sessionService.js";
 
 const router = express.Router();
 
@@ -90,36 +92,34 @@ router.get("/status", authenticate, async (req: any, res: any) => {
       return res.status(401).json({ success: false, error: "No authentication token provided" });
     }
 
-    const validation = await validateToken(token);
-    if (!(validation as any).valid) {
-      return res.status(401).json({ success: false, error: "Invalid authentication token", details: (validation as any).error });
+    // Verify quickly and then confirm via session service with device fingerprint to avoid stale claims
+    const quickValidation = await validateToken(token);
+    if (!(quickValidation as any).valid) {
+      return res.status(401).json({ success: false, error: "Invalid authentication token" });
+    }
+
+    const device = generateDeviceFingerprint(req);
+    const authResult = await SessionService.verifyAuthToken(token, { deviceFingerprint: device.fingerprint });
+    if (!authResult?.valid) {
+      return res.status(401).json({ success: false, error: "Session invalid or expired" });
     }
 
     const decoded: any = jwt.decode(token, { complete: true });
-    const payload = decoded.payload || {};
+    const payload = decoded?.payload || {};
 
     const statusData = {
       authenticated: true,
       user: {
-        id: payload.userId,
+        id: authResult.userId,
         username: payload.username,
-        email: payload.email,
+        role: authResult.role,
       },
       token: {
         type: "Bearer",
-        algorithm: decoded.header?.alg,
-        issuedAt: payload.iat ? new Date(payload.iat * 1000).toISOString() : undefined,
+        algorithm: decoded?.header?.alg,
         expiresAt: payload.exp ? new Date(payload.exp * 1000).toISOString() : undefined,
-        timeToExpiry: payload.exp ? payload.exp * 1000 - Date.now() : undefined,
-        issuer: payload.iss,
-        audience: payload.aud,
+        timeToExpiry: payload.exp ? Math.max(0, payload.exp * 1000 - Date.now()) : undefined,
       },
-      session: {
-        active: true,
-        lastActivity: new Date().toISOString(),
-        source: (req.headers["user-agent"] as string) || "unknown",
-      },
-      permissions: payload.permissions || [],
       timestamp: new Date().toISOString(),
     };
 

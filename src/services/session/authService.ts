@@ -17,10 +17,14 @@ import {
 export class AuthService {
   static async verifyAuthToken(
     token: string,
+    options?: { deviceFingerprint?: string }
   ): Promise<{ valid: boolean; userId?: string; role?: string }> {
     const startTime = Date.now();
     const tokenHash = sha256Hex(token);
-    const keys = CacheManager.generateCacheKeys(tokenHash);
+    const deviceFingerprint = options?.deviceFingerprint;
+    const fingerprintedKeys = CacheManager.generateCacheKeys(tokenHash, undefined, undefined, deviceFingerprint);
+    const legacyKeys = deviceFingerprint ? CacheManager.generateCacheKeys(tokenHash) : fingerprintedKeys;
+    const keys = fingerprintedKeys;
     
     // Bypass check: if a logout event recently set a bypass for this token, short-circuit
     try {
@@ -33,17 +37,30 @@ export class AuthService {
         CacheManager.trackPerformance('get', startTime, true);
         return { valid: false };
       }
-    } catch {}
+    } catch (error) {
+      logger.debug("[Auth Bypass] Token bypass check error", {
+        error: (error as Error)?.message,
+      });
+    }
     
     try {
       // Check short-lived auth cache first with security expiration check
       let authResult = authCache.get<any>(keys.authKey);
+
+      if (!authResult && deviceFingerprint && legacyKeys.authKey !== keys.authKey) {
+        const fallbackAuth = authCache.get<any>(legacyKeys.authKey);
+        if (fallbackAuth?.deviceFingerprint === deviceFingerprint) {
+          authResult = fallbackAuth;
+        } else if (fallbackAuth) {
+          authCache.del(legacyKeys.authKey);
+        }
+      }
       if (authResult) {
         // Additional security expiration check for auth operations
         if (!isSecurityExpired(authResult, 'auth')) {
           // User-level bypass check (e.g., logout without tokenHash)
           try {
-            if (authResult?.userId) {
+            if (authResult.userId) {
               const userBypass = sessionCache.get<any>(`bypass:user:${authResult.userId}`);
               if (userBypass?.bypassed) {
                 // Evict cached auth and treat as invalid
@@ -61,6 +78,22 @@ export class AuthService {
               }
             }
           } catch {}
+
+          // CRITICAL: Validate device fingerprint from cache to prevent cross-device auth
+          if (deviceFingerprint && authResult.deviceFingerprint && authResult.deviceFingerprint !== deviceFingerprint) {
+            authCache.del(keys.authKey);
+            CacheManager.addAuditEntry({
+              operation: 'invalidate',
+              cacheType: 'auth',
+              key: keys.authKey,
+              userId: authResult.userId,
+              success: true,
+              metadata: { reason: 'fingerprint_mismatch' }
+            });
+            CacheManager.trackPerformance('get', startTime, true);
+            return { valid: false };
+          }
+          
           CacheManager.updateStats('hits');
           
           // Log cache hit
@@ -98,11 +131,10 @@ export class AuthService {
         metadata: { hit: false }
       });
 
-      // Quick database check for auth verification only
+      // CRITICAL: Always check database for session validity to prevent deactivated sessions from being cached
       const session = await Session.findOne({
         where: {
           token_hash: tokenHash,
-          is_active: true,
           expires_at: { [Op.gt]: new Date() },
         },
         include: [
@@ -116,7 +148,7 @@ export class AuthService {
 
       const s: any = session as any;
       const result = {
-        valid: !!(s && s.user && s.user.status === "active"),
+        valid: !!(s && s.is_active && s.user && s.user.status === "active"),
         userId: s?.user?.id,
         role: s?.user?.role,
       };
@@ -140,22 +172,35 @@ export class AuthService {
         }
       } catch {}
 
-      // Cache auth result with extended TTL for login stability
-      const authTTL = result.valid ? 1800 : getSecurityOptimizedTTL('auth'); // 30 minutes for valid auth, shorter for invalid
+      // Don't cache invalid sessions, and use very short TTL for valid ones
+      const authTTL = result.valid ? 60 : 10; // 1 minute for valid, 10 seconds for invalid
+      const storedFingerprint = s?.device_fingerprint || deviceFingerprint;
       const enhancedResult = {
         ...result,
         created: Date.now(),
-        exp: calculateCacheExpiration('auth')
+        exp: calculateCacheExpiration('auth'),
+        deviceFingerprint: storedFingerprint
       };
-      
-      authCache.set(keys.authKey, enhancedResult, authTTL);
+
+      const storageKeys = CacheManager.generateCacheKeys(
+        tokenHash,
+        undefined,
+        result.userId,
+        storedFingerprint
+      );
+
+      authCache.set(storageKeys.authKey, enhancedResult, authTTL);
+
+      if (deviceFingerprint && legacyKeys.authKey !== storageKeys.authKey) {
+        authCache.del(legacyKeys.authKey);
+      }
       CacheManager.updateStats('sets');
 
       // Log cache set operation
       CacheManager.addAuditEntry({
         operation: 'set',
         cacheType: 'auth',
-        key: keys.authKey,
+        key: storageKeys.authKey,
         userId: result.userId,
         success: true,
         duration: Date.now() - startTime,

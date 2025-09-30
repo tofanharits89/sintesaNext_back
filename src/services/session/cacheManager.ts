@@ -95,12 +95,15 @@ export class CacheManager {
     }
   }
 
-  static generateCacheKeys(tokenHash?: string, refreshHash?: string, userId?: string): CacheKeyFormat {
+  static generateCacheKeys(tokenHash?: string, refreshHash?: string, userId?: string, deviceFingerprint?: string): CacheKeyFormat {
+    // Include device fingerprint in cache keys to prevent cross-device cache sharing
+    const deviceSuffix = deviceFingerprint ? `:${deviceFingerprint.slice(0, 8)}` : '';
+    
     return {
-      sessionKey: tokenHash ? `session:token:${tokenHash}` : '',
-      authKey: tokenHash ? `auth:${tokenHash}` : '',
-      userKey: userId ? `user:${userId}` : '',
-      refreshKey: refreshHash ? `session:refresh:${refreshHash}` : ''
+      sessionKey: tokenHash ? `session:token:${tokenHash}${deviceSuffix}` : '',
+      authKey: tokenHash ? `auth:${tokenHash}${deviceSuffix}` : '',
+      userKey: userId ? `user:${userId}${deviceSuffix}` : '',
+      refreshKey: refreshHash ? `session:refresh:${refreshHash}${deviceSuffix}` : ''
     };
   }
 
