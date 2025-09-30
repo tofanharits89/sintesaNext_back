@@ -30,7 +30,7 @@ export abstract class BaseService {
     }
 
     const result = await fn();
-    this.cache.set(key, result, ttl);
+    this.cache.set(key, result, ttl ?? 0);
     return result;
   }
 
