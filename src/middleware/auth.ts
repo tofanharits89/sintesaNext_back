@@ -13,6 +13,7 @@ import logger from "../config/logger.js";
 import { extractHttpToken } from "../utils/tokenExtractor.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import { createControllerError } from "./errorHandler.js";
+import { generateDeviceFingerprint, validateDeviceFingerprint, sanitizeDeviceInfoForLogging } from "../utils/deviceFingerprint.js";
 
 // Extend Express Request interface to include user and session
 declare global {
@@ -69,14 +70,42 @@ export const authenticate = async (
     }
     logger.debug("[Auth Debug] Token extracted");
 
+    // Early bypass check: if logout has recently occurred for this token/user, deny immediately
+    try {
+      const tokenHashEarly = crypto.createHash("sha256").update(token).digest("hex");
+      // Expose token hash for downstream controllers (e.g., /auth/me strict checks)
+      (req as any).tokenHash = tokenHashEarly;
+      let decodedUserIdEarly: string | undefined;
+      try {
+        const parts = token.split(".");
+        if (parts.length === 3) {
+          const payloadJson = Buffer.from(parts[1], "base64").toString("utf8");
+          const obj: any = JSON.parse(payloadJson);
+          decodedUserIdEarly = obj?.userId || obj?.id;
+        }
+      } catch {}
+      const tokenBypassEarly = !!SessionService.shouldBypassCacheForUser(undefined as any, tokenHashEarly);
+      const userBypassEarly = decodedUserIdEarly ? !!SessionService.shouldBypassCacheForUser(decodedUserIdEarly as any, undefined as any) : false;
+      if (tokenBypassEarly || userBypassEarly) {
+        logger.debug("[Auth Debug] Denying due to active logout bypass (early check)", { decodedUserIdEarly });
+        return next(new AuthenticationError("Invalid or expired session"));
+      }
+    } catch {}
+
     // In tests, accept JWT-only without requiring a stored session for simpler integration testing
-    if (process.env.NODE_ENV === "test") {
+    // IMPORTANT: Only enabled when AUTH_TEST_MODE=true to avoid leaking into dev environments
+    if (process.env.NODE_ENV === "test" && (process.env.AUTH_TEST_MODE || "false").toLowerCase() === "true") {
       try {
         const { payload } = await verifyAccessToken(token);
         const user = await User.findByPk(payload.userId);
         if (!user || user.status !== "active") {
           return next(new AuthenticationError("User not found or disabled"));
         }
+        
+        // In test mode, skip device fingerprint validation but log it
+        const testDevice = generateDeviceFingerprint(req);
+        logger.debug(`[Test Auth] Device fingerprint: ${testDevice.fingerprint}`);
+        
         req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
         req.authSession = { id: "test-session", lastActivity: new Date() };
         // Backward-compat: some tests expect req.session to exist
@@ -107,6 +136,7 @@ export const authenticate = async (
     }
 
     try {
+      const deviceInfo = generateDeviceFingerprint(req);
       // Fast JWT verification first (no DB call)
       let payload: any;
       try {
@@ -116,13 +146,44 @@ export const authenticate = async (
         // Handle token expiration with background refresh
         const isExpired = err?.type === "EXPIRED" || err?.name === "TokenExpiredError";
         if (isExpired) {
-          // Schedule background refresh but don't block current request
+          // Guard against re-login race after logout by honoring cache-bypass flags
+          let shouldBypassRefresh = false;
+          let decodedUserId: string | undefined;
+          try {
+            const accessTokenHash = crypto.createHash("sha256").update(token).digest("hex");
+            // If logout has set a bypass for this token/user, skip any background refresh
+            // Try to decode JWT payload without verifying to get userId
+            try {
+              const parts = token.split(".");
+              if (parts.length === 3) {
+                const payloadJson = Buffer.from(parts[1], "base64").toString("utf8");
+                const payloadObj: any = JSON.parse(payloadJson);
+                decodedUserId = payloadObj?.userId || payloadObj?.id;
+              }
+            } catch {}
+
+            const tokenBypass = !!SessionService.shouldBypassCacheForUser(undefined as any, accessTokenHash);
+            const userBypass = decodedUserId ? !!SessionService.shouldBypassCacheForUser(decodedUserId as any, undefined as any) : false;
+            shouldBypassRefresh = tokenBypass || userBypass;
+          } catch {}
+
+          // Also avoid background refresh on explicit logout path
+          const isLogoutRoute = typeof req.originalUrl === "string" && req.originalUrl.includes("/auth/logout");
+
           const refreshToken = req.cookies?.refreshToken;
-          if (refreshToken) {
+          if (!shouldBypassRefresh && !isLogoutRoute && refreshToken) {
+            // Schedule background refresh but don't block current request
             setImmediate(() => {
-              backgroundTokenRefresh(refreshToken, res)
+              backgroundTokenRefresh(refreshToken, res, req)
                 .catch(error => logger.warn(`Background token refresh failed: ${error.message}`));
             });
+          } else {
+            if (shouldBypassRefresh) {
+              logger.debug("[Auth Debug] Skipping background refresh due to logout bypass flag", { decodedUserId });
+            }
+            if (isLogoutRoute) {
+              logger.debug("[Auth Debug] Skipping background refresh on logout route");
+            }
           }
           return next(new AuthenticationError("Token has expired"));
         } else {
@@ -131,11 +192,37 @@ export const authenticate = async (
       }
 
       // Get session with caching only after JWT is valid
-      const session = await SessionService.getSessionByToken(token);
+      const session = await SessionService.getSessionByToken(token, { deviceFingerprint: deviceInfo.fingerprint });
 
       if (!session || !session.is_active) {
         logger.warn("[Auth Debug] Session not found or inactive");
         return next(new AuthenticationError("Invalid or expired session"));
+      }
+
+      // Validate device fingerprint to prevent cross-device session sharing
+      const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
+      if (enforceFp && session.device_fingerprint) {
+        const validation = validateDeviceFingerprint(
+          deviceInfo,
+          session.device_fingerprint,
+          session.id
+        );
+        
+        if (!validation.valid) {
+          logger.warn("[Auth Debug] Device fingerprint validation failed - potential session hijacking", {
+            sessionId: session.id,
+            reason: validation.reason,
+            device: sanitizeDeviceInfoForLogging(deviceInfo)
+          });
+          
+          // Deactivate compromised session immediately
+          await SessionService.deactivateSession(session.id);
+          return next(new AuthenticationError("Session security violation detected"));
+        }
+      } else if (!enforceFp && session.device_fingerprint) {
+        logger.debug("[Auth Debug] Fingerprint enforcement disabled; skipping strict validation", {
+          sessionId: session.id
+        });
       }
 
       // Use JWT payload data to avoid additional DB lookup
@@ -176,22 +263,54 @@ export const authenticate = async (
 /**
  * Background token refresh to avoid blocking requests
  */
-const backgroundTokenRefresh = async (refreshToken: string, res: Response): Promise<void> => {
+const backgroundTokenRefresh = async (refreshToken: string, res: Response, req?: Request): Promise<void> => {
   try {
     const decodedRefresh = await verifyRefreshToken(refreshToken);
-    const refreshSession = await SessionService.getSessionByRefreshToken(refreshToken);
+    const deviceInfo = req ? generateDeviceFingerprint(req) : undefined;
+    const refreshSession = await SessionService.getSessionByRefreshToken(refreshToken, {
+      deviceFingerprint: deviceInfo?.fingerprint
+    });
     
     if (!refreshSession) return;
     
+    // Validate device fingerprint for refresh token to prevent cross-device refresh
+    const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
+    if (enforceFp && refreshSession.device_fingerprint && req) {
+      const currentDevice = deviceInfo ?? generateDeviceFingerprint(req);
+      const validation = validateDeviceFingerprint(
+        currentDevice,
+        refreshSession.device_fingerprint,
+        refreshSession.id
+      );
+      
+      if (!validation.valid) {
+        logger.warn("Background refresh blocked: device fingerprint validation failed", {
+          sessionId: refreshSession.id,
+          reason: validation.reason,
+          device: sanitizeDeviceInfoForLogging(currentDevice)
+        });
+        // Deactivate compromised session
+        await SessionService.deactivateSession(refreshSession.id);
+        return;
+      }
+    } else if (!enforceFp && refreshSession.device_fingerprint && req) {
+      logger.debug("[Auth Debug] Fingerprint enforcement disabled during background refresh; skipping strict validation", {
+        sessionId: refreshSession.id
+      });
+    }
+    
     const userForRefresh = await User.findByPk(decodedRefresh.userId);
     if (!userForRefresh || userForRefresh.status !== "active") return;
+    
+    // Use current device fingerprint for new tokens
+    const currentFp = (deviceInfo ?? (req ? generateDeviceFingerprint(req) : undefined))?.fingerprint || decodedRefresh?.payload?.fingerprint;
     
     const tokenPayload = {
       id: userForRefresh.id,
       userId: userForRefresh.id,
       username: userForRefresh.username,
       role: userForRefresh.role,
-      fingerprint: decodedRefresh?.payload?.fpr,
+      fingerprint: currentFp,
     };
     
     const [newAccess, newRefresh] = await Promise.all([
@@ -202,6 +321,7 @@ const backgroundTokenRefresh = async (refreshToken: string, res: Response): Prom
     await SessionService.updateSession(refreshSession.id, {
       token_hash: crypto.createHash("sha256").update(newAccess.token).digest("hex"),
       refresh_token_hash: crypto.createHash("sha256").update(newRefresh.token).digest("hex"),
+      device_fingerprint: currentFp, // Update device fingerprint
       last_activity: new Date(),
       expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
     });
@@ -288,8 +408,11 @@ export const logoutAuthenticate = async (
       const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
       (req as any).tokenHash = tokenHash;
 
+      const deviceInfo = generateDeviceFingerprint(req);
       // Try to get session with full authentication flow
-      const session = await SessionService.getSessionByToken(token);
+      const session = await SessionService.getSessionByToken(token, {
+        deviceFingerprint: deviceInfo.fingerprint,
+      });
 
       if (session) {
         // Verify JWT token structure

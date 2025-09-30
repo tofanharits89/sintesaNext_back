@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
 import { SessionService } from "../services/sessionService.js";
-import { sessionCache, authCache } from "../services/redisCache.js";
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -25,6 +24,9 @@ import { comparePassword } from "../utils/password.js";
 import { handleControllerError, createControllerError } from "../utils/controllerHelpers.js";
 import { mapUserFieldsToFrontend } from "../utils/fieldMapper.js";
 import { sendSuccess, sendError } from "../utils/responseHelpers.js";
+import { generateDeviceFingerprint, validateDeviceFingerprint } from "../utils/deviceFingerprint.js";
+import { SessionValidationService } from "../services/sessionValidation.js";
+import { sessionCache, authCache } from "../services/redisCache.js";
 
 /**
  * Login endpoint
@@ -80,14 +82,6 @@ export const login = async (req: Request, res: Response) => {
           ? ((req.headers as any)["x-forwarded-for"] as string).split(",")[0].trim()
           : (req as any).ip
     };
-
-    // Cache invalidation temporarily disabled to isolate login issues
-    logger.debug(`Cache invalidation skipped for user: ${user.username} (temporarily disabled)`);
-    
-    // TODO: Re-enable after fixing login issues
-    // setTimeout(() => {
-    //   SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo)
-    // }, 500);
 
     // Verify password
     const isPasswordValid = await comparePassword(password, user.password);
@@ -155,19 +149,9 @@ export const login = async (req: Request, res: Response) => {
       // Don't fail the login if history recording fails
     }
 
-    // Compute device fingerprint (IP + User-Agent)
-    const xffHeaderLogin = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
-    const fpIp = Array.isArray(xffHeaderLogin)
-      ? xffHeaderLogin[0]
-      : typeof xffHeaderLogin === "string"
-        ? xffHeaderLogin.split(",")[0].trim()
-        : (req as any).ip;
-    const fpUa = ((req.headers as any)["user-agent"] as string) || "";
-    const fingerprint = crypto
-      .createHash("sha256")
-      .update(`${fpIp}|${fpUa}`)
-      .digest("hex")
-      .slice(0, 32);
+    // Generate device fingerprint for session binding
+    const deviceInfo = generateDeviceFingerprint(req);
+    const fingerprint = deviceInfo.fingerprint;
 
     // Generate tokens
     const tokenPayload = {
@@ -184,7 +168,50 @@ export const login = async (req: Request, res: Response) => {
     const accessToken = accessTokenResult.token;
     const refreshToken = refreshTokenResult.token;
 
-    // Create fresh session with proper isolation (no cache inheritance)
+    // Invalidate existing sessions FIRST (single-session enforcement) - SYNCHRONOUS
+    // Get all existing active sessions before deactivating them
+    const existingSessions = await (Session as any).findAll({
+      where: { 
+        user_id: user.id,
+        is_active: true
+      },
+      attributes: ['id', 'token_hash', 'refresh_token_hash', 'user_agent', 'ip_address']
+    });
+    
+    // Deactivate all existing sessions for this user immediately and invalidate their auth cache
+    for (const existingSession of existingSessions) {
+      // Deactivate session
+      await (Session as any).update(
+        { is_active: false },
+        { where: { id: existingSession.id } }
+      );
+      
+      // Invalidate auth cache for this specific session
+      if (existingSession.token_hash) {
+        const keys = SessionService.generateCacheKeys(existingSession.token_hash, undefined, user.id);
+        authCache.del(keys.authKey);
+        sessionCache.del(keys.sessionKey);
+        logger.debug(`Invalidated auth cache for deactivated session: ${existingSession.id}`);
+      }
+    }
+    
+    // SYNCHRONOUS cache invalidation for immediate effect
+    await SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo);
+    
+    // Notify other sessions about expiration via socket
+    const io = getSocketInstance();
+    if (io) {
+      io.to(`user:${user.id}`).emit("session:expired", {
+        reason: "NEW_LOGIN",
+        message: "Your session has expired due to a new login from another device",
+        timestamp: new Date().toISOString(),
+        deviceFingerprint: fingerprint // Include new device fingerprint
+      });
+    }
+    
+    logger.info(`Session invalidation completed for user: ${user.username}, invalidated ${existingSessions.length} sessions`);
+
+    // Create fresh session AFTER invalidating existing ones
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 8); // 8 hours expiry
 
@@ -195,20 +222,40 @@ export const login = async (req: Request, res: Response) => {
         ? xffHeader.split(",")[0].trim()
         : (req as any).ip;
 
-    // Create session with additional metadata for account switching tracking
+    // Create session with device fingerprint for strict device binding
     const session = await (Session as any).create({
       user_id: user.id,
-      // Stop writing raw token fields; store only hashes
       token_hash: crypto.createHash("sha256").update(accessToken).digest("hex"),
       refresh_token_hash: crypto.createHash("sha256").update(refreshToken).digest("hex"),
       user_agent: (req.headers as any)["user-agent"] as string,
       ip_address: sessionIp || (req as any).ip,
       expires_at: expiresAt,
       is_active: true,
-      // Add metadata to track fresh session creation
+      device_fingerprint: fingerprint, // Store device fingerprint for validation
       created_at: new Date(),
       last_activity: new Date()
     });
+
+    // Validate session security and check for concurrent sessions
+    try {
+      const validationResult = await SessionValidationService.validateSessionSecurity(
+        user.id,
+        session.id,
+        fingerprint
+      );
+      
+      if (validationResult.suspiciousActivity) {
+        logger.warn(`Suspicious activity detected during login for user: ${username}`, {
+          reason: validationResult.reason,
+          action: validationResult.action
+        });
+      }
+      
+      // Clean up any expired sessions
+      await SessionValidationService.cleanupExpiredUserSessions(user.id);
+    } catch (validationError: any) {
+      logger.warn(`Session validation failed for user ${username}: ${validationError.message}`);
+    }
 
     // Clear any bypass flags that might prevent session validation
     try {
@@ -228,9 +275,9 @@ export const login = async (req: Request, res: Response) => {
     logger.info(`User logged in successfully: ${username}`);
 
     // Emit login event to socket for admin notifications
-    const io = getSocketInstance();
-    if (io) {
-      io.to("role:super_admin")
+    const socketInstance = getSocketInstance();
+    if (socketInstance) {
+      socketInstance.to("role:super_admin")
         .to("role:co_admin")
         .emit("user:login", {
           user: {
@@ -327,7 +374,7 @@ export const logout = async (req: Request, res: Response) => {
       }
     }
 
-    // If user is authenticated, perform fast logout with background cleanup
+    // If user is authenticated, perform fast logout with synchronous critical invalidation and background cleanup
     if ((req as any).user) {
       const userId = (req as any).user.id;
       const username = (req as any).user.username;
@@ -336,6 +383,17 @@ export const logout = async (req: Request, res: Response) => {
         // Fast session deactivation - only current session for immediate effect
         if (currentSessionId) {
           await (Session as any).update({ is_active: false }, { where: { id: currentSessionId } });
+        }
+
+        // Synchronously set bypass and invalidate caches for this logout event to prevent re-auth
+        try {
+          if (userId) {
+            await SessionService.setCacheBypassForLogout(userId as any, tokenHash);
+          }
+          await SessionService.invalidateCacheOnLogoutEvent(userId as any, currentSessionId as any, tokenHash);
+        } catch (criticalInvErr: any) {
+          logger.warn(`[Logout Debug] Immediate cache invalidation failed: ${criticalInvErr.message}`);
+          logoutErrors.push(`Immediate cache invalidation warning: ${criticalInvErr.message}`);
         }
 
         // Background cleanup for all user sessions and cache
@@ -388,6 +446,13 @@ export const logout = async (req: Request, res: Response) => {
           if (sessionByToken) {
             await (Session as any).update({ is_active: false }, { where: { id: sessionByToken.id } });
             logger.info(`[Logout Debug] Deactivated session by token hash: ${sessionByToken.id}`);
+            // Set bypass and perform immediate targeted invalidation
+            try {
+              await SessionService.setCacheBypassForLogout(sessionByToken.user_id as any, tokenHash);
+              await SessionService.invalidateCacheOnLogoutEvent(sessionByToken.user_id as any, sessionByToken.id as any, tokenHash);
+            } catch (invErr2: any) {
+              logger.warn(`[Logout Debug] Immediate cache invalidation by token hash failed: ${invErr2.message}`);
+            }
             // Attempt targeted cache invalidation with discovered user id
             try {
               await SessionService.invalidateCacheOnLogoutEvent(sessionByToken.user_id, sessionByToken.id, tokenHash);
@@ -425,7 +490,7 @@ export const logout = async (req: Request, res: Response) => {
       ...(isProduction && process.env.COOKIE_DOMAIN && { domain: process.env.COOKIE_DOMAIN })
     };
 
-    // Clear essential cookies
+    // Clear essential cookies (base)
     (res as any).clearCookie("accessToken", cookieOptions);
     (res as any).clearCookie("refreshToken", cookieOptions);
 
@@ -436,6 +501,50 @@ export const logout = async (req: Request, res: Response) => {
     (res as any).clearCookie("token", cookieOptions);
     (res as any).clearCookie("refresh_token", cookieOptions);
     (res as any).clearCookie("authState", { ...cookieOptions, httpOnly: false });
+
+    // Aggressive multi-domain clear for dev/prod mismatch scenarios
+    try {
+      // Derive current request host and its base domain for wider clearing
+      const hostHeader = (req.headers as any)["host"] as string | undefined;
+      let currentHostDomain: string | undefined = undefined;
+      let baseDomain: string | undefined = undefined;
+      if (hostHeader) {
+        currentHostDomain = hostHeader.split(":")[0];
+        const parts = currentHostDomain.split(".");
+        if (parts.length >= 2) {
+          baseDomain = `.${parts.slice(-2).join(".")}`;
+        }
+      }
+
+      const domains = [
+        undefined,
+        process.env.COOKIE_DOMAIN,
+        currentHostDomain,
+        baseDomain,
+        "localhost",
+        "127.0.0.1",
+      ].filter(Boolean) as string[];
+
+      const base = {
+        httpOnly: true,
+        secure: isProduction,
+        sameSite: isProduction ? "strict" : "lax",
+        path: "/",
+        maxAge: 0,
+      } as any;
+
+      for (const d of domains) {
+        const opts = d ? { ...base, domain: d } : base;
+        (res as any).clearCookie("accessToken", opts);
+        (res as any).clearCookie("refreshToken", opts);
+        (res as any).clearCookie("access_token", opts);
+        (res as any).clearCookie("refresh_token", opts);
+        (res as any).clearCookie("authToken", opts);
+        (res as any).clearCookie("auth_token", opts);
+      }
+    } catch (e: any) {
+      logger.warn(`Aggressive cookie clear failed: ${e?.message || e}`);
+    }
 
     logger.info("Authentication cookies cleared");
 
@@ -523,37 +632,37 @@ export const refreshToken = async (req: Request, res: Response) => {
       throw new AuthenticationError("Invalid or expired refresh token");
     }
 
-    // Validate fingerprint (bind refresh token to device)
-    try {
-      const xffHeader = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
-      const fpIp = Array.isArray(xffHeader)
-        ? xffHeader[0]
-        : typeof xffHeader === "string"
-          ? xffHeader.split(",")[0].trim()
-          : (req as any).ip;
-      const fpUa = ((req.headers as any)["user-agent"] as string) || "";
-      const currentFp = crypto
-        .createHash("sha256")
-        .update(`${fpIp}|${fpUa}`)
-        .digest("hex")
-        .slice(0, 32);
-
-      const tokenFp = decoded?.payload?.fpr;
-      if (tokenFp && tokenFp !== currentFp) {
-        logger.warn("Refresh token fingerprint mismatch");
-        throw new AuthenticationError("Invalid device fingerprint");
-      }
-    } catch (e: any) {
-      // If fingerprint computation fails, continue without blocking
-      logger.warn(`Fingerprint validation skipped: ${e.message}`);
-    }
+    // Device fingerprint validation is now handled with session validation
+    const currentDevice = generateDeviceFingerprint(req);
 
     // Check if refresh token exists in database using cached service
-    const session = await SessionService.getSessionByRefreshToken(refreshToken);
+    const session = await SessionService.getSessionByRefreshToken(refreshToken, {
+      deviceFingerprint: currentDevice.fingerprint,
+    });
 
     if (!session) {
       logger.warn(`Refresh token not found in database`);
       throw new AuthenticationError("Invalid refresh token");
+    }
+
+    // Validate device fingerprint for refresh token
+    if (session.device_fingerprint) {
+      const validation = validateDeviceFingerprint(
+        currentDevice,
+        session.device_fingerprint,
+        session.id
+      );
+      
+      if (!validation.valid) {
+        logger.warn("Refresh token device fingerprint validation failed", {
+          sessionId: session.id,
+          reason: validation.reason
+        });
+        
+        // Deactivate compromised session
+        await SessionService.deactivateSession(session.id);
+        throw new AuthenticationError("Device fingerprint mismatch");
+      }
     }
 
     // Get user
@@ -562,13 +671,15 @@ export const refreshToken = async (req: Request, res: Response) => {
       throw new AuthenticationError("User not found or disabled");
     }
 
-    // Generate new tokens with original device fingerprint if present
+    // Generate new tokens with current device fingerprint (maintain device binding)
+    const currentFingerprint = currentDevice.fingerprint;
+    
     const tokenPayload = {
       id: user.id,
       userId: user.id,
       username: user.username,
       role: user.role,
-      fingerprint: decoded?.payload?.fpr,
+      fingerprint: currentFingerprint, // Use current device fingerprint
     };
 
     const newAccessTokenResult = await generateAccessToken(tokenPayload as any);
@@ -577,11 +688,11 @@ export const refreshToken = async (req: Request, res: Response) => {
     const newAccessToken = newAccessTokenResult.token;
     const newRefreshToken = newRefreshTokenResult.token;
 
-    // Update session with new tokens using service and extend expiry (8 hours)
+    // Update session with new tokens and maintain device fingerprint
     await SessionService.updateSession(session.id, {
-      // Stop writing raw token fields; store only hashes going forward
       token_hash: crypto.createHash("sha256").update(newAccessToken).digest("hex"),
       refresh_token_hash: crypto.createHash("sha256").update(newRefreshToken).digest("hex"),
+      device_fingerprint: currentFingerprint, // Update device fingerprint
       last_activity: new Date(),
       expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
     });
@@ -635,6 +746,33 @@ export const getMe = async (req: Request, res: Response) => {
       throw new AuthenticationError("Not authenticated");
     }
 
+    // Strict session validation: ensure current session is active and not expired
+    try {
+      const currentSessionId: string | undefined = (req as any).authSession?.id;
+      const tokenHash: string | undefined = (req as any).tokenHash;
+      if (currentSessionId) {
+        const session = await (Session as any).findByPk(currentSessionId, {
+          attributes: ["id", "is_active", "expires_at", "token_hash", "user_id"],
+        });
+        if (!session || session.is_active !== true || (session.expires_at && new Date(session.expires_at) <= new Date())) {
+          throw new AuthenticationError("Invalid or expired session");
+        }
+        if (tokenHash && session.token_hash && session.token_hash !== tokenHash) {
+          throw new AuthenticationError("Session token mismatch");
+        }
+      } else if (tokenHash) {
+        const sessionByHash = await (Session as any).findOne({
+          where: { token_hash: tokenHash, is_active: true, expires_at: { [Op.gt]: new Date() } },
+          attributes: ["id"],
+        });
+        if (!sessionByHash) {
+          throw new AuthenticationError("Invalid or expired session");
+        }
+      }
+    } catch (sessErr) {
+      throw sessErr;
+    }
+
     // Get fresh user data from database
     const user = await (User as any).findByPk((req as any).user.id);
 
@@ -684,7 +822,10 @@ export const verifyAuthFast = async (req: Request, res: Response) => {
     }
 
     // Use fast verification with cache
-    const authResult = await SessionService.verifyAuthToken(token);
+    const deviceInfo = generateDeviceFingerprint(req);
+    const authResult = await SessionService.verifyAuthToken(token, {
+      deviceFingerprint: deviceInfo.fingerprint,
+    });
 
     if (!authResult.valid) {
       return sendError(res, "Invalid or expired token", 200);
@@ -711,24 +852,27 @@ export const verifyAuthFast = async (req: Request, res: Response) => {
 export const validateSessionLight = async (req: Request, res: Response) => {
   try {
     const { extractHttpToken } = await import("../utils/tokenExtractor.js");
-    const { verifyAccessToken } = await import("../utils/jwt.js");
-
+    // Session-aware validation: verify against DB/cache and device fingerprint
     const extracted = extractHttpToken(req as any);
     const token = extracted.token;
     if (!token) {
       return (res as any).status(200).json({ success: false });
     }
 
-    try {
-      const validation = await verifyAccessToken(token);
-      const payload = (validation as any)?.payload || null;
-      if (!payload) {
-        return (res as any).status(200).json({ success: false });
-      }
-      return (res as any).status(200).json({ success: true, data: { userId: payload.userId } });
-    } catch {
+    // Generate device fingerprint to enforce device-bound sessions
+    const deviceInfo = generateDeviceFingerprint(req);
+    const authResult = await SessionService.verifyAuthToken(token, {
+      deviceFingerprint: deviceInfo.fingerprint,
+    });
+
+    if (!authResult?.valid) {
       return (res as any).status(200).json({ success: false });
     }
+
+    return (res as any).status(200).json({
+      success: true,
+      data: { userId: authResult.userId, role: authResult.role },
+    });
   } catch (error) {
     return (res as any).status(200).json({ success: false });
   }

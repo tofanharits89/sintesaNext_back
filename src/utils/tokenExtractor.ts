@@ -22,12 +22,8 @@ export function extractHttpToken(req: any): TokenExtraction {
     return { token: authHeader.substring(7), source: "header" };
   }
 
-  const cookieToken =
-    req.cookies?.accessToken ||
-    req.cookies?.access_token ||
-    req.cookies?.authToken ||
-    req.cookies?.auth_token ||
-    req.cookies?.token;
+  // Only accept the official accessToken cookie name for HTTP auth
+  const cookieToken = req.cookies?.accessToken;
   if (cookieToken) {
     return { token: cookieToken, source: "cookie" };
   }
@@ -46,11 +42,9 @@ export function extractSocketToken(socket: any): TokenExtraction {
 
   const cookieHeader = socket.handshake?.headers?.cookie || "";
   const cookies = parseCookieHeader(cookieHeader);
-  const possibleNames = ["accessToken", "access_token", "authToken", "auth_token", "token"];
-  for (const name of possibleNames) {
-    if (cookies[name]) {
-      return { token: cookies[name], source: `socket:cookie:${name}` };
-    }
+  // Only accept the official accessToken cookie for sockets as well
+  if (cookies["accessToken"]) {
+    return { token: cookies["accessToken"], source: "socket:cookie:accessToken" };
   }
 
   // Query parameter tokens completely disabled for security

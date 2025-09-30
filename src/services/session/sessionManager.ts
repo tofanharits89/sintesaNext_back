@@ -18,10 +18,15 @@ import {
 } from "../../config/cacheConfig.js";
 
 export class SessionManager {
-  static async getSessionByToken(token: string): Promise<any> {
+  static async getSessionByToken(token: string, options?: { deviceFingerprint?: string }): Promise<any> {
     const startTime = Date.now();
     const tokenHash = sha256Hex(token);
-    const keys = CacheManager.generateCacheKeys(tokenHash);
+    const deviceFingerprint = options?.deviceFingerprint;
+
+    const fingerprintedKeys = CacheManager.generateCacheKeys(tokenHash, undefined, undefined, deviceFingerprint);
+    const legacyKeys = deviceFingerprint ? CacheManager.generateCacheKeys(tokenHash) : fingerprintedKeys;
+    const keys = fingerprintedKeys;
+    let session: any = null;
     
     // Bypass check: honor logout bypass flags before consulting cache/DB
     try {
@@ -31,7 +36,6 @@ export class SessionManager {
           tokenHash: tokenHash.substring(0, 8) + '...',
           expires: tokenBypass?.exp,
         });
-        // Record audit for bypass
         CacheManager.addAuditEntry({
           operation: 'invalidate',
           cacheType: 'both',
@@ -42,14 +46,50 @@ export class SessionManager {
         CacheManager.trackPerformance('get', startTime, true);
         return null;
       }
-    } catch {}
-    
+    } catch (error: any) {
+      logger.warn(`[Cache Debug] Token bypass check error: ${error.message}`);
+    }
+
     try {
       // Try cache first with security expiration check
-      let session = sessionCache.get<any>(keys.sessionKey);
+      session = sessionCache.get<any>(keys.sessionKey);
+
+      if (!session && deviceFingerprint && legacyKeys.sessionKey !== keys.sessionKey) {
+        const fallbackSession = sessionCache.get<any>(legacyKeys.sessionKey);
+        if (fallbackSession?.device_fingerprint === deviceFingerprint) {
+          session = fallbackSession;
+        } else if (fallbackSession) {
+          sessionCache.del(legacyKeys.sessionKey);
+        }
+      }
+
       if (session) {
         logger.info(`[Cache Debug] Session found in cache: sessionKey=${keys.sessionKey}, sessionId=${session?.id}, isActive=${session?.is_active}, tokenHash=${tokenHash.substring(0, 8)}..., userId=${session?.user?.id}`);
         
+        const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
+        if (enforceFp && deviceFingerprint && session?.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
+          logger.warn(`[Cache Debug] Cached session fingerprint mismatch detected`, {
+            expected: deviceFingerprint,
+            found: session.device_fingerprint,
+            sessionId: session?.id
+          });
+          sessionCache.del(keys.sessionKey);
+          CacheManager.addAuditEntry({
+            operation: 'invalidate',
+            cacheType: 'session',
+            key: keys.sessionKey,
+            userId: session?.user?.id,
+            sessionId: session?.id,
+            success: true,
+            metadata: { reason: 'fingerprint_mismatch' }
+          });
+          CacheManager.trackPerformance('get', startTime, true);
+          return null;
+        } else if (!enforceFp && deviceFingerprint && session?.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
+          logger.debug(`[Cache Debug] Fingerprint enforcement disabled; accepting cached session despite mismatch`, {
+            sessionId: session?.id
+          });
+        }
         // Additional security expiration check for session operations
         if (!isSecurityExpired(session, 'session')) {
           // User-level bypass check (logout without tokenHash)
@@ -146,10 +186,24 @@ export class SessionManager {
           },
         ],
       });
-
       logger.info(`[Cache Debug] Database query result: session=${!!session}, sessionId=${session?.id}, isActive=${session?.is_active}, tokenHash=${tokenHash.substring(0, 8)}...`);
 
       if (session) {
+        if (deviceFingerprint && session.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
+          const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
+          if (enforceFp) {
+            logger.warn(`[Cache Debug] Database session fingerprint mismatch`, {
+              expected: deviceFingerprint,
+              found: session.device_fingerprint,
+              sessionId: session.id
+            });
+            return null;
+          } else {
+            logger.debug(`[Cache Debug] Fingerprint enforcement disabled; accepting DB session despite mismatch`, {
+              sessionId: session.id
+            });
+          }
+        }
         // User-level bypass check after DB fetch
         try {
           const uid = (session as any)?.user?.id;
@@ -177,15 +231,27 @@ export class SessionManager {
           created: Date.now(),
           exp: calculateCacheExpiration('session')
         };
-        
-        sessionCache.set(keys.sessionKey, enhancedSession, sessionTTL);
+
+        const sessionFingerprint = session.device_fingerprint || deviceFingerprint;
+        const storageKeys = CacheManager.generateCacheKeys(
+          tokenHash,
+          undefined,
+          (session as any)?.user_id,
+          sessionFingerprint
+        );
+
+        sessionCache.set(storageKeys.sessionKey, enhancedSession, sessionTTL);
+
+        if (deviceFingerprint && legacyKeys.sessionKey && legacyKeys.sessionKey !== storageKeys.sessionKey) {
+          sessionCache.del(legacyKeys.sessionKey);
+        }
         CacheManager.updateStats('sets');
         
         // Log cache set operation
         CacheManager.addAuditEntry({
           operation: 'set',
           cacheType: 'session',
-          key: keys.sessionKey,
+          key: storageKeys.sessionKey,
           userId: session?.user?.id,
           sessionId: session?.id,
           success: true,
@@ -220,15 +286,15 @@ export class SessionManager {
     }
   }
 
-  static async getSessionByRefreshToken(refreshToken: string): Promise<any> {
+  static async getSessionByRefreshToken(refreshToken: string, options?: { deviceFingerprint?: string }): Promise<any> {
     try {
       const refreshHash = sha256Hex(refreshToken);
-      const keys = CacheManager.generateCacheKeys(undefined, refreshHash);
+      const refreshFingerprint = options?.deviceFingerprint;
+      const keys = CacheManager.generateCacheKeys(undefined, refreshHash, undefined, refreshFingerprint);
 
-      // Try cache first
+      // Try cache first with logout bypass and fingerprint checks
       let session = sessionCache.get<any>(keys.refreshKey);
       if (session) {
-        // User-level bypass: prevent using cached refresh sessions post-logout
         try {
           const uid = (session as any)?.user?.id;
           if (uid) {
@@ -247,6 +313,21 @@ export class SessionManager {
             }
           }
         } catch {}
+
+        // If cache entry has device_fingerprint, ensure it matches current device
+        if (refreshFingerprint && session?.device_fingerprint && session.device_fingerprint !== refreshFingerprint) {
+          sessionCache.del(keys.refreshKey);
+          CacheManager.addAuditEntry({
+            operation: 'invalidate',
+            cacheType: 'session',
+            key: keys.refreshKey,
+            userId: (session as any)?.user?.id,
+            success: true,
+            metadata: { reason: 'refresh_fingerprint_mismatch' }
+          });
+          return null;
+        }
+
         CacheManager.updateStats('hits');
         logger.debug(`Session cache hit for refresh token`);
         return session;
@@ -254,14 +335,11 @@ export class SessionManager {
 
       CacheManager.updateStats('misses');
 
-      // Fetch from database by refresh token hash if column exists; fallback to raw token
+      // Fetch from database
       session = await Session.findOne({
         where: {
           [Op.and]: [
-            {
-              // Query by refresh token hash only (raw column may be dropped post-migration)
-              refresh_token_hash: refreshHash,
-            },
+            { refresh_token_hash: refreshHash },
             { is_active: true },
           ],
         },
@@ -275,7 +353,7 @@ export class SessionManager {
       });
 
       if (session) {
-        // User-level bypass: if logout bypass is active, do not return or cache
+        // Do not proceed if logout bypass active
         try {
           const uid = (session as any)?.user?.id;
           if (uid) {
@@ -293,10 +371,36 @@ export class SessionManager {
             }
           }
         } catch {}
-        // Cache the session with 30-minute TTL (aligned with frontend)
-        sessionCache.set(keys.refreshKey, session, 1800); // 30 minutes
+
+        // Enforce device fingerprint if present on session
+        if (refreshFingerprint && (session as any).device_fingerprint && (session as any).device_fingerprint !== refreshFingerprint) {
+          logger.warn(`[Cache Debug] Refresh session fingerprint mismatch`, {
+            expected: refreshFingerprint,
+            found: (session as any).device_fingerprint,
+            sessionId: (session as any).id
+          });
+          return null;
+        }
+
+        // Adaptive TTL based on security context
+        const ttl = getSecurityOptimizedTTL('refresh');
+        const enhanced = {
+          ...((session as any).toJSON ? (session as any).toJSON() : session),
+          created: Date.now(),
+          exp: calculateCacheExpiration('refresh')
+        };
+
+        sessionCache.set(keys.refreshKey, enhanced, ttl);
         CacheManager.updateStats('sets');
-        logger.debug(`Session cached for refresh token`);
+        CacheManager.addAuditEntry({
+          operation: 'set',
+          cacheType: 'session',
+          key: keys.refreshKey,
+          userId: (session as any)?.user?.id,
+          sessionId: (session as any)?.id,
+          success: true,
+          metadata: { ttl, fromDatabase: true, securityOptimized: true }
+        });
       }
 
       return session;

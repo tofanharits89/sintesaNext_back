@@ -119,7 +119,6 @@ const compressionOptions = {
     });
     next();
   });
-
   // Logging middleware
   // Add request-id token and use a custom format to include it for correlation
   morgan.token("id", (req: any) => (req as any).id || "-");
@@ -131,15 +130,20 @@ const compressionOptions = {
     ":remote-addr - :remote-user [:date[clf]] \":method :url HTTP/:http-version\" :status :res[content-length] \":referrer\" \":user-agent\" req_id=:id dur_ms=:dur";
   app.use(morgan(morganFormat, { stream: (logger as any).stream }));
 
-// Apply Redis-backed rate limiting to API routes (disabled in test to avoid flakiness)
-if (NODE_ENV !== "test") {
-  app.use(API_PREFIX, generalRateLimit("api", Math.max(1, Math.floor(WINDOW_SECONDS)), Math.max(1, Math.floor(MAX_REQ))));
+// Apply Redis-backed rate limiting to API routes
+// Enable only in production to prevent 429s during local development auto-retries
+// In development, we want to allow auto-retries to succeed without hitting rate limits
+if (NODE_ENV === "production") {
+  app.use(
+    API_PREFIX,
+    generalRateLimit(
+      "api",
+      Math.max(1, Math.floor(WINDOW_SECONDS)),
+      Math.max(1, Math.floor(MAX_REQ))
+    )
+  );
 }
-
-  // Allow caller to inject middleware before security (e.g., sessions) and before CSRF/routes
-  if (typeof beforeSecurity === "function") {
-    beforeSecurity(app);
-  }
+  
 
 // CSRF Protection - use cookie-based tokens
 // IMPORTANT: use a separate httpOnly cookie to store the CSRF secret (e.g., "_csrf")
