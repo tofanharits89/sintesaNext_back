@@ -80,7 +80,11 @@ export class SessionValidationService {
         for (const session of sessionsToDeactivate) {
           try {
             if (session.token_hash) {
-              const keys = SessionService.generateCacheKeys(session.token_hash, session.refresh_token_hash, session.user_id);
+              const keys = SessionService.generateCacheKeys(
+                session.token_hash,
+                session.refresh_token_hash ?? undefined,
+                session.user_id
+              );
               authCache.del(keys.authKey);
               sessionCache.del(keys.sessionKey);
               if (keys.refreshKey) sessionCache.del(keys.refreshKey);
@@ -118,12 +122,12 @@ export class SessionValidationService {
     try {
       const timeThreshold = new Date(Date.now() - timeWindowMinutes * 60 * 1000);
 
-      const recentSessions = await Session.count({
+      const recentSessions = (await Session.count({
         where: {
           user_id: userId,
           created_at: { [Op.gte]: timeThreshold }
         }
-      });
+      } as any)) as number;
 
       if (recentSessions > maxSessions) {
         logger.warn("Rapid session creation detected", {

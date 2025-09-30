@@ -242,7 +242,7 @@ export class DeviceTrustService {
   private static async isKnownDevice(fingerprint: string, userId: string): Promise<boolean> {
     try {
       const key = `${this.DEVICE_HISTORY_KEY}${userId}`;
-      const history = sessionCache.get<string[]>(key) || [];
+      const history = (await sessionCache.get(key)) as string[] | null || [];
       return history.includes(fingerprint);
     } catch (error: any) {
       logger.error(`Failed to check device history: ${error.message}`);
@@ -256,14 +256,14 @@ export class DeviceTrustService {
   static async registerDevice(fingerprint: string, userId: string): Promise<void> {
     try {
       const key = `${this.DEVICE_HISTORY_KEY}${userId}`;
-      const history = sessionCache.get<string[]>(key) || [];
+      const history = ((await sessionCache.get(key)) as string[] | null) || [];
       
       if (!history.includes(fingerprint)) {
         history.push(fingerprint);
         
         // Keep only last 10 devices
         const trimmed = history.slice(-10);
-        sessionCache.set(key, trimmed, 30 * 24 * 60 * 60); // 30 days
+        await sessionCache.set(key, trimmed, 30 * 24 * 60 * 60); // 30 days
       }
     } catch (error: any) {
       logger.error(`Failed to register device: ${error.message}`);
@@ -279,11 +279,11 @@ export class DeviceTrustService {
   ): Promise<TravelCheck> {
     try {
       const key = `${this.DEVICE_HISTORY_KEY}${userId}:last_location`;
-      const lastLocation = sessionCache.get<{
+      const lastLocation = (await sessionCache.get(key)) as {
         ip: string;
         location?: { lat: number; lon: number };
         timestamp: number;
-      }>(key);
+      } | null;
       
       if (!lastLocation || !lastLocation.location || !currentDevice.location) {
         // No previous location or current location data
@@ -375,7 +375,7 @@ export class DeviceTrustService {
     // For now, simple checks
     try {
       // Check against known VPN/proxy ranges (simplified)
-      const knownProxies = sessionCache.get<string[]>("security:known_proxies") || [];
+      const knownProxies = ((await sessionCache.get("security:known_proxies")) as string[] | null) || [];
       return knownProxies.includes(ip);
     } catch (error: any) {
       logger.error(`Failed to check proxy status: ${error.message}`);
@@ -389,8 +389,8 @@ export class DeviceTrustService {
   private static async getRecentFailedAttempts(userId: string): Promise<number> {
     try {
       const key = `security:failed_attempts:${userId}`;
-      const attempts = sessionCache.get<number>(key) || 0;
-      return attempts;
+      const attempts = (await sessionCache.get(key)) as number | null;
+      return attempts || 0;
     } catch (error: any) {
       logger.error(`Failed to get failed attempts: ${error.message}`);
       return 0;
@@ -403,8 +403,8 @@ export class DeviceTrustService {
   static async recordFailedAttempt(userId: string): Promise<void> {
     try {
       const key = `security:failed_attempts:${userId}`;
-      const current = sessionCache.get<number>(key) || 0;
-      sessionCache.set(key, current + 1, 3600); // 1 hour TTL
+      const current = ((await sessionCache.get(key)) as number | null) || 0;
+      await sessionCache.set(key, current + 1, 3600); // 1 hour TTL
     } catch (error: any) {
       logger.error(`Failed to record failed attempt: ${error.message}`);
     }
@@ -432,7 +432,7 @@ export class DeviceTrustService {
   ): Promise<void> {
     try {
       const key = `${this.DEVICE_TRUST_KEY}${userId}:${fingerprint}`;
-      sessionCache.set(key, score, 3600); // 1 hour
+      await sessionCache.set(key, score, 3600); // 1 hour
     } catch (error: any) {
       logger.error(`Failed to cache trust score: ${error.message}`);
     }
@@ -447,7 +447,8 @@ export class DeviceTrustService {
   ): Promise<DeviceTrustScore | null> {
     try {
       const key = `${this.DEVICE_TRUST_KEY}${userId}:${fingerprint}`;
-      return sessionCache.get<DeviceTrustScore>(key) || null;
+      const value = (await sessionCache.get(key)) as DeviceTrustScore | null;
+      return value || null;
     } catch (error: any) {
       logger.error(`Failed to get cached trust score: ${error.message}`);
       return null;
@@ -460,7 +461,7 @@ export class DeviceTrustService {
   static async blockDevice(fingerprint: string, reason: string): Promise<void> {
     try {
       const key = `security:blocked_devices:${fingerprint}`;
-      sessionCache.set(
+      await sessionCache.set(
         key,
         { blocked: true, reason, timestamp: new Date().toISOString() },
         7 * 24 * 60 * 60 // 7 days
@@ -481,7 +482,7 @@ export class DeviceTrustService {
   static async isDeviceBlocked(fingerprint: string): Promise<boolean> {
     try {
       const key = `security:blocked_devices:${fingerprint}`;
-      const blocked = sessionCache.get(key);
+      const blocked = await sessionCache.get(key);
       return !!blocked;
     } catch (error: any) {
       logger.error(`Failed to check device block status: ${error.message}`);

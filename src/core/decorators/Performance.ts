@@ -8,7 +8,7 @@ export function LogPerformance(threshold: number = 1000) {
   return function (target: any, propertyName: string, descriptor: PropertyDescriptor) {
     const method = descriptor.value;
 
-    descriptor.value = async function (...args: any[]) {
+    descriptor.value = async function (this: { cache?: { has: (key: string) => boolean; get: (key: string) => any; set: (key: string, value: any, ttl?: number) => any } }, ...args: any[]) {
       const start = Date.now();
       const className = target.constructor.name;
       
@@ -41,7 +41,7 @@ export function Cacheable(ttl: number = 300) {
   return function (target: any, propertyName: string, descriptor: PropertyDescriptor) {
     const method = descriptor.value;
 
-    descriptor.value = async function (...args: any[]) {
+    descriptor.value = async function (this: { cache?: { has: (key: string) => boolean; get: (key: string) => any; set: (key: string, value: any, ttl?: number) => any } }, ...args: any[]) {
       const cacheKey = `${target.constructor.name}_${propertyName}_${JSON.stringify(args)}`;
       
       if (this.cache && this.cache.has(cacheKey)) {

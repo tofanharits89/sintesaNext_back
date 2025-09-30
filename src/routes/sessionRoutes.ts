@@ -364,7 +364,7 @@ router.post("/logout", authenticate, async (req: AuthenticatedRequest, res: Resp
         await Session.update({ is_active: false }, { where: { id: sessionId, user_id: userId } });
 
         // Invalidate cache for logout event
-        await SessionService.invalidateCacheOnLogoutEvent(userId, sessionId, null);
+        await SessionService.invalidateCacheOnLogoutEvent(userId, sessionId, undefined);
 
         logger.info(`Session ${sessionId} deactivated for user ${userId}`);
       } catch (error: any) {

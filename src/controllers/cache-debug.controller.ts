@@ -201,10 +201,11 @@ export class CacheDebugController {
       const { keyType, keyValue } = req.params;
       
       if (!keyType || !keyValue) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
           error: 'Key type and key value are required'
         });
+        return;
       }
 
       // Generate cache keys based on type
@@ -220,10 +221,11 @@ export class CacheDebugController {
           keys = SessionService.generateCacheKeys(undefined, undefined, keyValue);
           break;
         default:
-          return res.status(400).json({
+          res.status(400).json({
             success: false,
             error: 'Invalid key type. Use: token, refresh, or user'
           });
+          return;
       }
 
       // Check cache for each generated key
