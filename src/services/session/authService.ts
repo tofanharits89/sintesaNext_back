@@ -58,6 +58,36 @@ export class AuthService {
       if (authResult) {
         // Additional security expiration check for auth operations
         if (!isSecurityExpired(authResult, 'auth')) {
+          // CRITICAL: Verify session is still active in database
+          // Don't trust cached valid status - always check DB
+          if (authResult.valid) {
+            try {
+              const dbSession = await Session.findOne({
+                where: {
+                  token_hash: tokenHash,
+                  expires_at: { [Op.gt]: new Date() }
+                },
+                attributes: ['id', 'is_active']
+              });
+              
+              if (!dbSession || dbSession.is_active !== true) {
+                logger.debug(`[Auth Cache] Cached auth is invalid - session not active in DB`, {
+                  tokenHash: tokenHash.substring(0, 8) + '...',
+                  dbActive: dbSession?.is_active
+                });
+                authCache.del(keys.authKey);
+                sessionCache.del(keys.sessionKey);
+                CacheManager.trackPerformance('get', startTime, true);
+                return { valid: false };
+              }
+            } catch (error: any) {
+              logger.warn(`[Auth Cache] Error checking DB for auth: ${error.message}`);
+              // On error, invalidate cache and return false
+              authCache.del(keys.authKey);
+              return { valid: false };
+            }
+          }
+          
           // User-level bypass check (e.g., logout without tokenHash)
           try {
             if (authResult.userId) {

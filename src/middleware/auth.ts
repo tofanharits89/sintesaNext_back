@@ -10,6 +10,7 @@ import crypto from "crypto";
 import { User } from "../models/index.js";
 import { SessionService } from "../services/sessionService.js";
 import logger from "../config/logger.js";
+import { SessionTimeoutManager } from "../config/sessionConfig.js";
 import { extractHttpToken } from "../utils/tokenExtractor.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import { createControllerError } from "./errorHandler.js";
@@ -34,6 +35,13 @@ export const authenticate = async (
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
+  // CRITICAL: Force no-cache on ALL authenticated endpoints
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Surrogate-Control', 'no-store');
+  
+  logger.info(`[AUTH MIDDLEWARE ENTRY] ${req.method} ${req.path} - Starting authentication`);
   try {
     // Debug logging for test environment
     if (process.env.NODE_ENV === "test") {
@@ -192,11 +200,49 @@ export const authenticate = async (
       }
 
       // Get session with caching only after JWT is valid
+      logger.info(`[AUTH MIDDLEWARE] Calling SessionService.getSessionByToken for ${req.method} ${req.path}`);
       const session = await SessionService.getSessionByToken(token, { deviceFingerprint: deviceInfo.fingerprint });
+      logger.info(`[AUTH MIDDLEWARE] SessionService returned:`, {
+        hasSession: !!session,
+        sessionId: session?.id,
+        isActive: session?.is_active,
+        userId: session?.user?.id
+      });
 
       if (!session || !session.is_active) {
-        logger.warn("[Auth Debug] Session not found or inactive");
-        return next(new AuthenticationError("Invalid or expired session"));
+        logger.warn(`[AUTH MIDDLEWARE REJECT] Session validation failed: session=${!!session}, is_active=${session?.is_active}`);
+        logger.warn(`[AUTH MIDDLEWARE REJECT] Calling next() with AuthenticationError - should result in 401`);
+        const authError = new AuthenticationError("Invalid or expired session");
+        logger.warn(`[AUTH MIDDLEWARE REJECT] Error created:`, { 
+          name: authError.name, 
+          message: authError.message, 
+          statusCode: (authError as any).statusCode 
+        });
+        return next(authError);
+      }
+      
+      logger.info(`[AUTH MIDDLEWARE ACCEPT] Session ${session.id} is valid, proceeding to next()`);
+
+      // Check absolute session timeout (enterprise security)
+      if (session.created_at && SessionTimeoutManager.hasExceededAbsoluteTimeout(session.created_at)) {
+        logger.warn("[Auth Debug] Session exceeded absolute timeout", {
+          sessionId: session.id,
+          createdAt: session.created_at,
+          maxAge: "24 hours"
+        });
+        await SessionService.deactivateSession(session.id);
+        return next(new AuthenticationError("Session expired due to absolute timeout"));
+      }
+
+      // Check inactivity timeout
+      if (session.last_activity && SessionTimeoutManager.isSessionInactive(session.last_activity)) {
+        logger.warn("[Auth Debug] Session inactive for too long", {
+          sessionId: session.id,
+          lastActivity: session.last_activity,
+          maxInactivity: "2 hours"
+        });
+        await SessionService.deactivateSession(session.id);
+        return next(new AuthenticationError("Session expired due to inactivity"));
       }
 
       // Validate device fingerprint to prevent cross-device session sharing
