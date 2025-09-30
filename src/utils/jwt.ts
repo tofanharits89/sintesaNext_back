@@ -1,10 +1,16 @@
 /**
  * Canonical JWT utility: unified functions and error taxonomy.
  * Replaces jwt-optimized.js and token-validator.js
+ * 
+ * Updated for enterprise-grade security:
+ * - 30-minute access tokens (configurable)
+ * - Sliding refresh window support
+ * - Secret rotation support
  */
 
 import jwt from "jsonwebtoken";
 import { promisify } from "util";
+import { sessionConfig } from "../config/sessionConfig.js";
 
 const jwtVerifyAsync = promisify(jwt.verify as any) as (
   token: string,
@@ -71,8 +77,9 @@ const CONFIG = {
   REFRESH_SECRET: process.env.JWT_REFRESH_SECRET as jwt.Secret,
   ISSUER: process.env.JWT_ISSUER || "sintesa-backend",
   AUDIENCE: process.env.JWT_AUDIENCE || "sintesa-frontend",
-  ACCESS_EXPIRY: process.env.JWT_EXPIRES_IN || "8h",
-  REFRESH_EXPIRY: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
+  // Use enterprise-grade session config: 30 minutes access, 7 days refresh
+  ACCESS_EXPIRY: process.env.JWT_EXPIRES_IN || `${sessionConfig.accessTokenTTL}s`,
+  REFRESH_EXPIRY: process.env.JWT_REFRESH_EXPIRES_IN || `${sessionConfig.refreshTokenTTL}s`,
 } as const;
 
 if (process.env.NODE_ENV === "production") {

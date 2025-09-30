@@ -66,6 +66,46 @@ export class SessionManager {
       if (session) {
         logger.info(`[Cache Debug] Session found in cache: sessionKey=${keys.sessionKey}, sessionId=${session?.id}, isActive=${session?.is_active}, tokenHash=${tokenHash.substring(0, 8)}..., userId=${session?.user?.id}`);
         
+        // CRITICAL: ALWAYS verify is_active from database for cached sessions
+        // This is the only way to guarantee we don't serve stale cache
+        logger.info(`[CRITICAL CHECK] Verifying session ${session.id} in database...`);
+        try {
+          const dbSession = await Session.findOne({
+            where: {
+              token_hash: tokenHash,
+              id: session.id
+            },
+            attributes: ['id', 'is_active']
+          });
+          
+          logger.info(`[CRITICAL CHECK] DB result for session ${session.id}: exists=${!!dbSession}, is_active=${dbSession?.is_active}`);
+          
+          if (!dbSession || dbSession.is_active !== true) {
+            logger.warn(`[CRITICAL REJECT] Cached session is inactive in database - invalidating`, {
+              sessionId: session?.id,
+              dbActive: dbSession?.is_active,
+              cachedActive: session?.is_active,
+              tokenHash: tokenHash.substring(0, 8) + '...',
+              willReturnNull: true
+            });
+            // Delete stale cache and fall through to full DB check
+            sessionCache.del(keys.sessionKey);
+            authCache.del(keys.authKey);
+            session = null;
+            logger.info(`[CRITICAL REJECT] Session nullified, will return null to middleware`);
+          } else {
+            logger.info(`[CRITICAL ACCEPT] Database confirmed session ${session.id} is active - allowing request`);
+          }
+        } catch (error: any) {
+          logger.error(`[CRITICAL ERROR] Error checking session in database: ${error.message}`);
+          // On error, invalidate cache and force full DB check
+          sessionCache.del(keys.sessionKey);
+          session = null;
+        }
+      }
+      
+      // Continue with cached session validation if no bypass
+      if (session) {
         const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
         if (enforceFp && deviceFingerprint && session?.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
           logger.warn(`[Cache Debug] Cached session fingerprint mismatch detected`, {
@@ -92,6 +132,28 @@ export class SessionManager {
         }
         // Additional security expiration check for session operations
         if (!isSecurityExpired(session, 'session')) {
+          // CRITICAL: Check if session is still active (cached value might be stale)
+          // If session was deactivated from another device, cached is_active might still be true
+          if (session?.is_active !== true) {
+            logger.warn(`[Cache Debug] Cached session is not active, invalidating cache`, {
+              sessionId: session?.id,
+              isActive: session?.is_active,
+              tokenHash: tokenHash.substring(0, 8) + '...'
+            });
+            sessionCache.del(keys.sessionKey);
+            CacheManager.addAuditEntry({
+              operation: 'invalidate',
+              cacheType: 'session',
+              key: keys.sessionKey,
+              userId: session?.user?.id,
+              sessionId: session?.id,
+              success: true,
+              metadata: { reason: 'cached_session_inactive' }
+            });
+            CacheManager.trackPerformance('get', startTime, true);
+            return null;
+          }
+          
           // User-level bypass check (logout without tokenHash)
           try {
             const uid = session?.user?.id;
@@ -295,6 +357,39 @@ export class SessionManager {
       // Try cache first with logout bypass and fingerprint checks
       let session = sessionCache.get<any>(keys.refreshKey);
       if (session) {
+        logger.info(`[REFRESH CACHE] Session found in cache for refresh token`);
+        
+        // CRITICAL: ALWAYS verify is_active from database for cached refresh sessions
+        // This prevents refresh from working on sessions invalidated by another device
+        try {
+          const dbSession = await Session.findOne({
+            where: {
+              refresh_token_hash: refreshHash,
+              id: session.id
+            },
+            attributes: ['id', 'is_active']
+          });
+          
+          logger.info(`[REFRESH CRITICAL CHECK] DB result for session ${session.id}: exists=${!!dbSession}, is_active=${dbSession?.is_active}`);
+          
+          if (!dbSession || dbSession.is_active !== true) {
+            logger.warn(`[REFRESH CRITICAL REJECT] Cached refresh session is inactive in database`, {
+              sessionId: session?.id,
+              dbActive: dbSession?.is_active,
+              cachedActive: session?.is_active
+            });
+            // Delete stale cache and return null
+            sessionCache.del(keys.refreshKey);
+            return null;
+          } else {
+            logger.info(`[REFRESH CRITICAL ACCEPT] Database confirmed refresh session ${session.id} is active`);
+          }
+        } catch (error: any) {
+          logger.error(`[REFRESH CRITICAL ERROR] Error checking refresh session: ${error.message}`);
+          sessionCache.del(keys.refreshKey);
+          return null;
+        }
+        
         try {
           const uid = (session as any)?.user?.id;
           if (uid) {
@@ -476,6 +571,13 @@ export class SessionManager {
 
       // Use comprehensive session cache invalidation
       await CacheInvalidator.invalidateSessionCaches(sessionId);
+
+      // CRITICAL: Set bypass flag to prevent stale cache from being served
+      // This ensures immediate invalidation even if cache deletion doesn't propagate instantly
+      if (session.token_hash) {
+        await CacheInvalidator.setCacheBypassForLogout(session.user_id, session.token_hash);
+        logger.debug(`Set bypass flag for deactivated session: ${sessionId}`);
+      }
 
       // Proactively disconnect any active sockets for this user
       try {
