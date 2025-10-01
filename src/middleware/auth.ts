@@ -381,21 +381,10 @@ const backgroundTokenRefresh = async (refreshToken: string, res: Response, req?:
       expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
     });
     
-    const isProduction = process.env.NODE_ENV === "production";
-    res.cookie("accessToken", newAccess.token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "strict" : "lax",
-      maxAge: 8 * 60 * 60 * 1000,
-      path: "/",
-    });
-    res.cookie("refreshToken", newRefresh.token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "strict" : "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      path: "/",
-    });
+    // STANDARDIZE: Use centralized cookie configuration to avoid attribute mismatch
+    const { getAccessTokenCookieOptions, getRefreshTokenCookieOptions } = await import("../config/cookies.js");
+    res.cookie("accessToken", newAccess.token, getAccessTokenCookieOptions());
+    res.cookie("refreshToken", newRefresh.token, getRefreshTokenCookieOptions());
     
     logger.info("Background token refresh completed");
   } catch (error: any) {
