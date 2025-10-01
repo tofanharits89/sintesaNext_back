@@ -19,6 +19,10 @@ interface SessionModel extends Model<InferAttributes<SessionModel>, InferCreatio
   refresh_token_hash?: string | null;
   user_agent?: string | null;
   ip_address?: string | null;
+  // Security and realtime fields
+  device_fingerprint?: string | null;
+  socket_connected?: boolean | null;
+  socket_id?: string | null;
 }
 
 const Session = sequelize.define<SessionModel>(
@@ -55,6 +59,21 @@ const Session = sequelize.define<SessionModel>(
       type: DataTypes.STRING(45),
       allowNull: true,
     },
+    // Optional security binding to device; 32-char hex per migration
+    device_fingerprint: {
+      type: DataTypes.STRING(32),
+      allowNull: true,
+      comment: "SHA256-based device fingerprint (first 32 chars)",
+    },
+    // Optional realtime tracking (if columns exist in DB)
+    socket_connected: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true,
+    },
+    socket_id: {
+      type: DataTypes.STRING(128),
+      allowNull: true,
+    },
     expires_at: {
       type: DataTypes.DATE,
       allowNull: false,
@@ -84,6 +103,22 @@ const Session = sequelize.define<SessionModel>(
       },
       {
         fields: ["refresh_token_hash"],
+      },
+      // Performance indexes for device binding and realtime tracking
+      {
+        fields: ["device_fingerprint"],
+        name: "idx_sessions_device_fingerprint",
+      },
+      {
+        fields: ["user_id", "device_fingerprint"],
+        name: "idx_sessions_user_device",
+      },
+      // Optional: only effective if columns exist in DB
+      {
+        fields: ["socket_connected"],
+      },
+      {
+        fields: ["socket_id"],
       },
     ],
   },

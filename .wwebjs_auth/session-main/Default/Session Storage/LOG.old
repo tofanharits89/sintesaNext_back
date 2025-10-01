@@ -1,3 +1,9 @@
+<<<<<<< HEAD
 2025/10/01-13:48:13.893 6018 Reusing MANIFEST D:\backendNEx\.wwebjs_auth\session-main\Default\Session Storage/MANIFEST-000001
 2025/10/01-13:48:13.894 6018 Recovering log #3
 2025/10/01-13:48:13.894 6018 Reusing old log D:\backendNEx\.wwebjs_auth\session-main\Default\Session Storage/000003.log 
+=======
+2025/10/01-10:29:51.013 4a8c Reusing MANIFEST D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Session Storage/MANIFEST-000001
+2025/10/01-10:29:51.013 4a8c Recovering log #16
+2025/10/01-10:29:51.013 4a8c Reusing old log D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Session Storage/000016.log 
+>>>>>>> a1a9e7310633327fad503e4283d7a0b13a14b5e1

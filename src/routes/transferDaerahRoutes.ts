@@ -9,6 +9,17 @@ import {
   getKmkDauList,
   deleteKmkDau,
   createKmkDau,
+  // Penundaan/Pencabutan flows (restored from backup)
+  getKmkPenundaanList,
+  createKmkCabut,
+  getDasarPenundaanOptions,
+  getDasarPencabutanOptions,
+  getKmkPencabutanByNoKmk,
+  getKppnByNoKmk,
+  getKabKotaByNoKmk,
+  getKmkPotonganList,
+  getKmkPemotonganList,
+  deleteKmkPenundaan,
 } from "../controllers/transferDaerah.controller.js";
 
 const router = express.Router();
@@ -29,5 +40,17 @@ router.get("/dau/ref/dasar-pemotongan", getRefDasarPemotonganByKriteria);
 router.get("/dau/kmk", getKmkDauList);
 router.delete("/dau/kmk/:id", deleteKmkDau);
 router.post("/dau/kmk", createKmkDau);
+
+// Restored: KMK Penundaan / Pencabutan / Options
+router.get("/dau/kmk/penundaan", getKmkPenundaanList);
+router.post("/dau/kmk/penundaan", createKmkCabut);
+router.get("/dau/kmk/penundaan/dasar", getDasarPenundaanOptions);
+router.get("/dau/kmk/pencabutan/dasar", getDasarPencabutanOptions);
+router.get("/dau/kmk/pencabutan", getKmkPencabutanByNoKmk);
+router.get("/dau/kmk/penundaan/kppn", getKppnByNoKmk);
+router.get("/dau/kmk/penundaan/kabkota", getKabKotaByNoKmk);
+router.get("/dau/kmk/potongan", getKmkPotonganList);
+router.get("/dau/kmk/pemotongan", getKmkPemotonganList);
+router.delete("/dau/kmk/penundaan/:id", deleteKmkPenundaan);
 
 export default router;

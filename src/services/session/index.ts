@@ -22,17 +22,17 @@ import logger from "../../config/logger.js";
  */
 export class SessionService {
   // Authentication methods
-  static async verifyAuthToken(token: string) {
-    return AuthService.verifyAuthToken(token);
+  static async verifyAuthToken(token: string, options?: { deviceFingerprint?: string }) {
+    return AuthService.verifyAuthToken(token, options);
   }
 
   // Session management methods
-  static async getSessionByToken(token: string) {
-    return SessionManager.getSessionByToken(token);
+  static async getSessionByToken(token: string, options?: { deviceFingerprint?: string }) {
+    return SessionManager.getSessionByToken(token, options);
   }
 
-  static async getSessionByRefreshToken(refreshToken: string) {
-    return SessionManager.getSessionByRefreshToken(refreshToken);
+  static async getSessionByRefreshToken(refreshToken: string, options?: { deviceFingerprint?: string }) {
+    return SessionManager.getSessionByRefreshToken(refreshToken, options);
   }
 
   static async updateSession(sessionId: string, updates: any) {
@@ -96,8 +96,8 @@ export class SessionService {
     return CacheManager.clearCache();
   }
 
-  static generateCacheKeys(tokenHash?: string, refreshHash?: string, userId?: string) {
-    return CacheManager.generateCacheKeys(tokenHash, refreshHash, userId);
+  static generateCacheKeys(tokenHash?: string, refreshHash?: string, userId?: string, deviceFingerprint?: string) {
+    return CacheManager.generateCacheKeys(tokenHash, refreshHash, userId, deviceFingerprint);
   }
 
   // Cache invalidation methods
