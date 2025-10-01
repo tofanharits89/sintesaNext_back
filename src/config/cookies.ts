@@ -228,14 +228,6 @@ export function clearAllAuthCookies(res: any): void {
   
   logger.info('[Cookie Clear] All cookies cleared successfully');
 }
-    for (const name of nonHttpOnlyNames) {
-      res.clearCookie(name, opts);
-      logger.debug(`[Cookie Clear] Cleared non-httpOnly cookie: ${name}`, opts);
-    }
-  }
-  
-  logger.info('[Cookie Clear] All cookies cleared successfully');
-}
 
 export default {
   getCookieConfig,
