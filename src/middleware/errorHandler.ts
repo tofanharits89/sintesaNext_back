@@ -53,6 +53,13 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
 
   const statusCode = (standardError as any).statusCode || 500;
 
+  logger.info(`[ERROR HANDLER] Sending error response:`, {
+    statusCode,
+    errorType: standardError.type,
+    message: standardError.message,
+    path: req.originalUrl
+  });
+
   const retryAfterVal =
     (standardError as any)?.details?.retryAfter || (standardError as any).retryAfter;
   if ((statusCode === 429 || standardError.type === "rate_limit") && retryAfterVal) {
@@ -63,6 +70,7 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
   }
 
   res.status(statusCode).json(errorResponse);
+  logger.info(`[ERROR HANDLER] Response sent with status ${statusCode}`);
 }
 
 export function asyncHandler(fn: any) {

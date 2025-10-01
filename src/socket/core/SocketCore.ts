@@ -154,7 +154,6 @@ export class SocketCore {
     if (!this.io) {
       throw new Error("Socket.IO server not initialized");
     }
-
     this.io.use(async (socket: AuthenticatedSocket, next) => {
       try {
         logger.debug(`Authentication attempt for socket ${socket.id}`);
@@ -162,30 +161,43 @@ export class SocketCore {
         // Extract token from socket handshake
         const token = this._extractAuthToken(socket);
         if (!token) {
-          return this._reportAuthError(socket, next, "NO_TOKEN", "Authentication token not provided");
+          this._reportAuthError(socket, next, "NO_TOKEN", "Authentication token not provided");
+          return;
         }
 
-        // Verify token and get payload data (updated jwt util returns { valid, payload, user })
         const { payload } = await verifyAccessToken(token);
         if (!payload || !payload.userId) {
-          return this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
+          this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
+          return;
         }
 
+        const deviceFingerprint = typeof payload?.fingerprint === "string" ? payload.fingerprint : undefined;
+
         // Check if session exists and is valid (use existing service)
-        const session: any = await SessionService.getSessionByToken(token);
+        const session: any = await SessionService.getSessionByToken(token, {
+          deviceFingerprint,
+        });
         if (!session) {
-          return this._reportAuthError(socket, next, "SESSION_EXPIRED", "Session expired or invalid");
+          this._reportAuthError(socket, next, "SESSION_EXPIRED", "Session expired or invalid");
+          return;
         }
 
         // Get user (prefer included session user)
         const user = session.user || (await User.findByPk(payload.userId));
         if (!user) {
-          return this._reportAuthError(socket, next, "USER_NOT_FOUND", "User not found");
+          this._reportAuthError(socket, next, "USER_NOT_FOUND", "User not found");
+          return;
         }
 
         // Check user status
         if (user.status !== "active") {
-          return this._reportAuthError(socket, next, "USER_INACTIVE", "User account is not active");
+          this._reportAuthError(socket, next, "USER_INACTIVE", "User account is not active");
+          return;
+        }
+
+        if (deviceFingerprint && session.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
+          this._reportAuthError(socket, next, "FINGERPRINT_MISMATCH", "Device fingerprint mismatch");
+          return;
         }
 
         // Attach user data to socket
@@ -204,7 +216,7 @@ export class SocketCore {
         next();
       } catch (error) {
         logger.error(`Authentication error for socket ${socket.id}: ${(error as Error).message}`);
-        return this._reportAuthError(socket, next, "AUTH_ERROR", "Authentication failed");
+        this._reportAuthError(socket, next, "AUTH_ERROR", "Authentication failed");
       }
     });
   }
@@ -221,13 +233,13 @@ export class SocketCore {
     const error = new Error(message) as any;
     error.code = code;
     error.data = { code, message };
-    
+
     socket.emit("auth:error", {
       success: false,
       error: { code, message },
       timestamp: new Date().toISOString(),
     });
-    
+
     logger.warn(`Authentication failed for socket ${socket.id}: ${code} - ${message}`);
     next(error);
   }
