@@ -78,27 +78,24 @@ export const authenticate = async (
     }
     logger.debug("[Auth Debug] Token extracted");
 
-    // Early bypass check: if logout has recently occurred for this token/user, deny immediately
+    // Early bypass check: if logout has recently occurred for this SPECIFIC token, deny immediately
+    // IMPORTANT: Only check token-specific bypass, not user-level (which would block new logins)
     try {
       const tokenHashEarly = crypto.createHash("sha256").update(token).digest("hex");
       // Expose token hash for downstream controllers (e.g., /auth/me strict checks)
       (req as any).tokenHash = tokenHashEarly;
-      let decodedUserIdEarly: string | undefined;
-      try {
-        const parts = token.split(".");
-        if (parts.length === 3) {
-          const payloadJson = Buffer.from(parts[1], "base64").toString("utf8");
-          const obj: any = JSON.parse(payloadJson);
-          decodedUserIdEarly = obj?.userId || obj?.id;
-        }
-      } catch {}
+      
+      // Only check token-specific bypass (not user-level which blocks new logins)
       const tokenBypassEarly = !!SessionService.shouldBypassCacheForUser(undefined as any, tokenHashEarly);
-      const userBypassEarly = decodedUserIdEarly ? !!SessionService.shouldBypassCacheForUser(decodedUserIdEarly as any, undefined as any) : false;
-      if (tokenBypassEarly || userBypassEarly) {
-        logger.debug("[Auth Debug] Denying due to active logout bypass (early check)", { decodedUserIdEarly });
+      if (tokenBypassEarly) {
+        logger.debug("[Auth Debug] Denying due to active token-specific bypass (early check)", { 
+          tokenHash: tokenHashEarly.substring(0, 8) + '...' 
+        });
         return next(new AuthenticationError("Invalid or expired session"));
       }
-    } catch {}
+    } catch (bypassError: any) {
+      logger.debug("[Auth Debug] Error checking bypass, continuing", { error: bypassError.message });
+    }
 
     // In tests, accept JWT-only without requiring a stored session for simpler integration testing
     // IMPORTANT: Only enabled when AUTH_TEST_MODE=true to avoid leaking into dev environments

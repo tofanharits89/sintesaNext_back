@@ -1,6 +1,5 @@
-<<<<<<< HEAD
-=======
-2025/10/01-10:59:43.948 7f10 Reusing MANIFEST D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
-2025/10/01-10:59:43.949 7f10 Recovering log #277
-2025/10/01-10:59:43.950 7f10 Reusing old log D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000277.log 
->>>>>>> a1a9e7310633327fad503e4283d7a0b13a14b5e1
+2025/10/01-16:38:39.394 7760 Reusing MANIFEST D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
+2025/10/01-16:38:39.413 7760 Recovering log #277
+2025/10/01-16:38:39.414 7760 Reusing old log D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000277.log 
+2025/10/01-16:38:39.414 7760 Delete type=2 #263
+2025/10/01-16:38:39.414 7760 Delete type=2 #279

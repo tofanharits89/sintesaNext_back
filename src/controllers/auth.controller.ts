@@ -1,9 +1,11 @@
 import type { Request, Response } from "express";
 import { SessionService } from "../services/sessionService.js";
+import { sessionCache, authCache } from "../services/redisCache.js";
 import {
   generateAccessToken,
   generateRefreshToken,
   verifyRefreshToken,
+  verifyAccessToken,
 } from "../utils/jwt.js";
 import { sessionConfig, SessionTimeoutManager } from "../config/sessionConfig.js";
 import { validationResult } from "express-validator";
@@ -25,6 +27,7 @@ import { comparePassword } from "../utils/password.js";
 import { handleControllerError, createControllerError } from "../utils/controllerHelpers.js";
 import { mapUserFieldsToFrontend } from "../utils/fieldMapper.js";
 import { sendSuccess, sendError } from "../utils/responseHelpers.js";
+import { generateDeviceFingerprint, validateDeviceFingerprint } from "../utils/deviceFingerprint.js";
 import { 
   getAccessTokenCookieOptions, 
   getRefreshTokenCookieOptions,
@@ -193,11 +196,21 @@ export const login = async (req: Request, res: Response) => {
       attributes: ['id', 'token_hash', 'refresh_token_hash', 'user_agent', 'ip_address']
     });
     
-    // CRITICAL: Clear user-level bypass flag FIRST before processing sessions
-    // This prevents the NEW session from being blocked by logout bypass flags
+    // CRITICAL: Clear ALL bypass flags FIRST before processing sessions
+    // This prevents the NEW session from being blocked by any bypass flags
     const userBypassKey = `bypass:user:${user.id}`;
     sessionCache.del(userBypassKey);
-    logger.debug(`[Login] Cleared user-level bypass flag before session invalidation`);
+    
+    // Also clear any wildcard or pattern-based bypass entries for this user
+    const cacheKeys = await Promise.resolve(sessionCache.keys());
+    for (const key of cacheKeys) {
+      if (key.startsWith('bypass:') && key.includes(user.id)) {
+        sessionCache.del(key);
+        logger.debug(`[Login] Cleared bypass flag: ${key}`);
+      }
+    }
+    
+    logger.debug(`[Login] Cleared all bypass flags for user before session invalidation`);
     
     // Deactivate all existing sessions for this user immediately and invalidate their auth cache
     for (const existingSession of existingSessions) {
@@ -220,6 +233,7 @@ export const login = async (req: Request, res: Response) => {
           bypassed: true,
           reason: 'SESSION_INVALIDATED_BY_NEW_LOGIN',
           timestamp: new Date().toISOString(),
+          exp: Date.now() + (5 * 60 * 1000), // 5 minutes expiry
           userId: user.id
         }, 300); // 5 minutes TTL
         
@@ -396,11 +410,10 @@ export const logout = async (req: Request, res: Response) => {
           await (Session as any).update({ is_active: false }, { where: { id: currentSessionId } });
         }
 
-        // Synchronously set bypass and invalidate caches for this logout event to prevent re-auth
+        // Synchronously invalidate caches for this logout event to prevent re-auth
+        // IMPORTANT: Only pass tokenHash for bypass, not userId (which would block new logins)
         try {
-          if (userId) {
-            await SessionService.setCacheBypassForLogout(userId as any, tokenHash);
-          }
+          await SessionService.setCacheBypassForLogout(undefined as any, tokenHash);
           await SessionService.invalidateCacheOnLogoutEvent(userId as any, currentSessionId as any, tokenHash);
         } catch (criticalInvErr: any) {
           logger.warn(`[Logout Debug] Immediate cache invalidation failed: ${criticalInvErr.message}`);
@@ -458,8 +471,9 @@ export const logout = async (req: Request, res: Response) => {
             await (Session as any).update({ is_active: false }, { where: { id: sessionByToken.id } });
             logger.info(`[Logout Debug] Deactivated session by token hash: ${sessionByToken.id}`);
             // Set bypass and perform immediate targeted invalidation
+            // IMPORTANT: Only use token-specific bypass, not user-level
             try {
-              await SessionService.setCacheBypassForLogout(sessionByToken.user_id as any, tokenHash);
+              await SessionService.setCacheBypassForLogout(undefined as any, tokenHash);
               await SessionService.invalidateCacheOnLogoutEvent(sessionByToken.user_id as any, sessionByToken.id as any, tokenHash);
             } catch (invErr2: any) {
               logger.warn(`[Logout Debug] Immediate cache invalidation by token hash failed: ${invErr2.message}`);
@@ -482,10 +496,10 @@ export const logout = async (req: Request, res: Response) => {
     }
 
     // Set cache bypass immediately for fast logout response
-    const uidForBypass = ((req as any).user?.id) || undefined;
-    if (uidForBypass || tokenHash) {
+    // IMPORTANT: Only set token-specific bypass to avoid blocking new logins
+    if (tokenHash) {
       setImmediate(() => {
-        SessionService.setCacheBypassForLogout(uidForBypass as any, tokenHash)
+        SessionService.setCacheBypassForLogout(undefined as any, tokenHash)
           .catch((error: any) => logger.warn(`Cache bypass failed: ${error.message}`));
       });
     }
