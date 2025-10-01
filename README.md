@@ -1,392 +1,537 @@
-# Sintesa Backend API
+# Sintesa Backend
 
-A robust Node.js backend API with JWT authentication, real-time messaging via Socket.IO, and comprehensive logging.
+A comprehensive Node.js backend application built with TypeScript, Express.js, and MySQL for the Sintesa Finance Dashboard system. This backend provides secure authentication, real-time messaging, analytics, and financial data management capabilities.
 
-## Features
+## 🏗️ Architecture Overview
 
-- 🔐 **JWT Authentication**: Secure token-based authentication with access and refresh tokens
-- 👥 **RBAC (Role-Based Access Control)**: Fine-grained permissions system
-- 📊 **Winston Logging**: Comprehensive logging with daily rotation
-- ⚡ **Socket.IO**: Real-time WebSocket communication
-- 🛡️ **Security**: Helmet, CORS, rate limiting, and password hashing
-- 📝 **RESTful API**: Clean and organized API structure
-- 🚀 **ES6 Modules**: Modern JavaScript with import/export syntax
-- 💬 **Real-time Messaging**: Complete messaging system with conversations
-- 🗄️ **MySQL Database**: Sequelize ORM for database operations
+### Core Technologies
+- **Runtime**: Node.js with TypeScript (ES2022, NodeNext modules)
+- **Framework**: Express.js with comprehensive middleware stack
+- **Database**: MySQL with Sequelize ORM (multiple database connections)
+- **Authentication**: JWT-based with secure session management
+- **Real-time**: Socket.IO for live messaging and notifications
+- **Caching**: Redis for session storage and performance optimization
+- **Testing**: Jest with SWC transformer
+- **Logging**: Winston with daily log rotation
 
-## Tech Stack
+### Key Features
+- 🔐 **Enterprise Authentication**: JWT tokens with device fingerprinting and session management
+- 💬 **Real-time Messaging**: WhatsApp integration and internal messaging system
+- 📊 **Financial Analytics**: APBN budget monitoring and realization tracking
+- 🔔 **Notification System**: Real-time notifications with Socket.IO
+- 📈 **Dashboard Analytics**: Comprehensive financial reporting and visualization
+- 🛡️ **Security**: CSRF protection, rate limiting, input validation, and audit logging
+- 🚀 **Performance**: Redis caching, query optimization, and response compression
+- 📱 **WhatsApp Integration**: Message sending and media handling capabilities
 
-- **Node.js**: JavaScript runtime
-- **Express.js**: Web framework
-- **JWT**: JSON Web Tokens for authentication
-- **Socket.IO**: Real-time bidirectional communication
-- **Winston**: Logging library
-- **Bcrypt**: Password hashing
-- **Helmet**: Security headers
-- **CORS**: Cross-Origin Resource Sharing
-- **Rate Limiting**: API request throttling
-- **MySQL**: Database with Sequelize ORM
+## 📁 Project Structure
 
-## Prerequisites
+```
+src/
+├── app.ts                    # Express app configuration and middleware setup
+├── server.ts                 # Server initialization and startup logic
+├── config/                   # Configuration files
+│   ├── auth.ts              # Authentication configuration
+│   ├── database.ts          # Database connection settings
+│   ├── logger.ts            # Winston logging configuration
+│   ├── security.ts          # Security middleware (Helmet, CSP)
+│   ├── sequelize.ts         # Sequelize ORM configuration
+│   └── sessionConfig.ts     # Session management settings
+├── controllers/             # Request handlers and business logic
+│   ├── auth.controller.ts   # Authentication endpoints
+│   ├── dashboard.controller.ts # Financial dashboard data
+│   ├── analytics.controller.ts # User analytics and reporting
+│   ├── messaging.controller.ts # Messaging system
+│   └── notification.controller.ts # Notification management
+├── middleware/              # Express middleware
+│   ├── auth.ts             # JWT authentication middleware
+│   ├── errorHandler.ts     # Global error handling
+│   ├── rateLimitMiddleware.ts # Rate limiting
+│   └── cacheMiddleware.ts  # Response caching
+├── models/                 # Sequelize models
+│   ├── User.ts            # User model with roles and permissions
+│   ├── Session.ts         # Session management
+│   ├── Message.ts         # Messaging system
+│   ├── Conversation.ts    # Conversation management
+│   └── Notification.ts    # Notification system
+├── services/              # Business logic services
+│   ├── sessionService.ts  # Session management
+│   ├── whatsappService.ts # WhatsApp integration
+│   ├── redisCache.ts     # Redis caching service
+│   └── messaging/        # Messaging services
+├── routes/               # API route definitions
+│   ├── authRoutes.ts    # Authentication routes
+│   ├── dashboardRoutes.ts # Dashboard API
+│   ├── messagingRoutes.ts # Messaging API
+│   └── analyticsRoutes.ts # Analytics API
+├── socket/              # Socket.IO implementation
+│   ├── socket.handlers.ts # Socket initialization
+│   ├── core/           # Core socket functionality
+│   └── handlers/       # Specialized socket handlers
+├── utils/              # Utility functions
+│   ├── jwt.ts         # JWT token management
+│   ├── password.ts    # Password hashing utilities
+│   ├── deviceFingerprint.ts # Device identification
+│   └── responseHelpers.ts # Standardized API responses
+├── validators/        # Input validation
+├── domains/          # Domain-driven design modules
+│   ├── messaging/   # Messaging domain
+│   └── socket/      # Socket domain
+└── types/           # TypeScript type definitions
+```
 
-- Node.js (v18 or higher)
-- npm, yarn, or pnpm
-- MySQL database
-- Running Sintesa Frontend (optional, for full functionality)
+## 🚀 Getting Started
 
-## Installation
+### Prerequisites
+- Node.js 18+ with npm
+- MySQL 8.0+
+- Redis 6.0+
+- PowerShell (for Windows monitoring scripts)
 
-1. **Clone and navigate to the backend directory:**
+### Installation
 
+1. **Clone the repository**
    ```bash
    git clone <repository-url>
    cd sintesa-backend
    ```
 
-2. **Install dependencies:**
-
+2. **Install dependencies**
    ```bash
    npm install
    ```
 
-3. **Set up environment variables:**
-
+3. **Environment Configuration**
    ```bash
    cp .env.example .env
+   # Edit .env with your configuration
    ```
 
-   Edit `.env` with your configuration:
+4. **Database Setup**
+   - Create MySQL databases: `v3_next`, `monev2025`, `tkd25`
+   - Configure database connections in `.env`
+   - Run migrations: `npm run migrate`
 
-   ```env
-   PORT=88
-   DB_HOST=localhost
-   DB_NAME=v3_next
-   DB_USER=root
-   DB_PASSWORD=your-password
-   JWT_SECRET=your-super-secure-secret
-   FRONTEND_URL=http://localhost:3000
-   ```
+5. **Redis Setup**
+   - Install and start Redis server
+   - Configure Redis connection in `.env`
 
-4. **Set up the database:**
-   - Create a MySQL database
-   - Run migrations (if available)
-   - Initialize with sample data (optional)
-
-5. **Start the development server:**
-   ```bash
-   npm run dev
-   ```
-
-The server will start on [http://localhost:88](http://localhost:88)
-
-**Production mode:**
+### Development
 
 ```bash
-npm start
-```
-
-## API Endpoints
-
-### Authentication
-
-- `POST /api/v1/auth/login` - User login
-- `POST /api/v1/auth/logout` - User logout
-- `POST /api/v1/auth/refresh-token` - Refresh access token
-- `GET /api/v1/auth/me` - Get current user info
-- `GET /api/v1/auth/verify` - Verify token validity
-
-### Users
-
-- `GET /api/v1/users` - Get all users (requires permission)
-- `GET /api/v1/users/:id` - Get user by ID
-- `POST /api/v1/users` - Create new user
-- `PUT /api/v1/users/:id` - Update user
-- `DELETE /api/v1/users/:id` - Delete user
-- `GET /api/v1/users/profile/me` - Get own profile
-- `PUT /api/v1/users/profile/me` - Update own profile
-
-### Health Check
-
-- `GET /health` - Server health status
-
-## User Roles and Permissions
-
-### Super Admin (X)
-
-- Full system access
-- User management (CRUD)
-- System settings
-- All data access
-
-### Co-Admin (0)
-
-- User management (CRUD)
-- All data access
-- Limited system settings
-
-### Kantor Pusat (1)
-
-- View all dashboard data
-- No user management
-- Profile management
-
-### Kanwil DJPb (2)
-
-- View own kanwil data
-- Limited dashboard access
-- Profile management
-
-### KPPN (3)
-
-- View own KPPN data
-- Limited dashboard access
-- Profile management
-
-### User Lainnya (4)
-
-- Basic profile access
-- Minimal permissions
-
-## Test Accounts
-
-| Username    | Password | Role         |
-| ----------- | -------- | ------------ |
-| superadmin  | admin123 | Super Admin  |
-| coadmin     | admin123 | Co-Admin     |
-| kantorpusat | user123  | Kantor Pusat |
-| kanwil      | user123  | Kanwil DJPb  |
-| kppn        | user123  | KPPN         |
-| user        | user123  | User Lainnya |
-
-## Socket.IO Events
-
-### Client -> Server
-
-- `users:get-online` - Get online users list
-- `message:send` - Send a message
-- `notification:create` - Create notification (admin only)
-- `data:subscribe` - Subscribe to data updates
-- `typing:start` - Start typing indicator
-- `typing:stop` - Stop typing indicator
-
-### Server -> Client
-
-- `users:online` - Online users update
-- `message:new` - New message received
-- `notification:new` - New notification
-- `data:update` - Real-time data update
-- `typing:user` - User typing status
-
-## Security Features
-
-1. **JWT Authentication**
-   - Access tokens (8 hours expiry)
-   - Refresh tokens (7 days expiry)
-   - Token rotation on refresh
-
-2. **Password Security**
-   - Bcrypt hashing with salt rounds
-   - Password strength validation
-
-3. **Rate Limiting**
-   - 100 requests per 15 minutes per IP
-   - Configurable via environment variables
-
-4. **CORS Protection**
-   - Whitelist allowed origins
-   - Credentials support
-
-5. **Security Headers**
-   - Helmet.js for various security headers
-   - XSS protection
-   - Content Security Policy
-
-## Logging
-
-Logs are stored in the `logs` directory with daily rotation:
-
-- `combined-YYYY-MM-DD.log` - All logs
-- `error-YYYY-MM-DD.log` - Error logs only
-
-Log levels:
-
-- error (0)
-- warn (1)
-- info (2)
-- http (3)
-- debug (4)
-
-## Project Structure
-
-```
-backend/
-├── src/
-│   ├── config/          # Configuration files
-│   │   ├── database.js  # In-memory database
-│   │   └── logger.js    # Winston logger config
-│   ├── controllers/     # Route controllers
-│   │   ├── authController.js
-│   │   └── userController.js
-│   ├── middleware/      # Express middleware
-│   │   ├── auth.js      # Authentication
-│   │   └── authorize.js # Authorization/RBAC
-│   ├── routes/          # API routes
-│   │   ├── authRoutes.js
-│   │   └── userRoutes.js
-│   ├── socket/          # Socket.IO handlers
-│   │   └── socketHandlers.js
-│   ├── utils/           # Utility functions
-│   │   ├── initDatabase.js
-│   │   ├── jwt-optimized.js
-│   │   ├── password.js
-│   │   └── rbac.js
-│   └── server.js        # Main server file
-├── .env                 # Environment variables
-├── package.json         # Dependencies
-└── README.md           # Documentation
-```
-
-## Environment Variables
-
-```env
-# Server
-PORT=88
-NODE_ENV=development
-
-# Database (MySQL)
-DB_HOST=localhost
-DB_PORT=3399
-DB_NAME=v3_next
-DB_USER=root
-DB_PASSWORD=<your-password>
-DB_DIALECT=mysql
-
-# (Optional) Additional databases
-MONEV_DB_HOST=localhost
-MONEV_DB_PORT=3399
-MONEV_DB_NAME=monev2025
-MONEV_DB_USER=root
-MONEV_DB_PASSWORD=<your-password>
-MONEV_DB_DIALECT=mysql
-
-TKD25_DB_HOST=localhost
-TKD25_DB_PORT=3399
-TKD25_DB_NAME=tkd25
-TKD25_DB_USER=root
-TKD25_DB_PASSWORD=<your-password>
-TKD25_DB_DIALECT=mysql
-
-# JWT
-JWT_SECRET=<secure-secret>
-JWT_EXPIRES_IN=8h
-JWT_REFRESH_SECRET=<secure-refresh-secret>
-JWT_REFRESH_EXPIRES_IN=7d
-JWT_ISSUER=sintesa-backend
-JWT_AUDIENCE=sintesa-frontend
-
-# CORS
-FRONTEND_URL=http://localhost:3000
-FRONTEND_URL_ALT=http://localhost:3001
-
-# Rate Limiting
-RATE_LIMIT_WINDOW_MS=900000
-RATE_LIMIT_MAX_REQUESTS=100
-
-# Logging
-LOG_LEVEL=info
-LOG_DIR=logs
-
-# Socket.IO
-SOCKET_IO_PATH=/socket.io
-
-# API
-API_PREFIX=/api/v1
-```
-
-## Scripts
-
-- `npm run dev` - Start dev server (tsx watch src/server.ts)
-- `npm start` - Start server (node dist/server.js)
-- `npm run build` - TypeScript build
-- `npm run typecheck` - TypeScript type checking
-- `npm run lint` - ESLint for src/
-
-Testing
-
-- `npm test` - Run Jest (ESM via --experimental-vm-modules)
-- `npm run test:auth` - Test only auth/ folder
-- `npm run test:unit` - Saved Query unit tests
-- `npm run test:integration` - Saved Query integration tests
-- `npm run test:e2e` - Saved Query E2E tests
-- `npm run test:saved-queries` - All Saved Query tests
-- `npm run test:coverage` - Coverage for Saved Query tests
-
-Data/scripts
-
-- `npm run fetch-admin-data` - Fetch Indonesia admin data
-- `npm run build-wilayah` - Transform wilayah data
-- `npm run migrate:saved-queries` - Run saved queries migration
-- `npm run migrate:saved-queries:scope` - Run scope migration (005)
-- `npm run seed:saved-queries` - Seed data
-- `npm run migrate:backfill:last-message-at:dry` - Backfill dry-run
-- `npm run migrate:backfill:last-message-at` - Backfill commit
-
-## Ports
-
-- API server: 88 by default (override with `PORT` in .env)
-
-## Development
-
-1. Run in development mode with auto-reload:
-
-```bash
+# Start development server with hot reload
 npm run dev
-```
 
-2. Check code quality:
+# Start with error monitoring
+npm run dev:monitored
 
-```bash
-npm run lint
-```
+# Build TypeScript
+npm run build
 
-3. Run tests:
-
-```bash
+# Run tests
 npm test
+
+# Run specific test suites
+npm run test:auth
+npm run test:domains
+npm run test:security
 ```
 
-## Production Deployment
+### Production
 
-1. Set `NODE_ENV=production`
-2. Use a process manager like PM2
-3. Set up reverse proxy (Nginx/Apache)
-4. Configure SSL/TLS certificates
-5. Set strong JWT secrets
-6. Configure proper CORS origins
-7. Set up log monitoring
+```bash
+# Build the application
+npm run build
 
-## Troubleshooting
+# Start production server
+npm start
 
-### Port already in use
+# Start with monitoring
+npm run start:monitored
+```
 
-Change the PORT in `.env` file or kill the process using the port.
+## 🔧 Configuration
 
-### CORS errors
+### Environment Variables
 
-Add your frontend URL to the allowed origins in `server.js`.
+#### Server Configuration
+```env
+PORT=88                    # Server port
+NODE_ENV=production       # Environment mode
+API_PREFIX=/api/v1        # API route prefix
+```
 
-### JWT errors
+#### Database Configuration
+```env
+# Primary Database
+DB_HOST=localhost
+DB_PORT=3306
+DB_NAME=v3_next
+DB_USER=username
+DB_PASSWORD=password
 
-Ensure JWT_SECRET is set and consistent across server restarts.
+# Monitoring Database
+MONEV_DB_HOST=localhost
+MONEV_DB_NAME=monev2025
 
-### Socket.IO connection issues
+# TKD Database
+TKD25_DB_HOST=localhost
+TKD25_DB_NAME=tkd25
+```
 
-Check that the client is using the correct WebSocket path and authentication token.
+#### Authentication & Security
+```env
+JWT_SECRET=your-secret-key
+JWT_EXPIRES_IN=24h
+JWT_REFRESH_SECRET=refresh-secret
+SESSION_SECRET=session-secret
+```
 
-## License
+#### External Services
+```env
+REDIS_URL=redis://localhost:6379
+FRONTEND_URL=http://localhost:3000
+CORS_ALLOWLIST=http://localhost:3000
+```
 
-MIT
+## 🔐 Authentication System
 
-## Support
+### Features
+- **JWT-based Authentication**: Secure token-based authentication
+- **Device Fingerprinting**: Prevents session hijacking across devices
+- **Single Session Enforcement**: One active session per user
+- **Automatic Token Refresh**: Background token renewal
+- **Session Timeout Management**: Configurable inactivity and absolute timeouts
+- **Rate Limiting**: Protection against brute force attacks
 
-For issues or questions, please contact the development team.
+### User Roles
+- `super_admin`: Full system access
+- `co_admin`: Administrative privileges
+- `kantor_pusat`: Central office access
+- `kanwil_djpb`: Regional office access
+- `kppn`: Local office access
+- `lainnya`: General user access
+
+### API Endpoints
+```
+POST /api/v1/auth/login          # User login
+POST /api/v1/auth/logout         # User logout
+POST /api/v1/auth/refresh        # Token refresh
+GET  /api/v1/auth/me            # Current user info
+GET  /api/v1/auth/verify        # Token verification
+```
+
+## 💬 Messaging System
+
+### Features
+- **Real-time Messaging**: Socket.IO-based instant messaging
+- **WhatsApp Integration**: Send messages and media via WhatsApp Web
+- **Message Status Tracking**: Delivery and read receipts
+- **Conversation Management**: Organized message threads
+- **File Attachments**: Support for media messages
+- **Message Deduplication**: Prevents duplicate messages
+
+### WhatsApp Integration
+```typescript
+// Send text message
+await sendTextMessage(phoneNumber, message);
+
+// Send media message
+await sendBufferAsMedia({
+  phone: phoneNumber,
+  buffer: fileBuffer,
+  mimetype: 'image/jpeg',
+  filename: 'image.jpg',
+  caption: 'Optional caption'
+});
+```
+
+## 📊 Dashboard & Analytics
+
+### Financial Dashboard
+- **Quick Statistics**: APBN budget overview
+- **Realization Tracking**: Budget vs actual spending
+- **Expense Analysis**: Breakdown by expense types
+- **Ministry Comparison**: Top performing ministries
+- **Monthly Trends**: Time-series analysis
+
+### User Analytics
+- **Login Statistics**: User activity tracking
+- **Menu Usage**: Feature utilization metrics
+- **Session Analytics**: User behavior insights
+
+### API Endpoints
+```
+GET /api/v1/dashboard/quick-stats              # Budget overview
+GET /api/v1/dashboard/realisasi-per-jenis      # Expense breakdown
+GET /api/v1/dashboard/tren-bulanan             # Monthly trends
+GET /api/v1/analytics/login-stats              # Login analytics
+GET /api/v1/analytics/menu-usage               # Feature usage
+```
+
+## 🔔 Notification System
+
+### Features
+- **Real-time Notifications**: Instant delivery via Socket.IO
+- **Multi-recipient Support**: Broadcast to multiple users
+- **Read Status Tracking**: Track notification acknowledgments
+- **Priority Levels**: Different notification priorities
+- **Persistent Storage**: Database-backed notification history
+
+### Socket Events
+```javascript
+// Client-side Socket.IO events
+socket.on('notification:new', (notification) => {
+  // Handle new notification
+});
+
+socket.on('message:received', (message) => {
+  // Handle new message
+});
+
+socket.on('session:expired', (data) => {
+  // Handle session expiration
+});
+```
+
+## 🛡️ Security Features
+
+### Authentication Security
+- **JWT Token Security**: Signed tokens with expiration
+- **Device Fingerprinting**: Hardware-based session binding
+- **Session Invalidation**: Immediate logout on security events
+- **Rate Limiting**: Brute force protection
+- **CSRF Protection**: Cross-site request forgery prevention
+
+### Data Protection
+- **Input Validation**: Comprehensive request validation
+- **SQL Injection Prevention**: Parameterized queries
+- **XSS Protection**: Content Security Policy headers
+- **Secure Headers**: Helmet.js security headers
+- **Audit Logging**: Security event tracking
+
+### Network Security
+- **CORS Configuration**: Controlled cross-origin access
+- **HTTPS Enforcement**: Secure transport in production
+- **Cookie Security**: HttpOnly and Secure flags
+- **IP-based Restrictions**: Geographic access control
+
+## 🚀 Performance Optimization
+
+### Caching Strategy
+- **Redis Caching**: Session and data caching
+- **Response Caching**: HTTP response optimization
+- **Database Query Caching**: Reduced database load
+- **Cache Invalidation**: Smart cache management
+
+### Database Optimization
+- **Connection Pooling**: Efficient database connections
+- **Query Optimization**: Indexed queries and joins
+- **Transaction Management**: ACID compliance
+- **Read Replicas**: Scalable read operations
+
+### Response Optimization
+- **Compression**: Gzip response compression
+- **ETag Support**: Conditional request handling
+- **Pagination**: Large dataset handling
+- **Field Selection**: Minimal data transfer
+
+## 🧪 Testing
+
+### Test Structure
+```bash
+# Unit Tests
+npm run test:unit
+
+# Integration Tests
+npm run test:integration
+
+# End-to-End Tests
+npm run test:e2e
+
+# Security Tests
+npm run test:security
+
+# Coverage Report
+npm run test:coverage
+```
+
+### Test Configuration
+- **Jest Framework**: Modern testing framework
+- **SWC Transformer**: Fast TypeScript compilation
+- **Supertest**: HTTP endpoint testing
+- **Test Database**: Isolated test environment
+- **Mock Services**: External service mocking
+
+## 📊 Monitoring & Logging
+
+### Logging System
+- **Winston Logger**: Structured logging
+- **Daily Rotation**: Automatic log rotation
+- **Multiple Transports**: Console and file logging
+- **Log Levels**: Configurable verbosity
+- **Request Correlation**: Request ID tracking
+
+### Error Monitoring
+```powershell
+# Start error monitoring
+.\scripts\monitor-errors.ps1
+
+# Monitor with custom settings
+.\scripts\monitor-errors.ps1 -Interval 30 -AlertThreshold 5
+```
+
+### Health Checks
+```
+GET /health          # Basic health check
+GET /healthz         # Liveness probe
+GET /readyz          # Readiness probe (DB + Redis)
+```
+
+## 🔄 Database Schema
+
+### Core Tables
+- **users**: User accounts and profiles
+- **sessions**: Active user sessions
+- **messages**: Messaging system data
+- **conversations**: Message threads
+- **notifications**: System notifications
+- **user_login_history**: Authentication audit trail
+- **menu_usage**: Feature usage analytics
+
+### Financial Data Tables
+- **pagu_real_detail_harian_dipa_apbn_2025**: Budget and realization data
+- **t_dept_2025**: Ministry/department reference
+- **t_program_2025**: Program reference data
+- **t_fungsi_2025**: Function classification
+
+## 🚀 Deployment
+
+### Docker Support
+```dockerfile
+# Build image
+docker build -t sintesa-backend .
+
+# Run container
+docker run -p 88:88 sintesa-backend
+```
+
+### Production Checklist
+- [ ] Environment variables configured
+- [ ] Database migrations applied
+- [ ] Redis server running
+- [ ] SSL certificates installed
+- [ ] Monitoring configured
+- [ ] Backup strategy implemented
+- [ ] Log rotation configured
+
+## 🤝 API Documentation
+
+### Response Format
+```json
+{
+  "success": true,
+  "data": {},
+  "message": "Operation successful",
+  "timestamp": "2025-01-01T00:00:00.000Z"
+}
+```
+
+### Error Response
+```json
+{
+  "success": false,
+  "message": "Error description",
+  "error": {
+    "code": "ERROR_CODE",
+    "details": {}
+  }
+}
+```
+
+### Authentication Headers
+```http
+Authorization: Bearer <jwt-token>
+X-CSRF-Token: <csrf-token>
+Content-Type: application/json
+```
+
+## 📝 Development Guidelines
+
+### Code Style
+- **TypeScript**: Strict type checking enabled
+- **ESLint**: Code linting and formatting
+- **Prettier**: Code formatting
+- **Conventional Commits**: Standardized commit messages
+
+### Best Practices
+- **Error Handling**: Comprehensive error management
+- **Input Validation**: All inputs validated
+- **Security First**: Security considerations in all features
+- **Performance**: Optimized database queries and caching
+- **Testing**: High test coverage requirements
+- **Documentation**: Inline code documentation
+
+## 🔧 Troubleshooting
+
+### Common Issues
+
+#### Database Connection
+```bash
+# Check database connectivity
+npm run migrate
+
+# Verify database structure
+mysql -u username -p database_name
+```
+
+#### Redis Connection
+```bash
+# Test Redis connection
+redis-cli ping
+
+# Check Redis configuration
+redis-cli config get "*"
+```
+
+#### Authentication Issues
+```bash
+# Clear Redis cache
+redis-cli flushall
+
+# Regenerate JWT secrets
+# Update JWT_SECRET in .env
+```
+
+### Debug Mode
+```bash
+# Enable debug logging
+LOG_LEVEL=debug npm run dev
+
+# Enable SQL query logging
+DB_LOGGING=true npm run dev
+```
+
+## 📄 License
+
+This project is licensed under the MIT License - see the LICENSE file for details.
+
+## 👥 Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Add tests for new functionality
+5. Ensure all tests pass
+6. Submit a pull request
+
+## 📞 Support
+
+For support and questions:
+- Create an issue in the repository
+- Contact the development team
+- Check the documentation and troubleshooting guide
+
+---
+
+**Sintesa Backend** - A comprehensive financial management system backend built with modern Node.js technologies.
