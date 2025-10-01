@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import fs from "fs";
+import { Request, Response, NextFunction } from "express";
 
 const __filename = fileURLToPath(import.meta.url);
 const __loggerDirname = dirname(__filename);
@@ -35,10 +36,12 @@ const devConsoleFormat = winston.format.combine(
   winston.format.printf((info) => `${info.timestamp} ${info.level}: ${info.message}`),
 );
 
-// Define file format (without colors)
+// Define structured JSON format for files (better for parsing/monitoring)
 const fileFormat = winston.format.combine(
   winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss:ms" }),
-  winston.format.printf((info) => `${info.timestamp} ${info.level}: ${info.message}`),
+  winston.format.errors({ stack: true }), // Capture full stack traces
+  winston.format.metadata({ fillExcept: ['message', 'level', 'timestamp', 'label'] }),
+  winston.format.json(), // Structured JSON format
 );
 
 // Ensure logs directory exists
@@ -98,10 +101,15 @@ transports.push(
   }),
 );
 
-// Create the logger
+// Create the logger with enhanced metadata
 const logger = winston.createLogger({
   level: process.env.LOG_LEVEL || "info",
   levels: levels as any,
+  defaultMeta: {
+    service: "sintesa-backend",
+    environment: process.env.NODE_ENV || "development",
+    version: process.env.npm_package_version || "1.0.0",
+  },
   transports,
 });
 
@@ -110,6 +118,182 @@ const logger = winston.createLogger({
 (logger as any).stream = {
   write: (message: string) => (logger as any).http(message.trim()),
 };
+
+// ============================================================================
+// ENHANCED ERROR HANDLING - Global error handlers for production safety
+// ============================================================================
+
+/**
+ * Global handler for unhandled promise rejections
+ * Logs the error but doesn't crash the process (for production stability)
+ */
+process.on("unhandledRejection", (reason: any, promise: Promise<any>) => {
+  logger.error("Unhandled Promise Rejection - This should be handled!", {
+    reason: reason?.message || reason,
+    stack: reason?.stack,
+    promise: promise.toString(),
+    type: "unhandledRejection",
+  });
+  
+  // In production, continue running. In development, you might want to crash
+  if (process.env.NODE_ENV === "development") {
+    console.error("⚠️  Unhandled Promise Rejection detected!");
+  }
+});
+
+/**
+ * Global handler for uncaught exceptions
+ * These are critical - log and gracefully shut down
+ */
+process.on("uncaughtException", (error: Error) => {
+  logger.error("Uncaught Exception - Critical error, shutting down!", {
+    error: error.message,
+    stack: error.stack,
+    type: "uncaughtException",
+  });
+  
+  // Give time to flush logs before exiting
+  setTimeout(() => {
+    process.exit(1);
+  }, 1000);
+});
+
+/**
+ * Graceful shutdown handler
+ * Ensures logs are flushed on SIGTERM/SIGINT
+ */
+const gracefulShutdown = (signal: string) => {
+  logger.info(`Received ${signal}, starting graceful shutdown...`, {
+    signal,
+    uptime: process.uptime(),
+  });
+  
+  // Close logger transports
+  logger.close();
+  
+  // Exit after brief delay to flush logs
+  setTimeout(() => {
+    process.exit(0);
+  }, 500);
+};
+
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+
+// ============================================================================
+// REQUEST CORRELATION - Add unique request IDs for tracking
+// ============================================================================
+
+/**
+ * Middleware to add correlation ID to each request
+ * Usage: app.use(requestLogger);
+ */
+export const requestLogger = (req: Request, res: Response, next: NextFunction) => {
+  // Generate unique request ID
+  const requestId = req.headers['x-request-id'] as string || 
+                    `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  
+  // Attach to request for use in route handlers
+  (req as any).id = requestId;
+  (req as any).logger = logger.child({ 
+    requestId,
+    method: req.method,
+    path: req.path,
+    ip: req.ip,
+  });
+  
+  // Add to response headers for client debugging
+  res.setHeader('X-Request-ID', requestId);
+  
+  // Log request start
+  (req as any).logger.debug('Request started', {
+    userAgent: req.headers['user-agent'],
+    query: Object.keys(req.query).length > 0 ? req.query : undefined,
+  });
+  
+  // Track request duration
+  const startTime = Date.now();
+  
+  // Log when response finishes
+  res.on('finish', () => {
+    const duration = Date.now() - startTime;
+    const level = res.statusCode >= 400 ? 'warn' : 'info';
+    
+    (req as any).logger.log(level, 'Request completed', {
+      statusCode: res.statusCode,
+      duration: `${duration}ms`,
+    });
+  });
+  
+  next();
+};
+
+// ============================================================================
+// ERROR LOGGING HELPER - Enhanced error logging with context
+// ============================================================================
+
+/**
+ * Log errors with full context and metadata
+ * Usage: logError(error, { userId: '123', action: 'login' });
+ */
+export function logError(error: Error | any, context?: Record<string, any>) {
+  const errorInfo: Record<string, any> = {
+    message: error?.message || String(error),
+    stack: error?.stack,
+    name: error?.name,
+    code: error?.code,
+    statusCode: error?.statusCode,
+    ...context,
+  };
+  
+  // Add more context if available
+  if (error?.sql) errorInfo.sql = error.sql;
+  if (error?.query) errorInfo.query = error.query;
+  if (error?.params) errorInfo.params = error.params;
+  
+  logger.error(error?.message || 'Unknown error', errorInfo);
+}
+
+// ============================================================================
+// SECURITY LOGGING - Track security-relevant events
+// ============================================================================
+
+/**
+ * Log security events (authentication, authorization, suspicious activity)
+ * Usage: logSecurityEvent('failed_login', { username: 'test', ip: '1.2.3.4' });
+ */
+export function logSecurityEvent(event: string, details: Record<string, any>) {
+  logger.warn(`Security Event: ${event}`, {
+    securityEvent: event,
+    timestamp: new Date().toISOString(),
+    ...details,
+  });
+}
+
+// ============================================================================
+// PERFORMANCE LOGGING - Track slow operations
+// ============================================================================
+
+/**
+ * Log slow database queries or operations
+ * Usage: logSlowOperation('database_query', 1500, { query: 'SELECT ...' });
+ */
+export function logSlowOperation(
+  operation: string, 
+  durationMs: number, 
+  details?: Record<string, any>
+) {
+  const threshold = parseInt(process.env.SLOW_OPERATION_THRESHOLD_MS || '1000', 10);
+  
+  if (durationMs > threshold) {
+    logger.warn(`Slow operation detected: ${operation}`, {
+      operation,
+      duration: `${durationMs}ms`,
+      threshold: `${threshold}ms`,
+      ...details,
+    });
+  }
+}
 
 export default logger;
 
