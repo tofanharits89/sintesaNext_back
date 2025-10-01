@@ -150,30 +150,30 @@ if (NODE_ENV === "production") {
 // and expose the actual token to the browser via a different readable cookie ("XSRF-TOKEN").
 // Using the same cookie name for both will overwrite the secret and cause EBADCSRFTOKEN errors.
 const SHOULD_USE_CSRF = NODE_ENV !== "test";
+const csrfCookieSecure = process.env.COOKIE_SECURE === "true" ? true : 
+                         process.env.COOKIE_SECURE === "false" ? false : 
+                         false;
+const csrfCookieSameSite = (process.env.COOKIE_SAME_SITE as any) || "lax";
+
 const csrfProtection: RequestHandler = SHOULD_USE_CSRF
   ? (csrf({
       cookie: {
         key: "_csrf", // secret storage cookie (httpOnly)
         httpOnly: true,
-        sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-        secure: process.env.NODE_ENV === "production",
+        sameSite: csrfCookieSameSite,
+        secure: csrfCookieSecure,
       },
     }) as unknown as RequestHandler)
   : ((req: Request, _res: Response, next: NextFunction) => next());
 
 // Expose a route to fetch CSRF token for the frontend (no cache for security)
-app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, (req: Request & { csrfToken?: () => string }, res: Response) => {
+app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, async (req: Request & { csrfToken?: () => string }, res: Response) => {
   try {
     // In tests, provide a stable dummy token to keep integration tests simple
     const token = SHOULD_USE_CSRF ? req.csrfToken?.() : "test-csrf-token";
     if (token) {
-      res.cookie("XSRF-TOKEN", token, {
-        httpOnly: false,
-        sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-        maxAge: 8 * 60 * 60 * 1000 // 8 hours to match session duration
-      });
+      const { getCSRFTokenCookieOptions } = await import("./config/cookies.js");
+      res.cookie("XSRF-TOKEN", token, getCSRFTokenCookieOptions());
     }
     res.status(200).json({ success: true, token });
   } catch (e) {
@@ -275,19 +275,14 @@ if (!API_PREFIX.startsWith("/api")) {
 }
 
 // Middleware to ensure CSRF token cookie is set for each request
-app.use((req: Request & { csrfToken?: () => string }, res: Response, next: NextFunction) => {
+app.use(async (req: Request & { csrfToken?: () => string }, res: Response, next: NextFunction) => {
   try {
     // Only generate CSRF token if CSRF protection is enabled
     if (SHOULD_USE_CSRF) {
       const token = req.csrfToken?.();
       if (token) {
-        res.cookie("XSRF-TOKEN", token, {
-          httpOnly: false,
-          sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-          secure: process.env.NODE_ENV === "production",
-          path: "/",
-          maxAge: 8 * 60 * 60 * 1000 // 8 hours to match session duration
-        });
+        const { getCSRFTokenCookieOptions } = await import("./config/cookies.js");
+        res.cookie("XSRF-TOKEN", token, getCSRFTokenCookieOptions());
       }
     }
   } catch (e) {

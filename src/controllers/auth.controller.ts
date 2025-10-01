@@ -329,6 +329,15 @@ export const login = async (req: Request, res: Response) => {
     const accessCookieOptions = getAccessTokenCookieOptions();
     const refreshCookieOptions = getRefreshTokenCookieOptions();
 
+    // Log cookie configuration for debugging
+    logger.info(`[Login] Cookie configuration:`, {
+      secure: accessCookieOptions.secure,
+      sameSite: accessCookieOptions.sameSite,
+      path: accessCookieOptions.path,
+      domain: accessCookieOptions.domain || 'not set',
+      httpOnly: accessCookieOptions.httpOnly
+    });
+
     // Set only the essential cookies
     (res as any).cookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, accessToken, accessCookieOptions);
     (res as any).cookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, refreshToken, refreshCookieOptions);
@@ -343,7 +352,7 @@ export const login = async (req: Request, res: Response) => {
     };
     (res as any).cookie('socketToken', accessToken, socketTokenOptions);
 
-    logger.info(`Cookies set for user: ${username} (secure: ${accessCookieOptions.secure})`);
+    logger.info(`Cookies set for user: ${username} (secure: ${accessCookieOptions.secure}, sameSite: ${accessCookieOptions.sameSite})`);
 
     return sendSuccess(
       res,
@@ -510,29 +519,19 @@ export const logout = async (req: Request, res: Response) => {
 
     // Clear CSRF cookies and regenerate a fresh CSRF token for subsequent requests
     try {
-      const isProduction = process.env.NODE_ENV === "production";
-      const csrfCookieOptions = {
-        httpOnly: true,
-        secure: isProduction,
-        sameSite: isProduction ? "strict" : "lax",
-        path: "/",
-        ...(isProduction && process.env.COOKIE_DOMAIN && { domain: process.env.COOKIE_DOMAIN }),
-      } as any;
+      const { getCookieConfig } = await import("../config/cookies.js");
+      const base = getCookieConfig();
+      const csrfHttpOnly = { ...base, httpOnly: true } as any;
+      const csrfReadable = { ...base, httpOnly: false } as any;
 
       // Clear existing CSRF cookies (secret + readable token)
-      (res as any).clearCookie("_csrf", csrfCookieOptions);
-      (res as any).clearCookie("XSRF-TOKEN", { ...csrfCookieOptions, httpOnly: false });
+      (res as any).clearCookie("_csrf", csrfHttpOnly);
+      (res as any).clearCookie("XSRF-TOKEN", csrfReadable);
 
       // Regenerate and expose a fresh CSRF token (if middleware is available on this request)
       const newCsrfToken = (req as any).csrfToken?.();
       if (newCsrfToken) {
-        (res as any).cookie("XSRF-TOKEN", newCsrfToken, {
-          httpOnly: false,
-          sameSite: isProduction ? "strict" : "lax",
-          secure: isProduction,
-          path: "/",
-          // align with app.ts token exposure semantics
-        });
+        (res as any).cookie("XSRF-TOKEN", newCsrfToken, csrfReadable);
         logger.info("CSRF token regenerated after logout");
       }
     } catch (csrfErr: any) {

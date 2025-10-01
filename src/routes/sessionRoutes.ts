@@ -9,6 +9,7 @@ import { SessionService } from "../services/sessionService.js";
 import { Session } from "../models/index.js";
 import logger from "../config/logger.js";
 import Redis from "ioredis";
+import { clearAllAuthCookies } from "../config/cookies.js";
 
 // Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {
@@ -372,26 +373,10 @@ router.post("/logout", authenticate, async (req: AuthenticatedRequest, res: Resp
       }
     }
 
-    // Clear the session cookie
-    res.clearCookie("sessionToken", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
-    });
-
-    // Clear access token cookie
-    res.clearCookie("accessToken", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
-    });
-
-    // Clear refresh token cookie if it exists
-    res.clearCookie("refreshToken", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
-    });
+    // ENTERPRISE BEST PRACTICE: Use standardized cookie clearing
+    // This ensures cookies are cleared with the EXACT SAME attributes used when setting them
+    clearAllAuthCookies(res);
+    logger.info("Authentication cookies cleared using standardized function");
 
     logger.info(`User ${req.user.id} logged out successfully`);
 
