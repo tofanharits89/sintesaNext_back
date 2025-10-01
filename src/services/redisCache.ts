@@ -323,7 +323,7 @@ class RedisCache {
         }
         
         const results = await pipeline.exec();
-        const successCount = results?.reduce((count, [err]) => 
+        const successCount = results?.reduce((count: number, [err]: [Error | null, any]) => 
           err ? count : count + 1, 0) || 0;
         logger.debug(`[RedisCache] Batch set ${successCount}/${entries.length} keys in Redis`);
         return successCount;
@@ -493,7 +493,7 @@ class RedisCache {
         const pipeline = this.redisClient.pipeline();
         keys.forEach(key => pipeline.del(key));
         const results = await pipeline.exec();
-        const deletedCount = results?.reduce((count, [err, result]) => 
+        const deletedCount = results?.reduce((count: number, [err, result]: [Error | null, any]) => 
           err ? count : count + (result as number), 0) || 0;
         logger.debug(`[RedisCache] Batch deleted ${deletedCount}/${keys.length} keys from Redis`);
         return deletedCount;

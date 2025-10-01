@@ -32,11 +32,26 @@ export class SocketManager {
       for (const socket of userSockets) {
         try {
           // Notify client with a dedicated event before disconnecting
-          (socket as any).emit("session:expired", {
+          const sessionExpiredPayload = {
             userId,
             reason,
-            message: "Session revoked",
-          });
+            message: reason === 'LOGGED_IN_ELSEWHERE' 
+              ? 'You have been logged in from another device' 
+              : 'Your session has been revoked',
+            timestamp: Date.now(),
+            // Add friendly message for UI display
+            displayMessage: reason === 'LOGGED_IN_ELSEWHERE'
+              ? 'Your account was accessed from another device. Please log in again.'
+              : 'Your session has expired. Please log in again.',
+            requiresReauth: true
+          };
+          
+          (socket as any).emit("session:expired", sessionExpiredPayload);
+          
+          // CRITICAL: Wait 300ms before disconnecting to ensure event is delivered
+          // Socket.IO needs time to flush the event to the client
+          await new Promise(resolve => setTimeout(resolve, 300));
+          
           // Then force disconnect
           (socket as any).disconnect(true);
         } catch (e: any) {

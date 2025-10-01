@@ -11,7 +11,8 @@ export abstract class BaseController {
   protected handleValidationErrors(req: Request, res: Response): boolean {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-      return this.badRequest(res, "Validation failed", errors.array());
+      this.badRequest(res, "Validation failed", errors.array());
+      return true;
     }
     return false;
   }

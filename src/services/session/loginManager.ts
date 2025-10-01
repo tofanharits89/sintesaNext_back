@@ -10,12 +10,92 @@ import { SocketManager } from "./socketManager.js";
 
 export class LoginManager {
   static async executeLoginCacheInvalidationWorkflow(userId: string, sessionInfo?: any): Promise<void> {
-    // TEMPORARILY DISABLED: Cache invalidation workflow causing login timeouts
-    logger.debug(`Login cache invalidation workflow skipped for user: ${userId} (temporarily disabled to fix login issues)`);
-    
-    // TODO: Re-enable and fix the timeout issues
-    // The workflow was causing frontend cache invalidation timeouts that block login
-    return Promise.resolve();
+    try {
+      const singleSessionEnabled = process.env.AUTH_SINGLE_SESSION === '1';
+      
+      if (!singleSessionEnabled) {
+        logger.debug(`Single session mode disabled for user: ${userId}`);
+        return;
+      }
+
+      logger.info(`[Single Session] Starting single session workflow for user: ${userId}`);
+
+      // Step 1: Find all active sessions for this user
+      const activeSessions = await Session.findAll({
+        where: {
+          user_id: userId,
+          is_active: true
+        },
+        attributes: ['id', 'token_hash', 'refresh_token_hash', 'user_agent', 'ip_address']
+      });
+
+      if (activeSessions.length === 0) {
+        logger.debug(`[Single Session] No active sessions found for user: ${userId}`);
+        return;
+      }
+
+      logger.info(`[Single Session] Found ${activeSessions.length} active session(s) to deactivate for user: ${userId}`);
+
+      // Step 2: Deactivate all existing sessions
+      await Session.update(
+        { is_active: false },
+        {
+          where: {
+            user_id: userId,
+            is_active: true
+          }
+        }
+      );
+
+      // Step 3: Invalidate caches for all old sessions (non-blocking)
+      const cacheInvalidationPromises = activeSessions.map(async (session) => {
+        try {
+          const keys = CacheManager.generateCacheKeys(
+            session.token_hash || undefined,
+            session.refresh_token_hash || undefined,
+            userId
+          );
+
+          // Clear session cache
+          if (keys.sessionKey) {
+            sessionCache.del(keys.sessionKey);
+          }
+          // Clear auth cache
+          if (keys.authKey) {
+            authCache.del(keys.authKey);
+          }
+          // Clear refresh token cache
+          if (keys.refreshKey) {
+            sessionCache.del(keys.refreshKey);
+          }
+
+          logger.debug(`[Single Session] Invalidated cache for session: ${session.id}`);
+        } catch (error: any) {
+          logger.warn(`[Single Session] Failed to invalidate cache for session ${session.id}: ${error.message}`);
+        }
+      });
+
+      // Wait for cache invalidation (with timeout to prevent blocking)
+      await Promise.race([
+        Promise.allSettled(cacheInvalidationPromises),
+        new Promise((resolve) => setTimeout(resolve, 2000)) // 2 second timeout
+      ]);
+
+      // Step 4: Disconnect active sockets for old sessions SYNCHRONOUSLY
+      // This ensures old device is logged out before new session is fully active
+      try {
+        await SocketManager.disconnectUserSockets(userId, 'LOGGED_IN_ELSEWHERE');
+        logger.info(`[Single Session] Disconnected sockets for user: ${userId}`);
+      } catch (error: any) {
+        logger.warn(`[Single Session] Failed to disconnect sockets for user ${userId}: ${error.message}`);
+      }
+
+      logger.info(`[Single Session] Successfully deactivated ${activeSessions.length} session(s) for user: ${userId}`);
+
+    } catch (error: any) {
+      logger.error(`[Single Session] Error in single session workflow for user ${userId}: ${error.message}`);
+      // Don't throw - this should not block the new login
+    }
   }
 
   static async resetAuthenticationState(userId: string, newSessionId?: string): Promise<void> {

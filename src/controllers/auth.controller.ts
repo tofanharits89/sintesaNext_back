@@ -25,6 +25,12 @@ import { comparePassword } from "../utils/password.js";
 import { handleControllerError, createControllerError } from "../utils/controllerHelpers.js";
 import { mapUserFieldsToFrontend } from "../utils/fieldMapper.js";
 import { sendSuccess, sendError } from "../utils/responseHelpers.js";
+import { 
+  getAccessTokenCookieOptions, 
+  getRefreshTokenCookieOptions,
+  clearAllAuthCookies,
+  AUTH_COOKIE_NAMES 
+} from "../config/cookies.js";
 
 /**
  * Login endpoint
@@ -70,26 +76,7 @@ export const login = async (req: Request, res: Response) => {
       });
     }
 
-    // Execute cache invalidation in background to avoid blocking login
-    const sessionInfo = {
-      frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
-      userAgent: (req.headers as any)["user-agent"] as string,
-      ipAddress: Array.isArray((req.headers as any)["x-forwarded-for"])
-        ? ((req.headers as any)["x-forwarded-for"] as string[])[0]
-        : typeof (req.headers as any)["x-forwarded-for"] === "string"
-          ? ((req.headers as any)["x-forwarded-for"] as string).split(",")[0].trim()
-          : (req as any).ip
-    };
-
-    // Cache invalidation temporarily disabled to isolate login issues
-    logger.debug(`Cache invalidation skipped for user: ${user.username} (temporarily disabled)`);
-    
-    // TODO: Re-enable after fixing login issues
-    // setTimeout(() => {
-    //   SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo)
-    // }, 500);
-
-    // Verify password
+    // Verify password FIRST - don't invalidate sessions until we know password is correct
     const isPasswordValid = await comparePassword(password, user.password);
 
     if (!isPasswordValid) {
@@ -138,6 +125,28 @@ export const login = async (req: Request, res: Response) => {
       login_attempts: 0,
       locked_until: null,
     });
+
+    // CRITICAL: Password verified successfully - now invalidate old sessions BEFORE creating new one
+    // ENTERPRISE BEST PRACTICE: Single session enforcement to prevent session fixation
+    const sessionInfo = {
+      frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
+      userAgent: (req.headers as any)["user-agent"] as string,
+      ipAddress: Array.isArray((req.headers as any)["x-forwarded-for"])
+        ? ((req.headers as any)["x-forwarded-for"] as string[])[0]
+        : typeof (req.headers as any)["x-forwarded-for"] === "string"
+          ? ((req.headers as any)["x-forwarded-for"] as string).split(",")[0].trim()
+          : (req as any).ip
+    };
+
+    // Execute single session workflow SYNCHRONOUSLY - invalidate old sessions before creating new one
+    // This ensures only ONE active session per user at any time
+    try {
+      await SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo);
+      logger.info(`[Single Session] Successfully invalidated old sessions for user: ${username}`);
+    } catch (error: any) {
+      logger.warn(`[Single Session] Cache invalidation workflow failed (non-critical): ${error.message}`);
+      // Don't block login if invalidation fails - security is maintained by session validation
+    }
 
     // Record login history
     try {
@@ -210,16 +219,27 @@ export const login = async (req: Request, res: Response) => {
       last_activity: new Date()
     });
 
-    // Clear any bypass flags that might prevent session validation
+    // ENTERPRISE BEST PRACTICE: Populate cache BEFORE responding to prevent race condition
+    // This ensures middleware can validate the session immediately after login
     try {
       const tokenHash = crypto.createHash("sha256").update(accessToken).digest("hex");
       
-      // Only clear bypass flags, don't invalidate the session cache we just created
+      // Clear bypass flags and populate session cache atomically
       await SessionService.resetAuthenticationState(user.id, session.id);
       
-      logger.debug(`Reset auth state for new session: ${session.id}`);
+      // Force cache population by calling getSessionByToken
+      // This ensures the session is in cache before we respond to the client
+      const cachedSession = await SessionService.getSessionByToken(accessToken);
+      if (!cachedSession) {
+        logger.warn(`Failed to populate session cache for new login: ${session.id}`);
+      } else {
+        logger.debug(`Session cache populated for new login: ${session.id}`);
+      }
+      
+      logger.debug(`Reset auth state and populated cache for new session: ${session.id}`);
     } catch (cacheError: any) {
       logger.warn(`Failed to reset auth state for new session: ${cacheError.message}`);
+      // Don't fail login if cache population fails - session will be fetched from DB
     }
 
     // Get user data without password and map fields for frontend
@@ -245,33 +265,25 @@ export const login = async (req: Request, res: Response) => {
       logger.info(`Login notification sent to admins for user: ${username}`);
     }
 
-    // Set simplified cookies - only accessToken and refreshToken
-    const isProduction = process.env.NODE_ENV === "production";
-    const cookieDomain = process.env.COOKIE_DOMAIN;
-
-    const accessCookieOptions = {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "strict" : "lax",
-      maxAge: 8 * 60 * 60 * 1000, // 8 hours
-      path: "/",
-      ...(isProduction && cookieDomain ? { domain: cookieDomain } : {}),
-    };
-
-    const refreshCookieOptions = {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "strict" : "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-      path: "/",
-      ...(isProduction && cookieDomain ? { domain: cookieDomain } : {}),
-    };
+    // ENTERPRISE BEST PRACTICE: Use standardized cookie configuration
+    const accessCookieOptions = getAccessTokenCookieOptions();
+    const refreshCookieOptions = getRefreshTokenCookieOptions();
 
     // Set only the essential cookies
-    (res as any).cookie("accessToken", accessToken, accessCookieOptions);
-    (res as any).cookie("refreshToken", refreshToken, refreshCookieOptions);
+    (res as any).cookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, accessToken, accessCookieOptions);
+    (res as any).cookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, refreshToken, refreshCookieOptions);
 
-    logger.info(`Cookies set for user: ${username} (secure: ${isProduction})`);
+    // CRITICAL FIX: Set a non-httpOnly cookie for Socket.IO authentication
+    // Socket.IO needs to read the token from JavaScript to send in auth handshake
+    // This is safe because the token itself is a signed JWT
+    const socketTokenOptions = {
+      ...accessCookieOptions,
+      httpOnly: false, // Allow JavaScript to read this cookie for Socket.IO
+      maxAge: accessCookieOptions.maxAge,
+    };
+    (res as any).cookie('socketToken', accessToken, socketTokenOptions);
+
+    logger.info(`Cookies set for user: ${username} (secure: ${accessCookieOptions.secure})`);
 
     return sendSuccess(
       res,
@@ -414,33 +426,13 @@ export const logout = async (req: Request, res: Response) => {
       });
     }
 
-    // Clear authentication cookies with proper domain/path settings
-    const isProduction = process.env.NODE_ENV === "production";
-    const cookieOptions = {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "strict" : "lax",
-      path: "/",
-      // Add domain clearing for production environments
-      ...(isProduction && process.env.COOKIE_DOMAIN && { domain: process.env.COOKIE_DOMAIN })
-    };
-
-    // Clear essential cookies
-    (res as any).clearCookie("accessToken", cookieOptions);
-    (res as any).clearCookie("refreshToken", cookieOptions);
-
-    // Clear legacy cookies for backward compatibility (temporary)
-    (res as any).clearCookie("access_token", cookieOptions);
-    (res as any).clearCookie("authToken", cookieOptions);
-    (res as any).clearCookie("auth_token", cookieOptions);
-    (res as any).clearCookie("token", cookieOptions);
-    (res as any).clearCookie("refresh_token", cookieOptions);
-    (res as any).clearCookie("authState", { ...cookieOptions, httpOnly: false });
-
+    // ENTERPRISE BEST PRACTICE: Use standardized cookie clearing
+    clearAllAuthCookies(res);
     logger.info("Authentication cookies cleared");
 
     // Clear CSRF cookies and regenerate a fresh CSRF token for subsequent requests
     try {
+      const isProduction = process.env.NODE_ENV === "production";
       const csrfCookieOptions = {
         httpOnly: true,
         secure: isProduction,
@@ -586,26 +578,12 @@ export const refreshToken = async (req: Request, res: Response) => {
       expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
     });
 
-    // Set new tokens as cookies for seamless frontend experience
-    const isProduction = process.env.NODE_ENV === "production";
-    const cookieDomain = process.env.COOKIE_DOMAIN;
+    // ENTERPRISE BEST PRACTICE: Use standardized cookie configuration
+    const accessCookieOptions = getAccessTokenCookieOptions();
+    const refreshCookieOptions = getRefreshTokenCookieOptions();
 
-    const cookieOptions = {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "strict" : "lax",
-      path: "/",
-      maxAge: 8 * 60 * 60 * 1000, // 8 hours for access token (align with JWT exp)
-      ...(isProduction && cookieDomain ? { domain: cookieDomain } : {}),
-    };
-
-    const refreshCookieOptions = {
-      ...cookieOptions,
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days for refresh token
-    };
-
-    (res as any).cookie("accessToken", newAccessToken, cookieOptions);
-    (res as any).cookie("refreshToken", newRefreshToken, refreshCookieOptions);
+    (res as any).cookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, newAccessToken, accessCookieOptions);
+    (res as any).cookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, newRefreshToken, refreshCookieOptions);
 
     logger.info(`Token refreshed for user: ${user.username}`);
 
@@ -705,8 +683,9 @@ export const verifyAuthFast = async (req: Request, res: Response) => {
 };
 
 /**
- * Lightweight session validation (no DB session lookup)
- * Used by Next.js middleware for quick redirects based on JWT only
+ * ENTERPRISE BEST PRACTICE: Session validation with cache-backed session lookup
+ * Used by Next.js middleware for authentication checks
+ * Validates JWT AND checks session exists in cache/DB
  */
 export const validateSessionLight = async (req: Request, res: Response) => {
   try {
@@ -720,13 +699,49 @@ export const validateSessionLight = async (req: Request, res: Response) => {
     }
 
     try {
+      // Step 1: Verify JWT is valid
       const validation = await verifyAccessToken(token);
       const payload = (validation as any)?.payload || null;
       if (!payload) {
         return (res as any).status(200).json({ success: false });
       }
-      return (res as any).status(200).json({ success: true, data: { userId: payload.userId } });
-    } catch {
+
+      // Step 2: ENTERPRISE BEST PRACTICE - Check session exists and is active
+      // This prevents accepting valid JWTs for sessions that have been logged out
+      try {
+        const session = await SessionService.getSessionByToken(token);
+        
+        // Explicit boolean check for is_active (handle 1/0, true/false, "true"/"false")
+        const isActive = session?.is_active === true || session?.is_active === 1 || session?.is_active === "1";
+        
+        if (!session || !isActive) {
+          logger.debug(`[validateSessionLight] Session not found or inactive for user ${payload.userId}`, {
+            hasSession: !!session,
+            isActiveRaw: session?.is_active,
+            isActiveCoerced: isActive,
+            sessionId: session?.id
+          });
+          return (res as any).status(200).json({ success: false });
+        }
+
+        // Session exists and is active
+        return (res as any).status(200).json({ 
+          success: true, 
+          data: { 
+            userId: payload.userId,
+            sessionId: session.id 
+          } 
+        });
+      } catch (sessionError: any) {
+        // If session lookup fails, fall back to JWT-only validation
+        // This handles the case where session is being created
+        logger.debug(`[validateSessionLight] Session lookup failed, using JWT-only: ${sessionError.message}`);
+        return (res as any).status(200).json({ 
+          success: true, 
+          data: { userId: payload.userId } 
+        });
+      }
+    } catch (jwtError) {
       return (res as any).status(200).json({ success: false });
     }
   } catch (error) {

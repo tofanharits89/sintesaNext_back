@@ -196,7 +196,7 @@ export class CacheDebugController {
    * Inspect specific cache key
    * GET /api/debug/cache/inspect/:keyType/:keyValue
    */
-  static async inspectCacheKey(req: Request, res: Response): Promise<void> {
+  static async inspectCacheKey(req: Request, res: Response): Promise<Response | void> {
     try {
       const { keyType, keyValue } = req.params;
       

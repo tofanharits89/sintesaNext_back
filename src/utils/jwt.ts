@@ -75,11 +75,40 @@ const CONFIG = {
   REFRESH_EXPIRY: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
 } as const;
 
-if (process.env.NODE_ENV === "production") {
-  if (!CONFIG.ACCESS_SECRET || !CONFIG.REFRESH_SECRET) {
-    throw new Error("JWT secrets must be configured in production");
+// ENTERPRISE BEST PRACTICE: Validate JWT secrets on startup
+// Minimum 256-bit (32 characters) for cryptographic security
+const validateJWTSecrets = () => {
+  const errors: string[] = [];
+  
+  if (!CONFIG.ACCESS_SECRET) {
+    errors.push("JWT_SECRET is not configured");
+  } else if (typeof CONFIG.ACCESS_SECRET === 'string' && CONFIG.ACCESS_SECRET.length < 32) {
+    errors.push(`JWT_SECRET is too short (${CONFIG.ACCESS_SECRET.length} chars). Minimum 32 characters required for security.`);
   }
-}
+  
+  if (!CONFIG.REFRESH_SECRET) {
+    errors.push("JWT_REFRESH_SECRET is not configured");
+  } else if (typeof CONFIG.REFRESH_SECRET === 'string' && CONFIG.REFRESH_SECRET.length < 32) {
+    errors.push(`JWT_REFRESH_SECRET is too short (${CONFIG.REFRESH_SECRET.length} chars). Minimum 32 characters required for security.`);
+  }
+  
+  if (CONFIG.ACCESS_SECRET === CONFIG.REFRESH_SECRET) {
+    errors.push("JWT_SECRET and JWT_REFRESH_SECRET must be different for security");
+  }
+  
+  if (errors.length > 0) {
+    const errorMessage = `JWT Configuration Errors:\n${errors.map(e => `  - ${e}`).join('\n')}`;
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(errorMessage);
+    } else {
+      console.warn(`⚠️  WARNING: ${errorMessage}`);
+      console.warn("⚠️  Using weak secrets in development. DO NOT use in production!");
+    }
+  }
+};
+
+// Validate secrets on module load
+validateJWTSecrets();
 
 export const ACCESS_EXPIRY_MS = durationToMs(CONFIG.ACCESS_EXPIRY);
 export const REFRESH_EXPIRY_MS = durationToMs(CONFIG.REFRESH_EXPIRY);
