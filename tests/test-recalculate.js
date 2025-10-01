@@ -1,5 +1,5 @@
 import mysql from "mysql2/promise";
-import { unreadCountManager } from "./src/utils/unreadCountManager.js";
+import { unreadCountManager } from "../src/utils/unreadCountManager.js";
 
 (async () => {
   console.log("Testing recalculateUnreadCount function...");

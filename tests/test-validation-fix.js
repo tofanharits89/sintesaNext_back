@@ -4,7 +4,7 @@
  * Test script to verify the validation fix for UUID conversation IDs
  */
 
-import ErrorHandlingService from './src/services/messaging/errorHandlingService.js';
+import ErrorHandlingService from '../src/services/messaging/errorHandlingService.js';
 
 const errorHandler = new ErrorHandlingService();
 

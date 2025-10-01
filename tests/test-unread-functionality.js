@@ -1,4 +1,4 @@
-import sequelize from './dist/config/sequelize.js';
+import sequelize from '../dist/config/sequelize.js';
 import { v4 as uuidv4 } from 'uuid';
 
 async function testUnreadCountFunctionality() {

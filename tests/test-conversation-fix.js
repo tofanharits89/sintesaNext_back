@@ -1,4 +1,4 @@
-const { Conversation } = require('./src/models/index.js');
+const { Conversation } = require('../src/models/index.js');
 
 async function testConversationCreation() {
   try {

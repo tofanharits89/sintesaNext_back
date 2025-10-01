@@ -3,7 +3,7 @@
  */
 
 import dotenv from 'dotenv';
-import { rateLimiter } from './src/services/rateLimitService.js';
+import { rateLimiter } from '../src/services/rateLimitService.js';
 
 // Load environment variables
 dotenv.config();

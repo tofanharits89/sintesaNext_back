@@ -3,9 +3,9 @@
  * This script helps debug why active sessions are being cleaned up
  */
 
-import { SessionService } from './src/services/sessionService.js';
-import { socketCore } from './src/socket/core/SocketCore.js';
-import logger from './src/config/logger.js';
+import { SessionService } from '../src/services/sessionService.js';
+import { socketCore } from '../src/socket/core/SocketCore.js';
+import logger from '../src/config/logger.js';
 
 async function testSessionCleanup() {
   try {
@@ -32,7 +32,7 @@ async function testSessionCleanup() {
     console.log('\n3. Testing cleanup logic (dry run):');
     
     // Get potentially expired sessions (same logic as cleanup)
-    const { Session, User } = await import('./src/models/index.js');
+    const { Session, User } = await import('../src/models/index.js');
     const { Op } = await import('sequelize');
     const now = new Date();
     

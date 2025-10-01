@@ -6,7 +6,7 @@ console.log('Testing imports...');
 
 try {
   console.log('1. Testing Message model...');
-  const Message = await import('./src/models/Message.js');
+  const Message = await import('../src/models/Message.js');
   console.log('✅ Message model imported successfully');
 } catch (error) {
   console.error('❌ Message model import failed:', error.message);
@@ -14,7 +14,7 @@ try {
 
 try {
   console.log('2. Testing rate limiter...');
-  const { rateLimiter } = await import('./src/services/rateLimitService.js');
+  const { rateLimiter } = await import('../src/services/rateLimitService.js');
   console.log('✅ Rate limiter imported successfully');
 } catch (error) {
   console.error('❌ Rate limiter import failed:', error.message);
