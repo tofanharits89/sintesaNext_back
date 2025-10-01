@@ -110,15 +110,8 @@ export class CacheInvalidator {
       const bypassTTL = 60; // 60 seconds bypass period
       const bypassExpiration = Date.now() + (bypassTTL * 1000);
 
-      // Set user-level bypass
-      const userBypassKey = `bypass:user:${userId}`;
-      sessionCache.set(userBypassKey, { 
-        bypassed: true, 
-        reason: 'logout_event',
-        exp: bypassExpiration 
-      }, bypassTTL);
-
-      // Set token-level bypass if available
+      // ONLY set token-level bypass, NOT user-level
+      // User-level bypass would block new logins from the same user
       if (tokenHash) {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
         sessionCache.set(tokenBypassKey, { 
@@ -126,13 +119,17 @@ export class CacheInvalidator {
           reason: 'logout_event',
           exp: bypassExpiration 
         }, bypassTTL);
+        
+        logger.debug(`Cache bypass entry set for logout event (token-level only)`, {
+          userId,
+          tokenHash: tokenHash.substring(0, 8) + '...',
+          bypassTTL
+        });
+      } else {
+        logger.debug(`No token hash provided for logout bypass, skipping bypass flag`, {
+          userId
+        });
       }
-
-      logger.debug(`Cache bypass entries set for logout event`, {
-        userId,
-        tokenHash: tokenHash ? tokenHash.substring(0, 8) + '...' : undefined,
-        bypassTTL
-      });
 
     } catch (error: any) {
       logger.error(`Error setting cache bypass for logout: ${error.message}`);
