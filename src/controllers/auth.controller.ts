@@ -179,6 +179,12 @@ export const login = async (req: Request, res: Response) => {
       attributes: ['id', 'token_hash', 'refresh_token_hash', 'user_agent', 'ip_address']
     });
     
+    // CRITICAL: Clear user-level bypass flag FIRST before processing sessions
+    // This prevents the NEW session from being blocked by logout bypass flags
+    const userBypassKey = `bypass:user:${user.id}`;
+    sessionCache.del(userBypassKey);
+    logger.debug(`[Login] Cleared user-level bypass flag before session invalidation`);
+    
     // Deactivate all existing sessions for this user immediately and invalidate their auth cache
     for (const existingSession of existingSessions) {
       // Deactivate session
@@ -187,15 +193,14 @@ export const login = async (req: Request, res: Response) => {
         { where: { id: existingSession.id } }
       );
       
-      // Invalidate auth cache for this specific session
+      // Invalidate auth cache for this specific OLD session
       if (existingSession.token_hash) {
         const keys = SessionService.generateCacheKeys(existingSession.token_hash, undefined, user.id);
         authCache.del(keys.authKey);
         sessionCache.del(keys.sessionKey);
         
-        // CRITICAL: Set bypass flag to prevent stale cache from being served
-        // This ensures that even if the cache deletion doesn't propagate immediately,
-        // the next auth check will fail
+        // Set bypass flag ONLY for the specific OLD token, not user-level
+        // This prevents old tokens from being cached but allows new session to work
         const bypassKey = `bypass:token:${existingSession.token_hash}`;
         sessionCache.set(bypassKey, {
           bypassed: true,
@@ -204,18 +209,9 @@ export const login = async (req: Request, res: Response) => {
           userId: user.id
         }, 300); // 5 minutes TTL
         
-        logger.debug(`Invalidated auth cache and set bypass flag for deactivated session: ${existingSession.id}`);
+        logger.debug(`Invalidated auth cache and set bypass flag for OLD session token: ${existingSession.id}`);
       }
     }
-    
-    // SYNCHRONOUS cache invalidation for immediate effect
-    await SessionService.executeLoginCacheInvalidationWorkflow(user.id, sessionInfo);
-    
-    // CRITICAL: Clear user-level bypass flag IMMEDIATELY after invalidation
-    // This prevents the NEW session from being blocked by user-level bypass
-    const userBypassKey = `bypass:user:${user.id}`;
-    sessionCache.del(userBypassKey);
-    logger.debug(`[Login] Cleared user-level bypass flag before creating new session`);
     
     // Notify other sessions about expiration via socket
     const io = getSocketInstance();
@@ -276,27 +272,33 @@ export const login = async (req: Request, res: Response) => {
       logger.warn(`Session validation failed for user ${username}: ${validationError.message}`);
     }
 
-    // Clear any bypass flags that might prevent session validation for the NEW session
+    // CRITICAL: Pre-cache the NEW session to prevent validation failures
     try {
       const newTokenHash = crypto.createHash("sha256").update(accessToken).digest("hex");
       
-      // CRITICAL: Clear bypass flag for the NEW token to prevent login loop
-      // The bypass flags were set for OLD sessions, not the new one
+      // Double-check: Clear any bypass flags for the NEW token
       const newTokenBypassKey = `bypass:token:${newTokenHash}`;
-      const hadTokenBypass = sessionCache.has(newTokenBypassKey);
       sessionCache.del(newTokenBypassKey);
+      sessionCache.del(`bypass:user:${user.id}`);
       
-      // Also clear user-level bypass that might affect the new session
-      const userBypassKey = `bypass:user:${user.id}`;
-      const hadUserBypass = sessionCache.has(userBypassKey);
-      sessionCache.del(userBypassKey);
+      // Pre-warm the auth cache with the new session to prevent immediate DB lookup
+      const newSessionKeys = SessionService.generateCacheKeys(newTokenHash, undefined, user.id);
+      const authCacheEntry = {
+        valid: true,
+        userId: user.id,
+        role: user.role,
+        created: Date.now(),
+        exp: Date.now() + 60000, // 60 seconds
+        deviceFingerprint: fingerprint
+      };
+      authCache.set(newSessionKeys.authKey, authCacheEntry, 60);
       
-      // Only clear bypass flags, don't invalidate the session cache we just created
+      // Reset authentication state (clears temp flags only, preserves session cache)
       await SessionService.resetAuthenticationState(user.id, session.id);
       
-      logger.info(`[Login] Cleared bypass flags for new session ${session.id}: tokenBypass=${hadTokenBypass}, userBypass=${hadUserBypass}, tokenHash=${newTokenHash.substring(0, 8)}...`);
+      logger.info(`[Login] Pre-cached new session ${session.id} and cleared all bypass flags, tokenHash=${newTokenHash.substring(0, 8)}...`);
     } catch (cacheError: any) {
-      logger.warn(`Failed to reset auth state for new session: ${cacheError.message}`);
+      logger.warn(`Failed to pre-cache new session: ${cacheError.message}`);
     }
 
     // Get user data without password and map fields for frontend
