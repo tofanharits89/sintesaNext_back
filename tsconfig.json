@@ -26,6 +26,11 @@
     "coverage",
     "**/*.test.js",
     "**/*.spec.js",
-    
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "src/__tests__/**/*",
+    "src/tests/**/*",
+    "src/**/tests/**/*",
+    "src/**/__tests__/**/*"
   ]
 }

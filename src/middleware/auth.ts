@@ -139,8 +139,20 @@ export const authenticate = async (
       }
 
       // Use JWT payload data to avoid additional DB lookup
-      const user = session.user;
-      if (!user || user.status !== "active") {
+      // Handle both Sequelize model and plain cached object
+      let user = session.user;
+      
+      // If user not in session (cached object issue), fetch from JWT payload
+      if (!user || !user.id) {
+        logger.debug("[Auth Debug] User not in session object, fetching from database using JWT payload");
+        user = await User.findByPk(payload.userId);
+        if (!user) {
+          logger.warn("[Auth Debug] User not found in database");
+          return next(new AuthenticationError("User not found"));
+        }
+      }
+      
+      if (user.status !== "active") {
         return next(new AuthenticationError("User account is disabled"));
       }
 
