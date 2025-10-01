@@ -110,14 +110,15 @@ export class CacheInvalidator {
       const bypassTTL = 60; // 60 seconds bypass period
       const bypassExpiration = Date.now() + (bypassTTL * 1000);
 
-      // ONLY set token-level bypass, NOT user-level
-      // User-level bypass would block new logins from the same user
+      // IMPORTANT: NEVER set user-level bypass for logout - it blocks new logins!
+      // ONLY set token-specific bypass to prevent old tokens from being accepted
       if (tokenHash) {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
         sessionCache.set(tokenBypassKey, { 
           bypassed: true, 
           reason: 'logout_event',
-          exp: bypassExpiration 
+          exp: bypassExpiration,
+          userId // Track user for debugging
         }, bypassTTL);
         
         logger.debug(`Cache bypass entry set for logout event (token-level only)`, {
@@ -138,20 +139,20 @@ export class CacheInvalidator {
 
   static shouldBypassCacheForUser(userId: string, tokenHash?: string): boolean {
     try {
-      // Check user-level bypass
-      const userBypassKey = `bypass:user:${userId}`;
-      const userBypass = sessionCache.get(userBypassKey) as any;
+      // CRITICAL: Do NOT check user-level bypass for authentication!
+      // User-level bypass would prevent the same user from logging in again
+      // which causes redirect loops when switching devices
       
-      if (userBypass && userBypass.exp > Date.now()) {
-        return true;
-      }
-
-      // Check token-level bypass if available
+      // ONLY check token-specific bypass to block old invalidated tokens
       if (tokenHash) {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
         const tokenBypass = sessionCache.get(tokenBypassKey) as any;
         
         if (tokenBypass && tokenBypass.exp > Date.now()) {
+          logger.debug(`Token-specific bypass active for token hash`, {
+            tokenHash: tokenHash.substring(0, 8) + '...',
+            reason: tokenBypass.reason
+          });
           return true;
         }
       }

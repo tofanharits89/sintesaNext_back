@@ -122,17 +122,18 @@ export class SessionValidationService {
     try {
       const timeThreshold = new Date(Date.now() - timeWindowMinutes * 60 * 1000);
 
-      const recentSessions = (await Session.count({
+      // Use type assertion for timestamp field (Sequelize adds it automatically)
+      const recentSessionsCount = await Session.count({
         where: {
           user_id: userId,
-          created_at: { [Op.gte]: timeThreshold }
-        }
-      } as any)) as number;
+          ...(Session.rawAttributes.createdAt ? { createdAt: { [Op.gte]: timeThreshold } } : {}),
+        } as any
+      }) as number;
 
-      if (recentSessions > maxSessions) {
+      if (recentSessionsCount > maxSessions) {
         logger.warn("Rapid session creation detected", {
           userId,
-          recentSessions,
+          recentSessions: recentSessionsCount,
           timeWindowMinutes,
           maxSessions
         });
