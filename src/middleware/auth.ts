@@ -177,10 +177,14 @@ export const authenticate = async (
 
           const refreshToken = req.cookies?.refreshToken;
           if (!shouldBypassRefresh && !isLogoutRoute && refreshToken) {
-            // Schedule background refresh but don't block current request
+            // Schedule background refresh with deduplication but don't block current request
             setImmediate(() => {
               backgroundTokenRefresh(refreshToken, res, req)
-                .catch(error => logger.warn(`Background token refresh failed: ${error.message}`));
+                .catch(error => {
+                  logger.warn(`Background token refresh failed: ${error.message}`, {
+                    refreshKey: crypto.createHash("sha256").update(refreshToken).digest("hex").substring(0, 8) + "..."
+                  });
+                });
             });
           } else {
             if (shouldBypassRefresh) {
@@ -315,10 +319,80 @@ export const authenticate = async (
 /**
  * Optional authentication middleware - doesn't fail if no token
  */
+// Background refresh coordination
+// Track ongoing refresh operations to prevent race conditions
+const ongoingRefreshes = new Map<string, Promise<void>>();
+// Configurable cooldown period (environment variable override)
+const REFRESH_COOLDOWN_MS = parseInt(process.env.TOKEN_REFRESH_COOLDOWN_MS || "5000", 10);
+const lastRefreshTimes = new Map<string, number>();
+
+// Log configuration on startup
+logger.info("Background refresh coordination configured", {
+  cooldownMs: REFRESH_COOLDOWN_MS,
+  source: process.env.TOKEN_REFRESH_COOLDOWN_MS ? "environment" : "default"
+});
+
+// Periodic cleanup to prevent memory leaks
+setInterval(() => {
+  const now = Date.now();
+  const cleanupThreshold = REFRESH_COOLDOWN_MS * 10; // 50 seconds
+
+  // Clean up old refresh times
+  for (const [key, timestamp] of lastRefreshTimes.entries()) {
+    if (now - timestamp > cleanupThreshold) {
+      lastRefreshTimes.delete(key);
+    }
+  }
+
+  // Clean up any stuck promises (shouldn't happen but safety net)
+  for (const [key, promise] of ongoingRefreshes.entries()) {
+    // Note: We can't easily check if promise is settled without attaching handlers
+    // This is mostly a safety net for unexpected scenarios
+    const lastRefresh = lastRefreshTimes.get(key) || 0;
+    if (now - lastRefresh > cleanupThreshold) {
+      ongoingRefreshes.delete(key);
+      logger.warn("Cleaned up stuck background refresh promise", {
+        refreshKey: key.substring(0, 8) + "..."
+      });
+    }
+  }
+
+  if (ongoingRefreshes.size > 0 || lastRefreshTimes.size > 0) {
+    logger.debug("[Auth Debug] Background refresh coordination stats", {
+      ongoingRefreshes: ongoingRefreshes.size,
+      trackedRefreshTimes: lastRefreshTimes.size
+    });
+  }
+}, REFRESH_COOLDOWN_MS * 2); // Run cleanup every 10 seconds
+
 /**
- * Background token refresh to avoid blocking requests
+ * Background token refresh with deduplication and cooldown
+ * Prevents multiple concurrent refreshes for the same session
  */
 const backgroundTokenRefresh = async (refreshToken: string, res: Response, req?: Request): Promise<void> => {
+  // Create a unique key for this refresh token
+  const refreshKey = crypto.createHash("sha256").update(refreshToken).digest("hex").substring(0, 16);
+
+  // Check if we're already refreshing this token
+  if (ongoingRefreshes.has(refreshKey)) {
+    logger.debug("[Auth Debug] Background refresh already in progress, skipping", { refreshKey: refreshKey.substring(0, 8) + "..." });
+    return ongoingRefreshes.get(refreshKey);
+  }
+
+  // Check cooldown period to prevent excessive refreshes
+  const now = Date.now();
+  const lastRefresh = lastRefreshTimes.get(refreshKey) || 0;
+  if (now - lastRefresh < REFRESH_COOLDOWN_MS) {
+    logger.debug("[Auth Debug] Background refresh in cooldown period, skipping", {
+      refreshKey: refreshKey.substring(0, 8) + "...",
+      timeSinceLastRefresh: now - lastRefresh,
+      cooldownMs: REFRESH_COOLDOWN_MS
+    });
+    return;
+  }
+
+  // Create the refresh promise
+  const refreshPromise = (async () => {
   try {
     const decodedRefresh = await verifyRefreshToken(refreshToken);
     const deviceInfo = req ? generateDeviceFingerprint(req) : undefined;
@@ -386,10 +460,30 @@ const backgroundTokenRefresh = async (refreshToken: string, res: Response, req?:
     res.cookie("accessToken", newAccess.token, getAccessTokenCookieOptions());
     res.cookie("refreshToken", newRefresh.token, getRefreshTokenCookieOptions());
     
-    logger.info("Background token refresh completed");
+    // Update cooldown time
+    lastRefreshTimes.set(refreshKey, now);
+
+    logger.info("Background token refresh completed", {
+      refreshKey: refreshKey.substring(0, 8) + "...",
+      sessionId: refreshSession?.id
+    });
   } catch (error: any) {
-    logger.warn(`Background token refresh failed: ${error.message}`);
+    logger.warn(`Background token refresh failed: ${error.message}`, {
+      refreshKey: refreshKey.substring(0, 8) + "..."
+    });
+  } finally {
+    // Clean up ongoing refresh tracking
+    ongoingRefreshes.delete(refreshKey);
   }
+  })();
+
+  // Store the promise and return it
+  ongoingRefreshes.set(refreshKey, refreshPromise);
+
+  // Update cooldown time immediately to prevent immediate retries
+  lastRefreshTimes.set(refreshKey, now);
+
+  return refreshPromise;
 };
 
 export const optionalAuthenticate = async (

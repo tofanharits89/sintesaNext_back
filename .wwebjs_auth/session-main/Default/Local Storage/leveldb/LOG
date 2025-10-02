@@ -1,15 +1,3 @@
-2025/10/01-18:26:10.366 e59c Reusing MANIFEST D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
-2025/10/01-18:26:10.367 e59c Recovering log #277
-2025/10/01-18:26:10.367 e59c Reusing old log D:\sint\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000277.log 
-2025/10/01-19:28:10.827 e4b0 Level-0 table #279: started
-2025/10/01-19:28:10.832 e4b0 Level-0 table #279: 22007 bytes OK
-2025/10/01-19:28:10.835 e4b0 Delete type=0 #277
-2025/10/01-19:28:10.835 e4b0 Compacting 4@0 + 1@1 files
-2025/10/01-19:28:10.844 e4b0 Generated table #280@0: 194 keys, 3081 bytes
-2025/10/01-19:28:10.844 e4b0 Compacted 4@0 + 1@1 files => 3081 bytes
-2025/10/01-19:28:10.845 e4b0 compacted to: files[ 0 1 1 0 0 0 0 ]
-2025/10/01-19:28:10.845 e4b0 Delete type=2 #37
-2025/10/01-19:28:10.845 e4b0 Delete type=2 #39
-2025/10/01-19:28:10.845 e4b0 Delete type=2 #42
-2025/10/01-19:28:10.845 e4b0 Delete type=2 #44
-2025/10/01-19:28:10.845 e4b0 Delete type=2 #279
+2025/10/02-12:08:04.413 a48c Reusing MANIFEST D:\sintesaNEx\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/MANIFEST-000001
+2025/10/02-12:08:04.413 a48c Recovering log #278
+2025/10/02-12:08:04.413 a48c Reusing old log D:\sintesaNEx\backendNEx\.wwebjs_auth\session-main\Default\Local Storage\leveldb/000278.log 

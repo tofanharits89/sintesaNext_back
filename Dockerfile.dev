@@ -1,0 +1,28 @@
+# Development Dockerfile for Backend
+FROM node:20-alpine
+
+# Set working directory
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install all dependencies (including devDependencies)
+RUN npm ci
+
+# Create logs directory and set permissions
+RUN mkdir -p /app/logs
+
+# Create non-root user for security
+RUN addgroup -g 1001 -S nodejs
+RUN adduser -S backend -u 1001
+
+# Change ownership of the app directory
+RUN chown -R backend:nodejs /app
+USER backend
+
+# Expose port
+EXPOSE 88
+
+# Start development server with hot reload
+CMD ["npm", "run", "dev"]

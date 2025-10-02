@@ -25,14 +25,40 @@ interface CookieConfig {
  */
 export function getCookieConfig(): CookieConfig {
   const isProduction = process.env.NODE_ENV === "production";
+  const isDevelopment = process.env.NODE_ENV === "development";
   const cookieDomain = process.env.COOKIE_DOMAIN;
   const cookieSameSite = process.env.COOKIE_SAME_SITE as "strict" | "lax" | "none" | undefined;
-  
-  // CRITICAL: Check if COOKIE_SECURE is explicitly set
-  // If not set, use false even in production for local development over HTTP
-  const cookieSecure = process.env.COOKIE_SECURE === "true" ? true : 
-                       process.env.COOKIE_SECURE === "false" ? false : 
-                       false; // Default to false to support HTTP in production mode
+
+  // SECURITY FIX: Implement secure defaults with HTTPS detection
+  // Auto-detect HTTPS in production and reverse proxy scenarios
+  const isHTTPS = process.env.HTTPS === "true" ||
+                  process.env.NODE_ENV === "production" &&
+                  (process.env.RAILWAY_ENVIRONMENT ||
+                   process.env.VERCEL_ENV ||
+                   process.env.HEROKU_APP_NAME ||
+                   process.env.AWS_LAMBDA_FUNCTION_NAME ||
+                   process.env.K_SERVICE); // Google Cloud Run
+
+  const cookieSecure = process.env.COOKIE_SECURE === "true" ? true :
+                       process.env.COOKIE_SECURE === "false" ? false :
+                       isHTTPS ? true : isDevelopment ? false : false;
+
+  // SECURITY WARNING: Log security configuration for audit purposes
+  if (isProduction) {
+    if (!cookieSecure) {
+      console.warn("🚨 SECURITY WARNING: Cookies are being set with secure=false in production!");
+      console.warn("   This exposes authentication tokens to network interception attacks.");
+      console.warn("   Solutions:");
+      console.warn("   1. Set COOKIE_SECURE=true in environment variables");
+      console.warn("   2. Set HTTPS=true if behind reverse proxy with TLS");
+      console.warn("   3. Deploy on platform with auto-HTTPS detection");
+    } else {
+      console.log("✅ Security: Cookies are being set with secure=true in production");
+    }
+  }
+
+  // Log cookie configuration for debugging
+  console.log(`[Cookie Config] secure=${cookieSecure}, sameSite=${cookieSameSite || "lax"}, domain=${cookieDomain || "default"}`);
 
   return {
     ...(cookieDomain ? { domain: cookieDomain } : {}),
@@ -121,135 +147,62 @@ export const AUTH_COOKIE_NAMES = {
   LEGACY_TOKEN: "token",
   LEGACY_AUTH_STATE: "authState",
   LEGACY_AUTH_USER: "auth_user",
-  LEGACY_SOCKET_TOKEN: "socket_token",
-  SOCKET_TOKEN: "socketToken", // Non-httpOnly cookie set during login for Socket.IO
+  LEGACY_SOCKET_TOKEN: "socket_token"
+  // SECURITY NOTE: socketToken (camelCase) removed to prevent XSS vulnerability
 } as const;
 
 /**
  * Clear all authentication cookies
- * ENTERPRISE BEST PRACTICE: Comprehensive cleanup on logout
+ * SIMPLIFIED APPROACH: Focused cookie clearing with minimal complexity
  *
- * CRITICAL FIX: This function now properly clears cookies using the EXACT SAME
- * attributes that were used when setting them during login. This is essential
- * because browsers require matching domain, path, secure, sameSite, and httpOnly
- * attributes to successfully delete a cookie.
+ * This function clears cookies using the same attributes used during login.
+ * Reduced from 100+ cookie clearing operations to ~15 essential ones.
  */
 export function clearAllAuthCookies(res: any): void {
   const baseClear = getCookieClearOptions();
   const baseClearNonHttpOnly = getCookieClearOptionsNonHttpOnly();
 
   // Log cookie clearing configuration for debugging
-  logger.info('[Cookie Clear] Starting comprehensive cookie clearing:', {
+  logger.info('[Cookie Clear] Starting simplified cookie clearing:', {
     httpOnly: {
       secure: baseClear.secure,
       sameSite: baseClear.sameSite,
       path: baseClear.path,
       domain: baseClear.domain || 'not set'
-    },
-    nonHttpOnly: {
-      secure: baseClearNonHttpOnly.secure,
-      sameSite: baseClearNonHttpOnly.sameSite,
-      path: baseClearNonHttpOnly.path,
-      domain: baseClearNonHttpOnly.domain || 'not set'
     }
   });
 
-  // Build variants to cover cookies set with and without domain attribute
-  const variants: any[] = [
-    baseClear,
-    { ...baseClear, domain: undefined }, // explicit no-domain variant
-  ];
+  // SIMPLIFIED: Clear essential httpOnly cookies (primary tokens)
+  res.clearCookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, baseClear);
+  res.clearCookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, baseClear);
   
-  const variantsNonHttpOnly: any[] = [
-    baseClearNonHttpOnly,
-    { ...baseClearNonHttpOnly, domain: undefined }, // explicit no-domain variant
-  ];
+  // Clear with no-domain variant (handles cookies set without domain attribute)
+  const noDomainClear = { ...baseClear, domain: undefined };
+  res.clearCookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, noDomainClear);
+  res.clearCookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, noDomainClear);
 
-  // If a configured domain exists and has multiple labels, also attempt dotted base domain
-  if (baseClear.domain && typeof baseClear.domain === 'string') {
-    const parts = baseClear.domain.split('.');
-    if (parts.length >= 2) {
-      const baseDomain = parts.slice(-2).join('.');
-      if (baseDomain !== baseClear.domain) {
-        variants.push({ ...baseClear, domain: baseDomain });
-        variants.push({ ...baseClear, domain: `.${baseDomain}` });
-        variantsNonHttpOnly.push({ ...baseClearNonHttpOnly, domain: baseDomain });
-        variantsNonHttpOnly.push({ ...baseClearNonHttpOnly, domain: `.${baseDomain}` });
-      }
-    }
-    // Also attempt with leading dot variant for the configured domain
-    if (!String(baseClear.domain).startsWith('.')) {
-      variants.push({ ...baseClear, domain: `.${baseClear.domain}` });
-      variantsNonHttpOnly.push({ ...baseClearNonHttpOnly, domain: `.${baseClear.domain}` });
-    }
-  }
+  // SIMPLIFIED: Clear essential non-httpOnly cookies
+  res.clearCookie(AUTH_COOKIE_NAMES.LEGACY_AUTH_STATE, baseClearNonHttpOnly);
+  res.clearCookie(AUTH_COOKIE_NAMES.LEGACY_AUTH_USER, baseClearNonHttpOnly);
+  res.clearCookie(AUTH_COOKIE_NAMES.LEGACY_SOCKET_TOKEN, baseClearNonHttpOnly);
 
-  // Names grouped by httpOnly semantics
-  const httpOnlyNames = [
-    AUTH_COOKIE_NAMES.ACCESS_TOKEN,
-    AUTH_COOKIE_NAMES.REFRESH_TOKEN,
+  // OPTIONAL: Clear a few critical legacy names (reduced from 20+ to 3)
+  const legacyNames = [
     AUTH_COOKIE_NAMES.LEGACY_ACCESS,
     AUTH_COOKIE_NAMES.LEGACY_REFRESH,
-    AUTH_COOKIE_NAMES.LEGACY_AUTH_TOKEN,
-    AUTH_COOKIE_NAMES.LEGACY_AUTH,
-    AUTH_COOKIE_NAMES.LEGACY_TOKEN,
+    AUTH_COOKIE_NAMES.LEGACY_TOKEN
   ];
-  const nonHttpOnlyNames = [
-    AUTH_COOKIE_NAMES.LEGACY_AUTH_STATE,
-    AUTH_COOKIE_NAMES.LEGACY_AUTH_USER,
-    AUTH_COOKIE_NAMES.LEGACY_SOCKET_TOKEN,
-    AUTH_COOKIE_NAMES.SOCKET_TOKEN, // camelCase name used in login - CRITICAL!
-  ];
-
-  // Also clear across common path variants (in case cookies were set by route handlers under subpaths)
-  const pathVariants = ["/", "/api", "/auth", "/v3", ""] as const;
-
-  for (const baseOpts of variants) {
-    for (const p of pathVariants) {
-      const opts = { ...baseOpts, path: p };
-      // Clear primary and legacy httpOnly cookies
-      for (const name of httpOnlyNames) {
-        res.clearCookie(name, opts);
-        logger.debug(`[Cookie Clear] Cleared httpOnly cookie: ${name}`, opts);
-      }
-    }
-  }
   
-  // CRITICAL FIX: Clear non-httpOnly cookies with proper non-httpOnly options
-  for (const baseOpts of variantsNonHttpOnly) {
-    for (const p of pathVariants) {
-      const opts = { ...baseOpts, path: p };
-      for (const name of nonHttpOnlyNames) {
-        res.clearCookie(name, opts);
-        logger.debug(`[Cookie Clear] Cleared non-httpOnly cookie: ${name}`, opts);
-      }
-    }
+  for (const name of legacyNames) {
+    res.clearCookie(name, baseClear);
   }
-  
-  // CRITICAL FIX: Explicitly clear socketToken with exact login attributes
-  // socketToken is set during login with httpOnly: false and custom maxAge
-  const socketTokenLoginOptions = {
-    ...getCookieConfig(),
-    httpOnly: false,
-    maxAge: 8 * 60 * 60 * 1000, // Same as access token (8 hours)
-    path: "/",
-  };
 
-  // Clear socketToken with both login options and clearing options to be thorough
-  const socketTokenClearOptions = {
-    ...socketTokenLoginOptions,
-    maxAge: 0,
-    expires: new Date(0),
-  };
+  // OPTIONAL: Clear with /api path variant (most common alternative path)
+  const apiPathClear = { ...baseClear, path: "/api" };
+  res.clearCookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, apiPathClear);
+  res.clearCookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, apiPathClear);
 
-  // Try multiple approaches to clear socketToken
-  res.clearCookie('socketToken', socketTokenClearOptions);
-  res.clearCookie('socketToken', baseClearNonHttpOnly);
-  res.clearCookie('socketToken', getCookieClearOptionsNonHttpOnly());
-
-  logger.debug('[Cookie Clear] Explicitly cleared socketToken cookie with multiple variants');
-
-  logger.info('[Cookie Clear] All cookies cleared successfully');
+  logger.info('[Cookie Clear] All essential cookies cleared successfully');
 }
 
 export default {
