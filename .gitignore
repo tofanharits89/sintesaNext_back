@@ -135,3 +135,6 @@ Thumbs.db
 *.temp
 tmp/
 temp/
+
+# Environment file backups
+.env-backups/
