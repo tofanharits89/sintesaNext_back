@@ -16,87 +16,131 @@ import {
 
 export class CacheInvalidator {
   static async invalidateCacheOnLogoutEvent(
-    userId: string, 
-    sessionId?: string, 
+    userId: string,
+    sessionId?: string,
     tokenHash?: string
   ): Promise<void> {
     try {
-      logger.info(`Implementing dynamic cache expiration for logout event`, {
+      logger.info(`[Cache Invalidation] Starting SYNCHRONOUS cache invalidation for logout`, {
         userId,
         sessionId,
         tokenHash: tokenHash ? tokenHash.substring(0, 8) + '...' : undefined
       });
 
-      // Step 1: Immediate cache invalidation (TTL = 0)
-      const securityContext = { isLogoutEvent: true };
-      
-      // Clear specific session caches if token hash is provided
+      const invalidationOperations = [];
+
+      // Step 1: Clear specific session caches if token hash is provided
       if (tokenHash) {
         const keys = CacheManager.generateCacheKeys(tokenHash, undefined, userId);
-        
-        logger.info(`[Cache Debug] Clearing cache keys for logout: sessionKey=${keys.sessionKey}, authKey=${keys.authKey}, tokenHash=${tokenHash.substring(0, 8)}...`);
-        
-        // Check if keys exist before deletion
-        const sessionExists = sessionCache.has(keys.sessionKey);
-        const authExists = authCache.has(keys.authKey);
-        
-        logger.info(`[Cache Debug] Cache existence before deletion: sessionExists=${sessionExists}, authExists=${authExists}`);
-        
-        // If session exists in cache, mark it as inactive before deletion
-        if (sessionExists) {
-          const cachedSession = sessionCache.get<any>(keys.sessionKey);
-          if (cachedSession) {
-            cachedSession.is_active = false;
-            sessionCache.set(keys.sessionKey, cachedSession, 1); // Set with 1 second TTL to expire quickly
-            logger.info(`[Cache Debug] Marked cached session as inactive before deletion`);
-          }
-        }
-        
-        // Remove from both caches immediately
-        const sessionDeleted = sessionCache.del(keys.sessionKey);
-        const authDeleted = authCache.del(keys.authKey);
-        
-        // Verify deletion worked
-        const sessionStillExists = sessionCache.has(keys.sessionKey);
-        const authStillExists = authCache.has(keys.authKey);
-        
-        logger.info(`[Cache Debug] Cache deletion results: sessionDeleted=${sessionDeleted}, authDeleted=${authDeleted}, sessionStillExists=${sessionStillExists}, authStillExists=${authStillExists}`);
-        
-        // Log immediate invalidation
-        CacheManager.addAuditEntry({
-          operation: 'invalidate',
-          cacheType: 'both',
-          key: keys.sessionKey,
-          userId,
-          sessionId,
-          success: true,
-          metadata: { 
-            reason: 'logout_event', 
-            immediate: true,
-            ttl: getSecurityOptimizedTTL('critical', securityContext),
-            sessionDeleted,
-            authDeleted
-          }
-        });
-      } else {
-        logger.warn(`[Cache Debug] No token hash provided for logout cache invalidation`, { userId, sessionId });
+
+        // Operation 1: Mark session as inactive before deletion
+        invalidationOperations.push(
+          new Promise<void>((resolve) => {
+            const sessionExists = sessionCache.has(keys.sessionKey);
+            if (sessionExists) {
+              const cachedSession = sessionCache.get<any>(keys.sessionKey);
+              if (cachedSession) {
+                cachedSession.is_active = false;
+                sessionCache.set(keys.sessionKey, cachedSession, 1); // 1 second TTL
+                logger.debug(`[Cache Invalidation] Marked cached session as inactive`);
+              }
+            }
+            resolve();
+          })
+        );
+
+        // Operation 2: Delete from session cache
+        invalidationOperations.push(
+          new Promise<void>((resolve) => {
+            const sessionDeleted = sessionCache.del(keys.sessionKey);
+            logger.debug(`[Cache Invalidation] Session cache deletion: ${sessionDeleted}`);
+            resolve();
+          })
+        );
+
+        // Operation 3: Delete from auth cache
+        invalidationOperations.push(
+          new Promise<void>((resolve) => {
+            const authDeleted = authCache.del(keys.authKey);
+            logger.debug(`[Cache Invalidation] Auth cache deletion: ${authDeleted}`);
+            resolve();
+          })
+        );
+
+        // Operation 4: Verify deletion was successful
+        invalidationOperations.push(
+          new Promise<void>((resolve) => {
+            const sessionStillExists = sessionCache.has(keys.sessionKey);
+            const authStillExists = authCache.has(keys.authKey);
+
+            if (sessionStillExists || authStillExists) {
+              logger.warn(`[Cache Invalidation] Cache entries still exist after deletion`, {
+                sessionStillExists,
+                authStillExists
+              });
+              // Force delete again
+              sessionCache.del(keys.sessionKey);
+              authCache.del(keys.authKey);
+            }
+            resolve();
+          })
+        );
       }
 
-      // Step 2: Clear all user-related cache entries
-      await this.invalidateUserCaches(userId);
-
-      // Step 3: Set cache bypass entries to prevent stale cache hits
-      await this.setCacheBypassForLogout(userId, tokenHash);
-
-      // Step 4: Notify frontend for immediate cache clearing
+      // Step 2: Set cache bypass entries (this is critical)
       if (tokenHash) {
-        await SocketManager.notifyFrontendCacheInvalidation(tokenHash, userId, 'logout');
+        invalidationOperations.push(
+          this.setCacheBypassForLogout(userId, tokenHash)
+            .catch((error) => {
+              logger.error(`[Cache Invalidation] Bypass setup failed: ${error.message}`);
+              throw error;
+            })
+        );
       }
 
-      logger.info(`Dynamic cache expiration completed for logout event`, { userId });
+      // Step 3: Clear all user-related cache entries (non-blocking for performance)
+      invalidationOperations.push(
+        this.invalidateUserCaches(userId)
+          .catch((error) => {
+            logger.warn(`[Cache Invalidation] User cache invalidation failed: ${error.message}`);
+            // Don't fail the operation for this
+          })
+      );
+
+      // CRITICAL FIX: Wait for all critical cache operations to complete
+      const results = await Promise.allSettled(invalidationOperations);
+
+      // Check if any critical operations failed
+      const criticalFailures = results.filter((result, index) => {
+        // Only consider operations 0-4 as critical (bypass setup and specific cache deletion)
+        if (index <= 4) {
+          return result.status === 'rejected';
+        }
+        return false;
+      });
+
+      if (criticalFailures.length > 0) {
+        logger.error(`[Cache Invalidation] Critical cache operations failed`, {
+          failures: criticalFailures.length,
+          userId
+        });
+        throw new Error('Critical cache invalidation operations failed');
+      }
+
+      // Step 4: Notify frontend (non-blocking)
+      if (tokenHash) {
+        setImmediate(() => {
+          SocketManager.notifyFrontendCacheInvalidation(tokenHash, userId, 'logout')
+            .catch((error) => {
+              logger.warn(`[Cache Invalidation] Frontend notification failed: ${error.message}`);
+            });
+        });
+      }
+
+      logger.info(`[Cache Invalidation] SYNCHRONOUS cache invalidation completed successfully`, { userId });
 
     } catch (error: any) {
-      logger.error(`Error implementing dynamic cache expiration for logout: ${error.message}`, {
+      logger.error(`[Cache Invalidation] Cache invalidation failed for logout: ${error.message}`, {
         userId,
         sessionId,
         error: error.message
@@ -107,24 +151,39 @@ export class CacheInvalidator {
 
   static async setCacheBypassForLogout(userId: string, tokenHash?: string): Promise<void> {
     try {
-      const bypassTTL = 60; // 60 seconds bypass period
+      const bypassTTL = 120; // Increased to 120 seconds for more reliable bypass
       const bypassExpiration = Date.now() + (bypassTTL * 1000);
 
       // IMPORTANT: NEVER set user-level bypass for logout - it blocks new logins!
       // ONLY set token-specific bypass to prevent old tokens from being accepted
       if (tokenHash) {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
-        sessionCache.set(tokenBypassKey, { 
-          bypassed: true, 
+
+        // CRITICAL FIX: Set bypass with verification
+        sessionCache.set(tokenBypassKey, {
+          bypassed: true,
           reason: 'logout_event',
           exp: bypassExpiration,
-          userId // Track user for debugging
+          userId, // Track user for debugging
+          timestamp: new Date().toISOString()
         }, bypassTTL);
-        
-        logger.debug(`Cache bypass entry set for logout event (token-level only)`, {
+
+        // CRITICAL FIX: Verify bypass was actually set
+        const verifyBypass = sessionCache.get(tokenBypassKey) as any;
+        if (!verifyBypass || !verifyBypass.bypassed) {
+          logger.error(`[Cache Bypass] Failed to set bypass flag`, {
+            userId,
+            tokenHash: tokenHash.substring(0, 8) + '...',
+            key: tokenBypassKey
+          });
+          throw new Error('Cache bypass verification failed');
+        }
+
+        logger.info(`[Cache Bypass] Successfully set and verified bypass for logout`, {
           userId,
           tokenHash: tokenHash.substring(0, 8) + '...',
-          bypassTTL
+          bypassTTL,
+          exp: new Date(bypassExpiration).toISOString()
         });
       } else {
         logger.debug(`No token hash provided for logout bypass, skipping bypass flag`, {
@@ -134,6 +193,7 @@ export class CacheInvalidator {
 
     } catch (error: any) {
       logger.error(`Error setting cache bypass for logout: ${error.message}`);
+      throw error; // Re-throw to make caller aware of failure
     }
   }
 

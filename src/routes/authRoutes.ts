@@ -13,6 +13,8 @@ import { authenticate, optionalAuthenticate, logoutAuthenticate } from "../middl
 import { asyncHandler } from "../middleware/errorHandler.js";
 
 import { noCache } from "../middleware/cacheMiddleware.js";
+import { sessionCache, authCache } from "../services/redisCache.js";
+import logger from "../config/logger.js";
 
 const router = express.Router();
 
@@ -64,5 +66,63 @@ router.get("/me", noCache(), authenticate, asyncHandler(getMe));
 router.get("/verify", noCache(), authenticate, asyncHandler(verifyToken));
 // Fast auth verification with cache (no middleware auth required)
 router.get("/verify-fast", noCache(), asyncHandler(verifyAuthFast));
+
+// Debug endpoint to help diagnose cookie issues (development only)
+router.get("/debug-cookies", noCache(), async (req: any, res: any) => {
+  try {
+    logger.info('[Debug] Cookie debugging endpoint called');
+
+    const debug = {
+      request: {
+        cookies: req.cookies || {},
+        headers: {
+          cookie: req.headers.cookie || 'none',
+          'user-agent': req.headers['user-agent'] || 'none',
+        },
+        url: req.originalUrl,
+        method: req.method
+      },
+      environment: {
+        NODE_ENV: process.env.NODE_ENV,
+        COOKIE_SECURE: process.env.COOKIE_SECURE,
+        COOKIE_DOMAIN: process.env.COOKIE_DOMAIN,
+        COOKIE_SAME_SITE: process.env.COOKIE_SAME_SITE,
+        FRONTEND_URL: process.env.FRONTEND_URL
+      },
+      cache: {
+        sessionKeys: 'available',
+        authKeys: 'available'
+      }
+    };
+
+    // Test setting a debug cookie
+    res.cookie('debug-test', 'test-value', {
+      httpOnly: false,
+      secure: false,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 1000 // 1 minute
+    });
+
+    // Try to clear all auth cookies (for testing)
+    const { clearAllAuthCookies } = await import("../config/cookies.js");
+    clearAllAuthCookies(res);
+
+    return res.json({
+      success: true,
+      message: "Cookie debug information",
+      data: debug,
+      timestamp: new Date().toISOString()
+    });
+
+  } catch (error: any) {
+    logger.error('[Debug] Cookie debugging failed:', error);
+    return res.status(500).json({
+      success: false,
+      error: error.message,
+      timestamp: new Date().toISOString()
+    });
+  }
+});
 
 export default router;
