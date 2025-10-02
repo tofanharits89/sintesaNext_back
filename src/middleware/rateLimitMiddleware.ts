@@ -189,10 +189,26 @@ export const generalRateLimit = (type: string, windowSeconds: number = 60, maxRe
       }
       
       if (current > maxRequests) {
+        // Log rate limit violation
+        logger.warn(`[Rate Limit] ${type} limit exceeded`, {
+          identifier: userId ? `user:${userId}` : `ip:${clientIp}`,
+          current,
+          limit: maxRequests,
+          type
+        });
+        
+        // Record violation for IP-based blocking (for auth endpoints)
+        if (type.startsWith('auth-') && clientIp) {
+          // Import dynamically to avoid circular dependency
+          const { recordViolation } = await import('./ipBlocker.js');
+          await recordViolation(clientIp, `rate_limit_${type}`);
+        }
+        
         return res.status(429).json({
           success: false,
           error: `Rate limit exceeded for ${type}`,
-          resetTime: windowStart + (windowSeconds * 1000)
+          resetTime: windowStart + (windowSeconds * 1000),
+          retryAfter: Math.ceil((windowStart + (windowSeconds * 1000) - now) / 1000)
         });
       }
 

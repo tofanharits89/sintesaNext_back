@@ -10,7 +10,7 @@
 
 import jwt from "jsonwebtoken";
 import { promisify } from "util";
-import { sessionConfig } from "../config/sessionConfig.js";
+import { sessionConfig, getSessionConfigForRole } from "../config/sessionConfig.js";
 
 const jwtVerifyAsync = promisify(jwt.verify as any) as (
   token: string,
@@ -120,40 +120,84 @@ validateJWTSecrets();
 export const ACCESS_EXPIRY_MS = durationToMs(CONFIG.ACCESS_EXPIRY);
 export const REFRESH_EXPIRY_MS = durationToMs(CONFIG.REFRESH_EXPIRY);
 
-export async function generateAccessToken(user: { id: string | number; username: string; role?: string; fingerprint?: string; fpr?: string; }): Promise<{ token: string; expiresIn: string; }> {
+export async function generateAccessToken(
+  user: { 
+    id: string | number; 
+    username: string; 
+    role?: string; 
+    fingerprint?: string; 
+    fpr?: string; 
+  },
+  options?: { rememberMe?: boolean }
+): Promise<{ token: string; expiresIn: string; }> {
   try {
+    const userRole = (user.role || "lainnya") as any;
+    
+    // Get role-based timeout or use default
+    const roleConfig = getSessionConfigForRole(userRole);
+    let expirySeconds = roleConfig?.accessTokenTTL || sessionConfig.accessTokenTTL;
+    
+    // Apply remember me if requested
+    if (options?.rememberMe && sessionConfig.rememberMe.enabled) {
+      expirySeconds = Math.max(expirySeconds, 60 * 60); // At least 1 hour for remember me
+    }
+    
     const payload: any = {
       userId: user.id,
       username: user.username,
       role: user.role || "user",
       ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
+    
     const token = await jwtSignAsync(payload, CONFIG.ACCESS_SECRET, {
       issuer: CONFIG.ISSUER,
       audience: CONFIG.AUDIENCE,
-      expiresIn: CONFIG.ACCESS_EXPIRY as any,
+      expiresIn: `${expirySeconds}s`,
       algorithm: "HS256",
     });
-    return { token, expiresIn: CONFIG.ACCESS_EXPIRY };
+    
+    return { token, expiresIn: `${expirySeconds}s` };
   } catch (err: any) {
     throw new JWTError(JWT_ERROR_TYPES.INVALID, `Failed to generate access token: ${err.message}`);
   }
 }
 
-export async function generateRefreshToken(user: { id: string | number; fingerprint?: string; fpr?: string; }): Promise<{ token: string; expiresIn: string; }> {
+export async function generateRefreshToken(
+  user: { 
+    id: string | number; 
+    role?: string; 
+    fingerprint?: string; 
+    fpr?: string; 
+  },
+  options?: { rememberMe?: boolean }
+): Promise<{ token: string; expiresIn: string; }> {
   try {
+    const userRole = (user.role || "lainnya") as any;
+    
+    // Get role-based timeout or use default
+    const roleConfig = getSessionConfigForRole(userRole);
+    let expirySeconds = roleConfig?.refreshTokenTTL || sessionConfig.refreshTokenTTL;
+    
+    // Apply remember me if requested (extended refresh token)
+    if (options?.rememberMe && sessionConfig.rememberMe.enabled) {
+      expirySeconds = sessionConfig.rememberMe.refreshTokenTTL;
+    }
+    
     const payload: any = {
       userId: user.id,
       type: "refresh",
+      role: user.role,
       ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
+    
     const token = await jwtSignAsync(payload, CONFIG.REFRESH_SECRET, {
       issuer: CONFIG.ISSUER,
       audience: CONFIG.AUDIENCE,
-      expiresIn: CONFIG.REFRESH_EXPIRY as any,
+      expiresIn: `${expirySeconds}s`,
       algorithm: "HS256",
     });
-    return { token, expiresIn: CONFIG.REFRESH_EXPIRY };
+    
+    return { token, expiresIn: `${expirySeconds}s` };
   } catch (err: any) {
     throw new JWTError(JWT_ERROR_TYPES.INVALID, `Failed to generate refresh token: ${err.message}`);
   }

@@ -7,7 +7,7 @@ import {
   verifyRefreshToken,
   verifyAccessToken,
 } from "../utils/jwt.js";
-import { sessionConfig, SessionTimeoutManager } from "../config/sessionConfig.js";
+import { sessionConfig, SessionTimeoutManager, getSessionConfigForRole } from "../config/sessionConfig.js";
 import { validationResult } from "express-validator";
 import { Op } from "sequelize";
 import bcrypt from "bcryptjs";
@@ -40,7 +40,7 @@ import {
  */
 export const login = async (req: Request, res: Response) => {
   try {
-    const { username, password, captcha, expectedCaptcha } = (req as any).body || {};
+    const { username, password, captcha, expectedCaptcha, rememberMe } = (req as any).body || {};
 
     // Validate input
     if (!username || !password) {
@@ -182,14 +182,20 @@ export const login = async (req: Request, res: Response) => {
         fingerprint,
       };
 
-      const accessTokenResult = await generateAccessToken(tokenPayload as any);
-      const refreshTokenResult = await generateRefreshToken(tokenPayload as any);
+      // Generate tokens with role-based timeouts and remember me support
+      const tokenOptions = { rememberMe: rememberMe === true };
+      const accessTokenResult = await generateAccessToken(tokenPayload as any, tokenOptions);
+      const refreshTokenResult = await generateRefreshToken(tokenPayload as any, tokenOptions);
 
       accessToken = accessTokenResult.token;
       refreshToken = refreshTokenResult.token;
 
-      // Create new session
-      const expiresAt = new Date(Date.now() + sessionConfig.absoluteSessionTimeout * 1000);
+      // Calculate session expiry based on role and remember me
+      const roleConfig = getSessionConfigForRole(user.role);
+      const absoluteTimeout = rememberMe && sessionConfig.rememberMe.enabled
+        ? sessionConfig.rememberMe.absoluteSessionTimeout
+        : roleConfig.absoluteSessionTimeout;
+      const expiresAt = new Date(Date.now() + absoluteTimeout * 1000);
       const xffHeader = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
       const sessionIp = Array.isArray(xffHeader)
         ? xffHeader[0]
