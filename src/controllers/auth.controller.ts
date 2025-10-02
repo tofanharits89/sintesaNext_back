@@ -355,24 +355,10 @@ export const login = async (req: Request, res: Response) => {
     (res as any).cookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, accessToken, accessCookieOptions);
     (res as any).cookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, refreshToken, refreshCookieOptions);
 
-    // CRITICAL FIX: Set a non-httpOnly cookie for Socket.IO authentication
-    // Socket.IO needs to read the token from JavaScript to send in auth handshake
-    // This is safe because the token itself is a signed JWT
-    const socketTokenOptions = {
-      ...accessCookieOptions,
-      httpOnly: false, // Allow JavaScript to read this cookie for Socket.IO
-    };
-    (res as any).cookie('socketToken', accessToken, socketTokenOptions);
-
-    logger.debug(`[Login] Setting socketToken cookie with options:`, {
-      name: 'socketToken',
-      secure: socketTokenOptions.secure,
-      sameSite: socketTokenOptions.sameSite,
-      path: socketTokenOptions.path,
-      domain: socketTokenOptions.domain || 'not set',
-      httpOnly: socketTokenOptions.httpOnly,
-      maxAge: socketTokenOptions.maxAge
-    });
+    // SECURITY FIX: Remove non-HttpOnly socketToken cookie to prevent XSS vulnerability
+    // Socket.IO will now use the HttpOnly accessToken cookie via server-side cookie reading
+    // This eliminates the XSS vulnerability while maintaining functionality
+    logger.debug(`[Login] Socket.IO will use HttpOnly accessToken cookie for authentication`);
 
     logger.info(`Cookies set for user: ${username} (secure: ${accessCookieOptions.secure}, sameSite: ${accessCookieOptions.sameSite})`);
 

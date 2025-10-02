@@ -101,15 +101,16 @@ export class SocketManager {
         timestamp: new Date().toISOString()
       };
       
+      // SECURITY FIX: Use signature-based authentication for cache invalidation
+      const { prepareCacheInvalidationHeaders } = await import("../../utils/cacheSignature.js");
+      const bodyData = JSON.stringify(payload);
+      const headers = prepareCacheInvalidationHeaders(bodyData);
+
       // Make API call to frontend cache invalidation endpoint
       const response = await fetch(invalidationUrl, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-internal-request': 'true', // Mark as internal request
-          'User-Agent': 'Backend-SessionService/1.0'
-        },
-        body: JSON.stringify(payload),
+        headers,
+        body: bodyData,
         // Add timeout to prevent hanging
         signal: AbortSignal.timeout(2000) // 2 second timeout to prevent blocking
       });
