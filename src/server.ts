@@ -85,13 +85,28 @@ const API_PREFIX = process.env.API_PREFIX || "/api/v1";
 const NODE_ENV = process.env.NODE_ENV || "development";
 const corsOptions = buildCorsOptions();
 
+// Derive a concrete allowlist array for Socket.IO from env/config
+const allowedOrigins = Array.from(
+  new Set([
+    ...((process.env.CORS_ALLOWLIST || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)),
+    ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+    ...(process.env.FRONTEND_URL_ALT ? [process.env.FRONTEND_URL_ALT] : []),
+    // Local dev defaults
+    "http://localhost:3000",
+    "http://localhost:3001",
+  ]),
+);
+
 // Server-only API routes that are not part of the app builder
 app.use(`${API_PREFIX}/whatsapp`, whatsappRoutes);
 app.use(`${API_PREFIX}/sessions`, sessionRoutes);
 app.use(`${API_PREFIX}/transfer-daerah`, transferDaerahRoutes);
 
-// Initialize Socket.IO
-const io: any = initializeSocket(server, corsOptions);
+// Initialize Socket.IO (use explicit allowlist because Socket.IO doesn't accept a function origin)
+const io: any = initializeSocket(server, allowedOrigins);
 
 // Make io available to routes
 app.set("io", io);
