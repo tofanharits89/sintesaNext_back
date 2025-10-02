@@ -28,6 +28,7 @@ import { generalRateLimit } from "./middleware/rateLimitMiddleware.js";
 import { sessionCache } from "./services/redisCache.js";
 import { checkIPBlock } from "./middleware/ipBlocker.js";
 import { securityHeadersMiddleware, authSecurityHeaders, cspReportHandler } from "./middleware/securityHeaders.js";
+import { inputSanitizationMiddleware } from "./middleware/inputSanitizationMiddleware.js";
 
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
@@ -106,6 +107,11 @@ const compressionOptions = {
   app.use(cookieParser());
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+
+  // SECURITY FIX (Issue #10): Input sanitization middleware
+  // Sanitize all incoming data (body, query, params) to prevent XSS, injection attacks
+  // Applied after body parsing but before any route handlers
+  app.use(inputSanitizationMiddleware());
 
   // Add request ID for tracking
   app.use(addRequestId);
