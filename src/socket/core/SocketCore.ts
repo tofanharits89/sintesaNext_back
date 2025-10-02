@@ -4,6 +4,7 @@ import { User } from "../../models/index.js";
 import { SessionService } from "../../services/sessionService.js";
 import logger from "../../config/logger.js";
 import { ConnectionManager } from "./ConnectionManager.js";
+import { SOCKET_EVENTS } from "../../shared/socket-events.js";
 
 // Local minimal type definitions to avoid missing external type module
 type UserInfo = {
@@ -299,6 +300,10 @@ export class SocketCore {
       try {
         logger.info(`User connected: ${user.username} (${socket.id})`);
 
+        // Setup event handlers BEFORE joining rooms and broadcasting
+        this._setupBasicEventHandlers(socket, user);
+        this._setupSpecializedHandlers(socket, user);
+
         // Register handshake handling and timeout immediately to avoid race conditions
         // where the client emits "handshake:request" right after connect but the server
         // hasn't registered the handler yet.
@@ -327,9 +332,13 @@ export class SocketCore {
         // Deliver any pending notifications
         await this._deliverPendingNotifications(socket, user);
 
-        // Setup event handlers
-        this._setupBasicEventHandlers(socket, user);
-        this._setupSpecializedHandlers(socket, user);
+        // Signal that all handlers are ready - CRITICAL for race condition fix
+        socket.emit(SOCKET_EVENTS.SERVER_READY, {
+          timestamp: Date.now(),
+          serverId: socket.id,
+          userId: user.id,
+          handlersSetup: true
+        });
 
         // Broadcast updated online users
         this._broadcastOnlineUsers();
