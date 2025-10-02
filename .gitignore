@@ -9,6 +9,7 @@ yarn-error.log*
 .env.*
 !.env.example
 !.env.docker.example
+!.env.production.template
 .env.local
 .env.development
 .env.development.local
