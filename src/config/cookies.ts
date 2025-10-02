@@ -128,7 +128,7 @@ export const AUTH_COOKIE_NAMES = {
 /**
  * Clear all authentication cookies
  * ENTERPRISE BEST PRACTICE: Comprehensive cleanup on logout
- * 
+ *
  * CRITICAL FIX: This function now properly clears cookies using the EXACT SAME
  * attributes that were used when setting them during login. This is essential
  * because browsers require matching domain, path, secure, sameSite, and httpOnly
@@ -139,7 +139,7 @@ export function clearAllAuthCookies(res: any): void {
   const baseClearNonHttpOnly = getCookieClearOptionsNonHttpOnly();
 
   // Log cookie clearing configuration for debugging
-  logger.debug('[Cookie Clear] Configuration:', {
+  logger.info('[Cookie Clear] Starting comprehensive cookie clearing:', {
     httpOnly: {
       secure: baseClear.secure,
       sameSite: baseClear.sameSite,
@@ -226,6 +226,29 @@ export function clearAllAuthCookies(res: any): void {
     }
   }
   
+  // CRITICAL FIX: Explicitly clear socketToken with exact login attributes
+  // socketToken is set during login with httpOnly: false and custom maxAge
+  const socketTokenLoginOptions = {
+    ...getCookieConfig(),
+    httpOnly: false,
+    maxAge: 8 * 60 * 60 * 1000, // Same as access token (8 hours)
+    path: "/",
+  };
+
+  // Clear socketToken with both login options and clearing options to be thorough
+  const socketTokenClearOptions = {
+    ...socketTokenLoginOptions,
+    maxAge: 0,
+    expires: new Date(0),
+  };
+
+  // Try multiple approaches to clear socketToken
+  res.clearCookie('socketToken', socketTokenClearOptions);
+  res.clearCookie('socketToken', baseClearNonHttpOnly);
+  res.clearCookie('socketToken', getCookieClearOptionsNonHttpOnly());
+
+  logger.debug('[Cookie Clear] Explicitly cleared socketToken cookie with multiple variants');
+
   logger.info('[Cookie Clear] All cookies cleared successfully');
 }
 
