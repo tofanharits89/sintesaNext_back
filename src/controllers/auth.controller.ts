@@ -874,33 +874,70 @@ export const validateSessionLight = async (req: Request, res: Response) => {
         return (res as any).status(200).json({ success: false });
       }
 
-      // Step 2: ENTERPRISE BEST PRACTICE - Check session exists and is active
-      // This prevents accepting valid JWTs for sessions that have been logged out
-      try {
-        const session = await SessionService.getSessionByToken(token);
-        
-        // Explicit boolean check for is_active (handle 1/0, true/false, "true"/"false")
-        const isActive = session?.is_active === true || session?.is_active === 1 || session?.is_active === "1";
-        
-        if (!session || !isActive) {
-          logger.debug(`[validateSessionLight] Session not found or inactive for user ${payload.userId}`, {
-            hasSession: !!session,
-            isActiveRaw: session?.is_active,
-            isActiveCoerced: isActive,
-            sessionId: session?.id
-          });
-          return (res as any).status(200).json({ success: false });
-        }
+        // ENTERPRISE BEST PRACTICE - Check session exists and is active
+        // This prevents accepting valid JWTs for sessions that have been logged out
+        try {
+          const session = await SessionService.getSessionByToken(token);
+          
+          // Explicit boolean check for is_active (handle 1/0, true/false, "true"/"false")
+          const isActive = session?.is_active === true || session?.is_active === 1 || session?.is_active === "1";
+          
+          if (!session || !isActive) {
+            // Check if this is a very fresh token (less than 2 seconds old)
+            // Allow a brief retry window for fresh login sessions
+            const now = Date.now();
+            const tokenAge = (payload.iat * 1000) ? (now - payload.iat * 1000) : Infinity;
+            
+            if (tokenAge < 2000) {
+              logger.debug(`[validateSessionLight] Fresh token detected, retrying session lookup for user ${payload.userId}`, {
+                tokenAge,
+                hasSession: !!session,
+                isActiveRaw: session?.is_active,
+                isActiveCoerced: isActive,
+                sessionId: session?.id
+              });
+              
+              // Brief delay and retry for fresh tokens
+              await new Promise(resolve => setTimeout(resolve, 100));
+              
+              try {
+                const retrySession = await SessionService.getSessionByToken(token);
+                const retryIsActive = retrySession?.is_active === true || retrySession?.is_active === 1 || retrySession?.is_active === "1";
+                
+                if (retrySession && retryIsActive) {
+                  logger.debug(`[validateSessionLight] Retry successful for fresh session ${retrySession.id}`);
+                  return (res as any).status(200).json({ 
+                    success: true, 
+                    data: { 
+                      userId: payload.userId,
+                      sessionId: retrySession.id 
+                    } 
+                  });
+                }
+              } catch (retryError: any) {
+                logger.debug(`[validateSessionLight] Retry also failed: ${retryError.message}`);
+              }
+            }
+            
+            logger.debug(`[validateSessionLight] Session not found or inactive for user ${payload.userId}`, {
+              hasSession: !!session,
+              isActiveRaw: session?.is_active,
+              isActiveCoerced: isActive,
+              sessionId: session?.id,
+              tokenAge
+            });
+            return (res as any).status(200).json({ success: false });
+          }
 
-        // Session exists and is active
-        return (res as any).status(200).json({ 
-          success: true, 
-          data: { 
-            userId: payload.userId,
-            sessionId: session.id 
-          } 
-        });
-      } catch (sessionError: any) {
+          // Session exists and is active
+          return (res as any).status(200).json({ 
+            success: true, 
+            data: { 
+              userId: payload.userId,
+              sessionId: session.id 
+            } 
+          });
+        } catch (sessionError: any) {
         // If session lookup fails, fall back to JWT-only validation
         // This handles the case where session is being created
         logger.debug(`[validateSessionLight] Session lookup failed, using JWT-only: ${sessionError.message}`);

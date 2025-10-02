@@ -28,6 +28,7 @@ export const SOCKET_EVENTS = {
   // Handshake & Auth Events
   HANDSHAKE_REQUEST: "handshake:request",
   HANDSHAKE_RESPONSE: "handshake:response",
+  SERVER_READY: "server:ready", // Race condition fix
   AUTH_REQUEST: "auth:request",
   AUTH_RESPONSE: "auth:response",
   AUTH_ERROR: "auth:error",
