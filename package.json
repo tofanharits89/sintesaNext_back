@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node dist/server.js",
+    "start:prod": "npm run validate:secrets && node dist/server.js",
     "start:monitored": "run-p start:server start:monitor:tab",
     "start:server": "node dist/server.js",
     "start:monitor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/monitor-errors.ps1 -ServerUrl http://localhost:88/health -ExitWhenDown",
@@ -31,6 +32,8 @@
     "migrate": "node migrate.js",
     "test:domains": "npm test -- --testPathPatterns=\"domains\" --runInBand",
     "test:security": "npm audit && npm test -- --testPathPatterns=\"security\" --runInBand",
+    "generate:secrets": "node scripts/generate-secrets.js",
+    "validate:secrets": "node scripts/validate-secrets.js",
     "fetch-admin-data": "node scripts/fetch-indonesia-admin.js",
     "lint": "eslint . --ext .js,.ts",
     "lint:fix": "eslint . --ext .js,.ts --fix",

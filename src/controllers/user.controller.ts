@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { validatePasswordStrength } from "../utils/password.js";
+import { validatePasswordComprehensive, savePasswordHistory, hashPassword } from "../utils/password.js";
 import { User } from "../models/index.js";
 import logger from "../config/logger.js";
 import { Op } from "sequelize";
@@ -123,13 +123,20 @@ export const createUser = async (req: Request, res: Response) => {
       throw new ValidationError("Missing required fields: name, username, email, password, role");
     }
 
-    // Enforce password policy
+    // Enforce comprehensive password policy (no userId for new users)
     const pwd = password || "";
-    const { isValid, errors: pwdErrors } = validatePasswordStrength(pwd);
-    if (!isValid) {
-      throw new ValidationError("Password does not meet complexity requirements", {
-        details: pwdErrors,
+    const passwordValidation = await validatePasswordComprehensive(pwd);
+    if (!passwordValidation.isValid) {
+      throw new ValidationError("Password does not meet security requirements", {
+        details: passwordValidation.errors,
+        warnings: passwordValidation.warnings,
+        strength: passwordValidation.strength,
       } as any);
+    }
+
+    // Log warnings if any (e.g., password in breach database but not critical)
+    if (passwordValidation.warnings.length > 0) {
+      logger.warn(`Password warnings for new user ${username}:`, passwordValidation.warnings);
     }
 
     // Check if username already exists
@@ -167,6 +174,14 @@ export const createUser = async (req: Request, res: Response) => {
 
     // Create user
     const newUser = await (User as any).create(userData);
+
+    // Save initial password to history
+    try {
+      await savePasswordHistory(newUser.id, newUser.password);
+      logger.debug(`Initial password saved to history for user: ${username}`);
+    } catch (error: any) {
+      logger.warn(`Failed to save initial password history: ${error.message}`);
+    }
 
     // Get user data without password and map fields to frontend format
     const userWithoutPassword = mapUserFieldsToFrontend(newUser.toJSON());
@@ -237,18 +252,40 @@ export const updateUser = async (req: Request, res: Response) => {
       }
     }
 
-    // Enforce password policy on update if password provided
+    // Enforce comprehensive password policy on update if password provided
     if ((dbUpdates as any).password !== undefined) {
-      const { isValid, errors: pwdErrors } = validatePasswordStrength((dbUpdates as any).password);
-      if (!isValid) {
-        throw new ValidationError("Password does not meet complexity requirements", {
-          details: pwdErrors,
+      const passwordValidation = await validatePasswordComprehensive(
+        (dbUpdates as any).password,
+        id // Pass id directly (it's already a UUID string)
+      );
+      if (!passwordValidation.isValid) {
+        throw new ValidationError("Password does not meet security requirements", {
+          details: passwordValidation.errors,
+          warnings: passwordValidation.warnings,
+          strength: passwordValidation.strength,
         } as any);
+      }
+
+      // Log warnings if any
+      if (passwordValidation.warnings.length > 0) {
+        logger.warn(`Password warnings for user ${existingUser.username}:`, passwordValidation.warnings);
       }
     }
 
     // Update user (password will be hashed by model hook if provided)
     await (existingUser as any).update(dbUpdates);
+
+    // Save password to history if it was updated
+    if ((dbUpdates as any).password !== undefined) {
+      try {
+        // Get the updated user to get the hashed password
+        await existingUser.reload();
+        await savePasswordHistory(existingUser.id, existingUser.password);
+        logger.debug(`Password history updated for user: ${existingUser.username}`);
+      } catch (error: any) {
+        logger.warn(`Failed to save password history: ${error.message}`);
+      }
+    }
 
     // Get updated user data without password
     const userWithoutPassword = mapUserFieldsToFrontend((existingUser as any).toJSON());
@@ -359,18 +396,40 @@ export const updateProfile = async (req: Request, res: Response) => {
       }
     }
 
-    // Enforce password policy on profile update if password provided
+    // Enforce comprehensive password policy on profile update if password provided
     if ((dbUpdates as any).password !== undefined) {
-      const { isValid, errors: pwdErrors } = validatePasswordStrength((dbUpdates as any).password);
-      if (!isValid) {
-        throw new ValidationError("Password does not meet complexity requirements", {
-          details: pwdErrors,
+      const passwordValidation = await validatePasswordComprehensive(
+        (dbUpdates as any).password,
+        userId
+      );
+      if (!passwordValidation.isValid) {
+        throw new ValidationError("Password does not meet security requirements", {
+          details: passwordValidation.errors,
+          warnings: passwordValidation.warnings,
+          strength: passwordValidation.strength,
         } as any);
+      }
+
+      // Log warnings if any
+      if (passwordValidation.warnings.length > 0) {
+        logger.warn(`Password warnings for user ${user.username}:`, passwordValidation.warnings);
       }
     }
 
     // Update user (password will be hashed by model hook if provided)
     await (user as any).update(dbUpdates);
+
+    // Save password to history if it was updated
+    if ((dbUpdates as any).password !== undefined) {
+      try {
+        // Get the updated user to get the hashed password
+        await user.reload();
+        await savePasswordHistory(user.id, user.password);
+        logger.debug(`Password history updated for user: ${user.username}`);
+      } catch (error: any) {
+        logger.warn(`Failed to save password history: ${error.message}`);
+      }
+    }
 
     // Get updated user data without password
     const userWithoutPassword = mapUserFieldsToFrontend((user as any).toJSON());

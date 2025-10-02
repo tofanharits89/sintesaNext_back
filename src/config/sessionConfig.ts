@@ -2,13 +2,24 @@
  * Session Configuration for Enterprise-Grade Security
  * 
  * Implements:
+ * - Role-based session timeouts (admins have shorter sessions)
  * - Shorter token lifetimes (30min access, 7 days refresh)
  * - Absolute session timeout (24 hours max)
  * - Sliding refresh window (only refresh if >50% expired)
  * - Session activity tracking
+ * - "Remember me" functionality
  */
 
 import logger from "./logger.js";
+
+export type UserRole = "super_admin" | "co_admin" | "kantor_pusat" | "kanwil_djpb" | "kppn" | "lainnya";
+
+export interface RoleSessionConfig {
+  accessTokenTTL: number; // seconds
+  refreshTokenTTL: number; // seconds
+  absoluteSessionTimeout: number; // seconds
+  inactivityTimeout: number; // seconds
+}
 
 export interface SessionConfig {
   // Token expiry times (in seconds)
@@ -29,10 +40,78 @@ export interface SessionConfig {
     access: number;
     refresh: number;
   };
+  
+  // Remember me settings
+  rememberMe: {
+    enabled: boolean;
+    refreshTokenTTL: number; // Extended refresh token TTL (30 days)
+    absoluteSessionTimeout: number; // Extended absolute timeout (30 days)
+  };
 }
 
 /**
- * Enterprise-grade session configuration
+ * Role-based session timeouts for enhanced security
+ * Admins have shorter sessions to reduce risk of compromised accounts
+ */
+export const roleSessionTimeouts: Record<UserRole, RoleSessionConfig> = {
+  // Super Admin: Strictest timeouts (highest privilege)
+  super_admin: {
+    accessTokenTTL: 15 * 60, // 15 minutes
+    refreshTokenTTL: 2 * 60 * 60, // 2 hours
+    absoluteSessionTimeout: 8 * 60 * 60, // 8 hours
+    inactivityTimeout: 30 * 60, // 30 minutes
+  },
+  
+  // Co-Admin: Strict timeouts (high privilege)
+  co_admin: {
+    accessTokenTTL: 15 * 60, // 15 minutes
+    refreshTokenTTL: 4 * 60 * 60, // 4 hours
+    absoluteSessionTimeout: 12 * 60 * 60, // 12 hours
+    inactivityTimeout: 1 * 60 * 60, // 1 hour
+  },
+  
+  // Kantor Pusat: Moderate timeouts
+  kantor_pusat: {
+    accessTokenTTL: 30 * 60, // 30 minutes
+    refreshTokenTTL: 8 * 60 * 60, // 8 hours
+    absoluteSessionTimeout: 16 * 60 * 60, // 16 hours
+    inactivityTimeout: 2 * 60 * 60, // 2 hours
+  },
+  
+  // Kanwil DJPB: Standard timeouts
+  kanwil_djpb: {
+    accessTokenTTL: 30 * 60, // 30 minutes
+    refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days
+    absoluteSessionTimeout: 24 * 60 * 60, // 24 hours
+    inactivityTimeout: 2 * 60 * 60, // 2 hours
+  },
+  
+  // KPPN: Standard timeouts
+  kppn: {
+    accessTokenTTL: 30 * 60, // 30 minutes
+    refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days
+    absoluteSessionTimeout: 24 * 60 * 60, // 24 hours
+    inactivityTimeout: 2 * 60 * 60, // 2 hours
+  },
+  
+  // Lainnya (Others): Standard timeouts
+  lainnya: {
+    accessTokenTTL: 30 * 60, // 30 minutes
+    refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days
+    absoluteSessionTimeout: 24 * 60 * 60, // 24 hours
+    inactivityTimeout: 2 * 60 * 60, // 2 hours
+  },
+};
+
+/**
+ * Get session configuration for a specific role
+ */
+export function getSessionConfigForRole(role: UserRole): RoleSessionConfig {
+  return roleSessionTimeouts[role] || roleSessionTimeouts.lainnya;
+}
+
+/**
+ * Enterprise-grade session configuration (default/fallback)
  */
 export const sessionConfig: SessionConfig = {
   // Access token: 30 minutes (enterprise standard)
@@ -54,6 +133,13 @@ export const sessionConfig: SessionConfig = {
   cookieMaxAge: {
     access: (Number(process.env.JWT_ACCESS_EXPIRY_SECONDS) || 30 * 60) * 1000,
     refresh: (Number(process.env.JWT_REFRESH_EXPIRY_SECONDS) || 7 * 24 * 60 * 60) * 1000,
+  },
+  
+  // Remember me functionality
+  rememberMe: {
+    enabled: process.env.REMEMBER_ME_ENABLED !== "false", // Enabled by default
+    refreshTokenTTL: 30 * 24 * 60 * 60, // 30 days
+    absoluteSessionTimeout: 30 * 24 * 60 * 60, // 30 days
   },
 };
 

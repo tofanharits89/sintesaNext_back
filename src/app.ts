@@ -26,6 +26,8 @@ import errorHandler, {
 import { staticCache, noCache, apiCache } from "./middleware/cacheMiddleware.js";
 import { generalRateLimit } from "./middleware/rateLimitMiddleware.js";
 import { sessionCache } from "./services/redisCache.js";
+import { checkIPBlock } from "./middleware/ipBlocker.js";
+import { securityHeadersMiddleware, authSecurityHeaders, cspReportHandler } from "./middleware/securityHeaders.js";
 
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
@@ -108,6 +110,12 @@ const compressionOptions = {
   // Add request ID for tracking
   app.use(addRequestId);
 
+  // Security headers middleware (add comprehensive security headers)
+  app.use(securityHeadersMiddleware);
+
+  // IP blocking middleware (check for blocked IPs early)
+  app.use(checkIPBlock);
+
   // Duration tracking middleware for request timing
   app.use((req: Request, res: Response, next: NextFunction) => {
     const start = process.hrtime.bigint();
@@ -131,7 +139,23 @@ const compressionOptions = {
   app.use(morgan(morganFormat, { stream: (logger as any).stream }));
 
 // Apply Redis-backed rate limiting to API routes
-// Enable only in production to prevent 429s during local development auto-retries
+// SECURITY: Tiered rate limiting for different endpoint types
+
+// CRITICAL: Strict rate limiting for authentication endpoints (always enabled)
+// These limits apply even in development to prevent brute force attacks
+const authLoginRateLimit = generalRateLimit("auth-login", 60, 5); // 5 attempts per minute
+const authRefreshRateLimit = generalRateLimit("auth-refresh", 60, 10); // 10 refreshes per minute
+const authRegisterRateLimit = generalRateLimit("auth-register", 300, 3); // 3 registrations per 5 minutes
+
+// Apply strict auth rate limits (ALWAYS enabled, even in development)
+app.use(`${API_PREFIX}/auth/login`, authLoginRateLimit);
+app.use(`/api/auth/login`, authLoginRateLimit); // Unversioned route
+app.use(`${API_PREFIX}/auth/refresh`, authRefreshRateLimit);
+app.use(`/api/auth/refresh`, authRefreshRateLimit); // Unversioned route
+app.use(`${API_PREFIX}/auth/register`, authRegisterRateLimit);
+app.use(`/api/auth/register`, authRegisterRateLimit); // Unversioned route
+
+// Moderate rate limiting for general API endpoints (production only)
 // In development, we want to allow auto-retries to succeed without hitting rate limits
 if (NODE_ENV === "production") {
   app.use(
@@ -149,6 +173,8 @@ if (NODE_ENV === "production") {
 // IMPORTANT: use a separate httpOnly cookie to store the CSRF secret (e.g., "_csrf")
 // and expose the actual token to the browser via a different readable cookie ("XSRF-TOKEN").
 // Using the same cookie name for both will overwrite the secret and cause EBADCSRFTOKEN errors.
+// SECURITY FIX (Issue #9): Enable CSRF in development to catch bugs early
+// Only disable in test environment for automated testing
 const SHOULD_USE_CSRF = NODE_ENV !== "test";
 const csrfCookieSecure = process.env.COOKIE_SECURE === "true" ? true : 
                          process.env.COOKIE_SECURE === "false" ? false : 
@@ -180,6 +206,9 @@ app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, async (req: Reque
     res.status(500).json({ success: false, message: "Failed to generate CSRF token" });
   }
 });
+
+// CSP Report endpoint (before CSRF protection)
+app.post(`${API_PREFIX}/csp-report`, express.json({ type: 'application/csp-report' }), cspReportHandler);
 
 // Health check endpoint with caching (before CSRF protection)
 app.get("/health", (req: Request, res: Response) => {
@@ -311,11 +340,12 @@ if (NODE_ENV !== "test") {
   try {
     app.use(`${API_PREFIX}/health`, healthRoutes);
     app.use(`${API_PREFIX}/health`, phase1HealthRoutes);
-    app.use(`${API_PREFIX}/auth`, authHealthRoutes);
-    app.use(`${API_PREFIX}/auth`, authRoutes);
+    // Apply extra security headers to auth routes
+    app.use(`${API_PREFIX}/auth`, authSecurityHeaders, authHealthRoutes);
+    app.use(`${API_PREFIX}/auth`, authSecurityHeaders, authRoutes);
     // Expose unversioned auth routes for frontend compatibility (e.g., /api/auth/refresh)
-    app.use(`/api/auth`, authHealthRoutes);
-    app.use(`/api/auth`, authRoutes);
+    app.use(`/api/auth`, authSecurityHeaders, authHealthRoutes);
+    app.use(`/api/auth`, authSecurityHeaders, authRoutes);
     app.use(`${API_PREFIX}/sessions`, sessionRoutes);
     app.use(`${API_PREFIX}/users`, userRoutes);
     app.use(`${API_PREFIX}/notifications`, notificationRoutes);
