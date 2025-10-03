@@ -6,6 +6,7 @@ import {
   getRefJenisOptions,
   getRefKriteriaByJenis,
   getRefDasarPemotonganByKriteria,
+  getRefKodeAkunOptions,
   getKmkDauList,
   deleteKmkDau,
   createKmkDau,
@@ -20,6 +21,7 @@ import {
   getKmkPotonganList,
   getKmkPemotonganList,
   deleteKmkPenundaan,
+  getDauPenundaanCabutByPemda,
 } from "../controllers/transferDaerah.controller.js";
 
 const router = express.Router();
@@ -31,12 +33,14 @@ router.use(authenticate);
 router.get("/dau/transaksi", dauController.getDauTransaksi);
 router.post("/dau/transaksi", dauController.createDauDetailTransaksi);
 router.get("/dau/rekap/bulanan", dauController.getDauRekapBulanan);
+router.get("/dau/penundaan-cabut", getDauPenundaanCabutByPemda);
 router.get("/dau/rekap", dauController.getDauRekapByPemda);
 
 // OLD: Keep existing endpoints during migration
 router.get("/dau/ref/jenis", getRefJenisOptions);
 router.get("/dau/ref/kriteria", getRefKriteriaByJenis);
 router.get("/dau/ref/dasar-pemotongan", getRefDasarPemotonganByKriteria);
+router.get("/dau/ref/kode-akun", getRefKodeAkunOptions);
 router.get("/dau/kmk", getKmkDauList);
 router.delete("/dau/kmk/:id", deleteKmkDau);
 router.post("/dau/kmk", createKmkDau);
