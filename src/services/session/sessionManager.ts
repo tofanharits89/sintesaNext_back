@@ -102,6 +102,50 @@ export class SessionManager {
           sessionCache.del(keys.sessionKey);
           session = null;
         }
+
+        // Add concurrency check for token refresh operations
+        if (session && session.is_active) {
+          const now = Date.now();
+          const lastActivity = new Date(session.last_activity || session.created_at).getTime();
+          const timeSinceActivity = now - lastActivity;
+
+          // If session was updated very recently (within last 5 seconds),
+          // there might be a concurrent refresh operation
+          if (timeSinceActivity < 5000) {
+            logger.debug(`[Concurrency Check] Session recently updated, possible concurrent operation`, {
+              sessionId: session.id,
+              timeSinceActivity: `${timeSinceActivity}ms`,
+              lastActivity: new Date(lastActivity).toISOString()
+            });
+
+            // Add a small delay to allow concurrent operations to complete
+            await new Promise(resolve => setTimeout(resolve, 50));
+
+            // Quick re-check of session status
+            try {
+              const freshSession = await Session.findOne({
+                where: {
+                  token_hash: tokenHash,
+                  id: session.id
+                },
+                attributes: ['id', 'is_active', 'last_activity']
+              });
+
+              if (!freshSession || freshSession.is_active !== true) {
+                logger.warn(`[Concurrency Rejection] Session became inactive during concurrency check`, {
+                  sessionId: session.id,
+                  freshActive: freshSession?.is_active
+                });
+                sessionCache.del(keys.sessionKey);
+                authCache.del(keys.authKey);
+                session = null;
+              }
+            } catch (retryError: any) {
+              logger.warn(`[Concurrency Check] Error during re-check: ${retryError.message}`);
+              // Continue with the original session if re-check fails
+            }
+          }
+        }
       }
       
       // Continue with cached session validation if no bypass

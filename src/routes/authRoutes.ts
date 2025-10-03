@@ -2,13 +2,13 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import {
   login,
-  logout,
   refreshToken,
   getMe,
   verifyToken,
   verifyAuthFast,
   validateSessionLight,
 } from "../controllers/auth.controller.js";
+import { logoutImproved } from "../controllers/auth.controller.improved.js";
 import { authenticate, optionalAuthenticate, logoutAuthenticate } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 
@@ -59,7 +59,8 @@ router.post("/refresh", noCache(), refreshLimiter, asyncHandler(refreshToken));
 router.get("/session/validate", noCache(), (req: any, res: any) => validateSessionLight(req, res));
 
 // Logout route with special middleware that tries to get session info but doesn't fail
-router.post("/logout", noCache(), logoutAuthenticate, asyncHandler(logout));
+// Using improved logout with distributed locking and race condition fixes
+router.post("/logout", noCache(), logoutAuthenticate, asyncHandler(logoutImproved));
 
 // Protected routes
 router.get("/me", noCache(), authenticate, asyncHandler(getMe));

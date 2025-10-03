@@ -142,6 +142,23 @@ export const authenticate = async (
 
     try {
       const deviceInfo = generateDeviceFingerprint(req);
+      
+      // Check if token has been logged out (race condition fix)
+      try {
+        const { isTokenLoggedOut } = await import("../controllers/auth.controller.improved.js");
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        const loggedOut = await isTokenLoggedOut(tokenHash);
+        if (loggedOut) {
+          logger.warn("[Auth Debug] Token has been logged out", { 
+            tokenHash: tokenHash.substring(0, 8) 
+          });
+          return next(new AuthenticationError("Session has been terminated"));
+        }
+      } catch (logoutCheckError: any) {
+        // If logout check fails, continue (backward compatibility)
+        logger.debug("[Auth Debug] Logout check failed (non-critical):", logoutCheckError.message);
+      }
+      
       // Fast JWT verification first (no DB call)
       let payload: any;
       try {
@@ -200,6 +217,29 @@ export const authenticate = async (
         }
       }
 
+      // Validate token version (race condition fix)
+      if (payload.version) {
+        try {
+          const { getTokenVersioningService } = await import("../services/tokenVersioning.js");
+          const versioningService = getTokenVersioningService();
+          const isValidVersion = await versioningService.validateVersion(
+            String(payload.userId),
+            payload.version
+          );
+          
+          if (!isValidVersion) {
+            logger.warn("[Auth Debug] Invalid token version - token has been invalidated", {
+              userId: payload.userId,
+              tokenVersion: payload.version,
+            });
+            return next(new AuthenticationError("Token has been invalidated"));
+          }
+        } catch (versionError: any) {
+          // If versioning service not available, continue (backward compatibility)
+          logger.debug("[Auth Debug] Version validation failed (non-critical):", versionError.message);
+        }
+      }
+      
       // Get session with caching only after JWT is valid
       logger.info(`[AUTH MIDDLEWARE] Calling SessionService.getSessionByToken for ${req.method} ${req.path}`);
       const session = await SessionService.getSessionByToken(token, { deviceFingerprint: deviceInfo.fingerprint });
@@ -293,6 +333,34 @@ export const authenticate = async (
       // Attach user to request object
       req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
       req.authSession = { id: session.id, lastActivity: session.last_activity };
+
+      // CRITICAL FIX: Update session activity for all authenticated requests
+      // This prevents premature inactivity timeout during active usage
+      try {
+        const now = new Date();
+        const lastActivityTime = new Date(session.last_activity || session.created_at);
+        const timeSinceLastActivity = now.getTime() - lastActivityTime.getTime();
+
+        // Only update if at least 1 minute has passed since last activity update
+        // This reduces database load while keeping sessions active
+        if (timeSinceLastActivity > 60000) { // 1 minute
+          await SessionService.updateSessionActivity(token);
+
+          if (DEBUG_AUTH) {
+            logger.debug("[Auth Debug] Session activity updated", {
+              sessionId: session.id,
+              timeSinceLastActivity: `${Math.round(timeSinceLastActivity / 1000)}s`,
+              lastActivity: session.last_activity
+            });
+          }
+        }
+      } catch (activityUpdateError: any) {
+        // Don't fail the request if activity update fails
+        logger.warn("[Auth Debug] Failed to update session activity", {
+          sessionId: session.id,
+          error: activityUpdateError.message
+        });
+      }
 
       next();
     } catch (error: any) {
@@ -525,6 +593,8 @@ export const optionalAuthenticate = async (
  * Logout authentication middleware - tries to get full session info but doesn't fail
  * This is specifically for logout endpoints that need session info for proper cleanup
  */
+const DEBUG_AUTH = process.env.DEBUG_AUTH === "1";
+
 export const logoutAuthenticate = async (
   req: Request,
   res: Response,

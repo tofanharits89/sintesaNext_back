@@ -92,7 +92,7 @@ export class AuthHandler {
         });
 
         // Verify token and get user
-        const { decoded, user } = await this.verifyTokenAndUser(
+        const { decoded, user, session } = await this.verifyTokenAndUser(
           token,
           socketId,
           clientAddress,
@@ -145,6 +145,32 @@ export class AuthHandler {
           kdkppn: user.kdkppn,
           status: user.status,
         };
+
+        // CRITICAL FIX: Update session activity for socket authentication
+        // This prevents premature inactivity timeout for active socket users
+        try {
+          const now = new Date();
+          const lastActivityTime = new Date(session.last_activity || session.created_at);
+          const timeSinceLastActivity = now.getTime() - lastActivityTime.getTime();
+
+          // Only update if at least 1 minute has passed since last activity update
+          if (timeSinceLastActivity > 60000) { // 1 minute
+            await SessionService.updateSessionActivity(token);
+
+            this.logDebug(`Socket session activity updated`, {
+              socketId,
+              sessionId: session.id,
+              timeSinceLastActivity: `${Math.round(timeSinceLastActivity / 1000)}s`
+            });
+          }
+        } catch (activityUpdateError: any) {
+          // Don't fail socket connection if activity update fails
+          this.logError(`Failed to update socket session activity`, {
+            socketId,
+            sessionId: session.id,
+            error: activityUpdateError.message
+          });
+        }
 
         const authDuration = Date.now() - startTime;
         this.logDebug(`Authentication successful for socket ${socketId}`, {
@@ -318,7 +344,7 @@ export class AuthHandler {
    * Verify token and get user with recovery fallback
    */
   async verifyTokenAndUser(token: string, socketId: string, clientAddress: string, userAgent: string) {
-    let decoded: any, user: any;
+    let decoded: any, user: any, session: any;
 
     try {
       this.logDebug("Attempting JWT verification...");
@@ -333,10 +359,28 @@ export class AuthHandler {
         exp: decoded.exp ? new Date(decoded.exp * 1000).toISOString() : "not set",
       });
 
-      // Validate active session for this token
-      const session = await (SessionService as any).getSessionByToken(token);
+      // Validate active session for this token with retry logic
+      session = await (SessionService as any).getSessionByToken(token);
       if (!session) {
-        throw new Error("Session not found or inactive");
+        // Session might be null due to token refresh in progress
+        // Try to verify token directly and check session again
+        this.logDebug("Session not found, attempting token verification retry");
+
+        try {
+          // Add a small delay to allow concurrent refresh operations to complete
+          await new Promise(resolve => setTimeout(resolve, 100));
+
+          // Retry session lookup after brief delay
+          session = await (SessionService as any).getSessionByToken(token);
+
+          if (!session) {
+            this.logDebug("Session still not found after retry, token may be expired");
+            throw new Error("Session not found or inactive");
+          }
+        } catch (retryError: any) {
+          this.logError("Session retry failed", { error: retryError.message });
+          throw new Error("Session not found or inactive");
+        }
       }
 
       // Prefer user from session include, fallback to DB
@@ -411,7 +455,7 @@ export class AuthHandler {
 
           // Continue with recovered user and validate session
           decoded = recoveryResult.user;
-          const session = await (SessionService as any).getSessionByToken(token);
+          session = await (SessionService as any).getSessionByToken(token);
           if (!session) {
             throw new Error("Session not found or inactive");
           }
@@ -468,7 +512,7 @@ export class AuthHandler {
       throw err;
     }
 
-    return { decoded, user };
+    return { decoded, user, session };
   }
 
   /**

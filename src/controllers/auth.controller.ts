@@ -930,12 +930,36 @@ export const validateSessionLight = async (req: Request, res: Response) => {
           }
 
           // Session exists and is active
-          return (res as any).status(200).json({ 
-            success: true, 
-            data: { 
+          // CRITICAL FIX: Update session activity during validation
+          // This prevents premature inactivity timeout during active usage
+          try {
+            const now = new Date();
+            const lastActivityTime = new Date(session.last_activity || session.created_at);
+            const timeSinceLastActivity = now.getTime() - lastActivityTime.getTime();
+
+            // Only update if at least 1 minute has passed since last activity update
+            if (timeSinceLastActivity > 60000) { // 1 minute
+              await SessionService.updateSessionActivity(token);
+
+              logger.debug(`[validateSessionLight] Session activity updated`, {
+                sessionId: session.id,
+                timeSinceLastActivity: `${Math.round(timeSinceLastActivity / 1000)}s`
+              });
+            }
+          } catch (activityUpdateError: any) {
+            // Don't fail the request if activity update fails
+            logger.warn(`[validateSessionLight] Failed to update session activity`, {
+              sessionId: session.id,
+              error: activityUpdateError.message
+            });
+          }
+
+          return (res as any).status(200).json({
+            success: true,
+            data: {
               userId: payload.userId,
-              sessionId: session.id 
-            } 
+              sessionId: session.id
+            }
           });
         } catch (sessionError: any) {
         // If session lookup fails, fall back to JWT-only validation
