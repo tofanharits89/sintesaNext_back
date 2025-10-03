@@ -72,7 +72,7 @@ const corsOptions = buildCorsOptions();
 
 // Rate limiting configuration (Redis-backed via generalRateLimit)
 const WINDOW_SECONDS = Number.parseInt(process.env.RATE_LIMIT_WINDOW_SECONDS || "900", 10); // 15 minutes
-const MAX_REQ = Number.parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || "100", 10);
+const MAX_REQ = Number.parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || "450", 10);
 
 // Compression middleware configuration
 const compressionOptions = {

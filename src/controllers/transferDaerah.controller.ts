@@ -740,7 +740,7 @@ export const getKmkPenundaanList = async (
         c.nmpemda
       FROM tkd25.ref_kmk_penundaan a
       LEFT JOIN tkd25.alokasi_bulanan b ON a.kdkppn = b.kdkppn
-      LEFT JOIN tkd25.m_dau_25 c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
+      LEFT JOIN tkd25.m_dau_24 c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
       WHERE ${whereParts.join(" AND ")}
       ORDER BY a.kdkppn, a.kdpemda
     `;
@@ -1010,7 +1010,7 @@ export const getKabKotaByNoKmk = async (
     const sql = `
       SELECT DISTINCT a.kdpemda AS kdkabkota, b.nmpemda AS nmkabkota
       FROM tkd25.ref_kmk_penundaan a
-      LEFT JOIN tkd25.m_dau_25 b ON a.kdkppn = b.kdkppn AND a.kdpemda = b.kdpemda
+      LEFT JOIN tkd25.m_dau_24 b ON a.kdkppn = b.kdkppn AND a.kdpemda = b.kdpemda
       ${kppnCode ? "WHERE a.kdkppn = :kppn" : ""}
       ORDER BY a.kdpemda
     `;
@@ -1082,7 +1082,7 @@ export const getKmkPotonganList = async (
         c.nmpemda
       FROM tkd25.ref_kmk_penundaan a
       LEFT JOIN tkd25.alokasi_bulanan b ON a.kdkppn = b.kdkppn
-      LEFT JOIN tkd25.m_dau_25 c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
+      LEFT JOIN tkd25.m_dau_24 c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
       WHERE TRIM(a.no_kmk) = :no_kmk AND a.thang = :thang
       ORDER BY a.kdkppn, a.kdpemda
     `;
@@ -1157,7 +1157,7 @@ export const getKmkPemotonganList = async (
         b.nmpemda,
         b.nmkppn
       FROM tkd25.detail_kmk_dau a
-      LEFT JOIN tkd25.m_dau_25 b ON a.kdkppn = b.kdkppn AND a.kdkabkota = b.kdpemda
+      LEFT JOIN tkd25.m_dau_24 b ON a.kdkppn = b.kdkppn AND a.kdkabkota = b.kdpemda
       WHERE ${whereParts.join(" AND ")}
       ORDER BY a.kdkppn, a.kdkabkota, a.bulan
     `;
