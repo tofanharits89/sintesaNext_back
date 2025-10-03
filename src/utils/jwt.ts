@@ -142,10 +142,22 @@ export async function generateAccessToken(
       expirySeconds = Math.max(expirySeconds, 60 * 60); // At least 1 hour for remember me
     }
     
+    // Get token version for user (race condition fix)
+    let version = 1;
+    try {
+      const { getTokenVersioningService } = await import("../services/tokenVersioning.js");
+      const versioningService = getTokenVersioningService();
+      version = await versioningService.getCurrentVersion(String(user.id));
+    } catch (versionError: any) {
+      // If versioning service not available, continue with version 1
+      // This ensures backward compatibility during migration
+    }
+    
     const payload: any = {
       userId: user.id,
       username: user.username,
       role: user.role || "user",
+      version, // Add token version for invalidation support
       ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
     
@@ -183,10 +195,22 @@ export async function generateRefreshToken(
       expirySeconds = sessionConfig.rememberMe.refreshTokenTTL;
     }
     
+    // Get token version for user (race condition fix)
+    let version = 1;
+    try {
+      const { getTokenVersioningService } = await import("../services/tokenVersioning.js");
+      const versioningService = getTokenVersioningService();
+      version = await versioningService.getCurrentVersion(String(user.id));
+    } catch (versionError: any) {
+      // If versioning service not available, continue with version 1
+      // This ensures backward compatibility during migration
+    }
+    
     const payload: any = {
       userId: user.id,
       type: "refresh",
       role: user.role,
+      version, // Add token version for invalidation support
       ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
     

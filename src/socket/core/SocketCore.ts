@@ -179,35 +179,31 @@ export class SocketCore {
           return;
         }
 
-        // CRITICAL FIX: Allow expired tokens if session is still valid
-        // This prevents socket disconnection during token refresh window
+        // SECURITY: Do not allow expired tokens - force proper token refresh
         let payload: any;
-        let isTokenExpired = false;
 
         try {
           const verification = await verifyAccessToken(token);
           payload = verification.payload;
         } catch (error: any) {
-          // Check if error is specifically token expiration
-          if (error.message?.includes('expired') || error.name === 'TokenExpiredError') {
-            isTokenExpired = true;
-            logger.info(`[Socket Auth] Token expired, checking session validity`, {
-              socketId: socket.id
-            });
+          // All JWT errors should result in authentication failure
+          // This includes expired tokens, invalid signatures, malformed tokens, etc.
+          logger.warn(`[Socket Auth] JWT verification failed`, {
+            socketId: socket.id,
+            error: error.message,
+            errorType: error.name,
+            address: socket.handshake.address,
+          });
 
-            // Try to decode without verification to get userId for session check
-            const jwt = await import('jsonwebtoken');
-            try {
-              payload = jwt.decode(token) as any;
-            } catch (decodeError) {
-              this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
-              return;
-            }
+          // Categorize error for better client handling
+          if (error.message?.includes('expired') || error.name === 'TokenExpiredError') {
+            this._reportAuthError(socket, next, "TOKEN_EXPIRED", "Access token has expired. Please refresh your token.");
+          } else if (error.message?.includes('signature') || error.name === 'JsonWebTokenError') {
+            this._reportAuthError(socket, next, "INVALID_SIGNATURE", "Invalid token signature.");
           } else {
-            // Other JWT errors (invalid signature, malformed, etc.)
-            this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
-            return;
+            this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token.");
           }
+          return;
         }
 
         if (!payload || !payload.userId) {
@@ -265,24 +261,7 @@ export class SocketCore {
           username: user.username,
           role: user.role,
           durationMs: authDuration,
-          tokenExpired: isTokenExpired,
         });
-
-        // CRITICAL: If token was expired but session is valid, notify client to refresh
-        if (isTokenExpired) {
-          logger.info(`[Socket Auth] Token expired but session valid, notifying client to refresh`, {
-            socketId: socket.id,
-            userId: user.id,
-          });
-
-          // Emit event after connection is established (in next tick)
-          setImmediate(() => {
-            socket.emit('auth:token-expired', {
-              message: 'Access token expired, please refresh',
-              shouldRefresh: true,
-            });
-          });
-        }
 
         logger.debug(`Authentication successful for ${user.username} (${socket.id})`);
         next();

@@ -697,4 +697,16 @@ export const authCache = new RedisCache({
   enableCompression: true
 });
 
+// Export a Redis instance for services that need direct Redis access
+// (e.g., distributed locks, token versioning)
+export const redis = new (Redis as any)(
+  process.env.REDIS_URL || 'redis://localhost:6379',
+  {
+    retryDelayOnFailover: 100,
+    maxRetriesPerRequest: 3,
+    enableReadyCheck: true,
+    lazyConnect: false,
+  }
+);
+
 export default RedisCache;

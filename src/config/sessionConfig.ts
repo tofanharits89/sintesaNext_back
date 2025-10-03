@@ -54,18 +54,18 @@ export interface SessionConfig {
  * Admins have shorter sessions to reduce risk of compromised accounts
  */
 export const roleSessionTimeouts: Record<UserRole, RoleSessionConfig> = {
-  // Super Admin: Strictest timeouts (highest privilege)
+  // Super Admin: Balanced timeouts (highest privilege but reasonable UX)
   super_admin: {
     accessTokenTTL: 15 * 60, // 15 minutes
-    refreshTokenTTL: 2 * 60 * 60, // 2 hours
+    refreshTokenTTL: 8 * 60 * 60, // 8 hours (extended from 2 hours)
     absoluteSessionTimeout: 8 * 60 * 60, // 8 hours
     inactivityTimeout: 30 * 60, // 30 minutes
   },
-  
-  // Co-Admin: Strict timeouts (high privilege)
+
+  // Co-Admin: Balanced timeouts (high privilege but reasonable UX)
   co_admin: {
     accessTokenTTL: 15 * 60, // 15 minutes
-    refreshTokenTTL: 4 * 60 * 60, // 4 hours
+    refreshTokenTTL: 8 * 60 * 60, // 8 hours (extended from 4 hours)
     absoluteSessionTimeout: 12 * 60 * 60, // 12 hours
     inactivityTimeout: 1 * 60 * 60, // 1 hour
   },

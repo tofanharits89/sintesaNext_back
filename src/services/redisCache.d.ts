@@ -17,6 +17,7 @@ export declare const dashboardCache: RedisCache;
 export declare const transferCache: RedisCache;
 export declare const sessionCache: RedisCache;
 export declare const authCache: RedisCache;
+export declare const redis: any;
 
 export default class RedisCache {
   constructor(options?: any);

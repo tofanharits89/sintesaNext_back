@@ -162,6 +162,17 @@ const initializeApp = async () => {
     await cacheInitService.initialize();
     logger.info("Cache services initialized with security-optimized configuration");
 
+    // Initialize security services (distributed locks, token versioning)
+    try {
+      const { initializeServices } = await import("./services/initServices.js");
+      const { redis } = await import("./services/redisCache.js");
+      await initializeServices(redis);
+      logger.info("✅ Security services initialized (distributed locks, token versioning)");
+    } catch (securityError: any) {
+      logger.error(`❌ Failed to initialize security services: ${securityError.message}`);
+      throw securityError;
+    }
+
     // Check if port is available, find alternative if needed
     let serverPort: number = PORT;
     if (!(await isPortAvailable(PORT))) {
