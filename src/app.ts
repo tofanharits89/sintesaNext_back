@@ -303,10 +303,32 @@ app.get("/test-compression", staticCache(), (req: Request, res: Response) => {
 });
 
 // Apply CSRF protection to both versioned and unversioned API routes
+// IMPORTANT: Exclude refresh token endpoints from CSRF to prevent circular dependency
+// (refresh is needed to recover from expired sessions, but CSRF tokens expire with sessions)
+const csrfExemptPaths = [
+  '/api/v1/auth/refresh-token',
+  '/api/v1/auth/refresh',
+  '/api/auth/refresh-token',
+  '/api/auth/refresh'
+];
+
+app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+  // Skip CSRF for refresh token endpoints
+  if (csrfExemptPaths.some(path => req.path === path || req.path.endsWith(path))) {
+    return next();
+  }
+  return csrfProtection(req, res, next);
+});
+
 // Guard against double application when the configured prefix already falls under "/api"
-app.use("/api", csrfProtection);
 if (!API_PREFIX.startsWith("/api")) {
-  app.use(API_PREFIX, csrfProtection);
+  app.use(API_PREFIX, (req: Request, res: Response, next: NextFunction) => {
+    // Skip CSRF for refresh token endpoints
+    if (csrfExemptPaths.some(path => req.path === path || req.path.endsWith(path))) {
+      return next();
+    }
+    return csrfProtection(req, res, next);
+  });
 }
 
 // Middleware to ensure CSRF token cookie is set for each request

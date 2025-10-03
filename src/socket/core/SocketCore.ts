@@ -156,7 +156,20 @@ export class SocketCore {
       throw new Error("Socket.IO server not initialized");
     }
     this.io.use(async (socket: AuthenticatedSocket, next) => {
+      const startTime = Date.now();
+
       try {
+        // Enhanced connection logging
+        logger.info(`[Socket Auth] Connection attempt`, {
+          socketId: socket.id,
+          address: socket.handshake.address,
+          origin: socket.handshake.headers.origin,
+          userAgent: socket.handshake.headers['user-agent']?.substring(0, 100),
+          hasCookies: !!socket.handshake.headers.cookie,
+          hasAuth: !!socket.handshake.auth?.token,
+          transport: socket.conn.transport.name,
+        });
+
         logger.debug(`Authentication attempt for socket ${socket.id}`);
 
         // Extract token from socket handshake
@@ -166,7 +179,37 @@ export class SocketCore {
           return;
         }
 
-        const { payload } = await verifyAccessToken(token);
+        // CRITICAL FIX: Allow expired tokens if session is still valid
+        // This prevents socket disconnection during token refresh window
+        let payload: any;
+        let isTokenExpired = false;
+
+        try {
+          const verification = await verifyAccessToken(token);
+          payload = verification.payload;
+        } catch (error: any) {
+          // Check if error is specifically token expiration
+          if (error.message?.includes('expired') || error.name === 'TokenExpiredError') {
+            isTokenExpired = true;
+            logger.info(`[Socket Auth] Token expired, checking session validity`, {
+              socketId: socket.id
+            });
+
+            // Try to decode without verification to get userId for session check
+            const jwt = await import('jsonwebtoken');
+            try {
+              payload = jwt.decode(token) as any;
+            } catch (decodeError) {
+              this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
+              return;
+            }
+          } else {
+            // Other JWT errors (invalid signature, malformed, etc.)
+            this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
+            return;
+          }
+        }
+
         if (!payload || !payload.userId) {
           this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
           return;
@@ -213,9 +256,49 @@ export class SocketCore {
         };
         socket.token = token;
 
+        const authDuration = Date.now() - startTime;
+
+        // Enhanced success logging
+        logger.info(`[Socket Auth] Authentication successful`, {
+          socketId: socket.id,
+          userId: user.id,
+          username: user.username,
+          role: user.role,
+          durationMs: authDuration,
+          tokenExpired: isTokenExpired,
+        });
+
+        // CRITICAL: If token was expired but session is valid, notify client to refresh
+        if (isTokenExpired) {
+          logger.info(`[Socket Auth] Token expired but session valid, notifying client to refresh`, {
+            socketId: socket.id,
+            userId: user.id,
+          });
+
+          // Emit event after connection is established (in next tick)
+          setImmediate(() => {
+            socket.emit('auth:token-expired', {
+              message: 'Access token expired, please refresh',
+              shouldRefresh: true,
+            });
+          });
+        }
+
         logger.debug(`Authentication successful for ${user.username} (${socket.id})`);
         next();
       } catch (error) {
+        const authDuration = Date.now() - startTime;
+
+        // Enhanced error logging
+        logger.error(`[Socket Auth] Authentication failed`, {
+          socketId: socket.id,
+          error: (error as Error).message,
+          errorType: (error as Error).constructor.name,
+          durationMs: authDuration,
+          address: socket.handshake.address,
+          origin: socket.handshake.headers.origin,
+        });
+
         logger.error(`Authentication error for socket ${socket.id}: ${(error as Error).message}`);
         this._reportAuthError(socket, next, "AUTH_ERROR", "Authentication failed");
       }
@@ -268,7 +351,7 @@ export class SocketCore {
     const cookies = socket.handshake.headers.cookie;
     if (cookies) {
       const tokenCookieNames = ["accessToken", "access_token", "token", "authToken", "auth_token"];
-      
+
       for (const cookieName of tokenCookieNames) {
         const match = cookies.match(new RegExp(`${cookieName}=([^;]+)`));
         if (match) {
@@ -296,7 +379,7 @@ export class SocketCore {
 
     this.io.on("connection", async (socket: AuthenticatedSocket) => {
       const user = socket.user!;
-      
+
       try {
         logger.info(`User connected: ${user.username} (${socket.id})`);
 
@@ -396,17 +479,17 @@ export class SocketCore {
     try {
       await socket.join(`user:${user.id}`);
       await socket.join(`role:${user.role}`);
-      
+
       if (user.kanwil) {
         await socket.join(`kanwil:${user.kanwil}`);
       }
-      
+
       if (user.kppn) {
         await socket.join(`kppn:${user.kppn}`);
       }
-      
+
       await socket.join("channel:dashboard");
-      
+
       logger.debug(`${user.username} joined rooms: user:${user.id}, role:${user.role}`);
     } catch (error) {
       logger.error(`Error joining rooms for ${user.username}: ${(error as Error).message}`);
@@ -423,14 +506,14 @@ export class SocketCore {
     try {
       const clientIP = socket.handshake.address || socket.conn.remoteAddress || "unknown";
       const userAgent = socket.handshake.headers["user-agent"] || "unknown";
-      
+
       if (this.connectionManager) {
         this.connectionManager.updateSocketInfo(socket.id, {
           address: clientIP,
           connectedAt: new Date().toISOString(),
         });
       }
-      
+
       logger.debug(`Enriched connection for ${user.username} with IP: ${clientIP}`);
     } catch (error) {
       logger.debug(`Failed to enrich geolocation for ${user.username}: ${(error as Error).message}`);
