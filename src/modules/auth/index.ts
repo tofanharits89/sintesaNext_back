@@ -1,0 +1,21 @@
+// Auth Module - Central exports
+// This maintains backward compatibility while organizing code
+
+// Controllers
+export * from './controllers/auth.controller.js';
+
+// Services
+export * from './services/session.service.js';
+export * from './services/login-history.service.js';
+export * from './services/device-trust.service.js';
+export * from './services/token-versioning.service.js';
+export * from './services/session-validation.service.js';
+
+// Routes
+export { default as authRoutes } from './routes/auth.routes.js';
+
+// Types
+export * from './types/index.js';
+
+// Middleware
+export * from './middleware/index.js';

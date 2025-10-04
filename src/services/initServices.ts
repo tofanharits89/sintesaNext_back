@@ -7,7 +7,7 @@
 
 import { Redis } from "ioredis";
 import { initDistributedLockService } from "./distributedLock.js";
-import { initTokenVersioningService } from "./tokenVersioning.js";
+import { initTokenVersioningService } from '../modules/auth/services/token-versioning.service.js';
 import logger from "../config/logger.js";
 
 let servicesInitialized = false;

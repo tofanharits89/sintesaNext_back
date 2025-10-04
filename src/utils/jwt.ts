@@ -145,7 +145,7 @@ export async function generateAccessToken(
     // Get token version for user (race condition fix)
     let version = 1;
     try {
-      const { getTokenVersioningService } = await import("../services/tokenVersioning.js");
+      const { getTokenVersioningService } = await import("../modules/auth/services/token-versioning.service.js");
       const versioningService = getTokenVersioningService();
       version = await versioningService.getCurrentVersion(String(user.id));
     } catch (versionError: any) {
@@ -198,7 +198,7 @@ export async function generateRefreshToken(
     // Get token version for user (race condition fix)
     let version = 1;
     try {
-      const { getTokenVersioningService } = await import("../services/tokenVersioning.js");
+      const { getTokenVersioningService } = await import("../modules/auth/services/token-versioning.service.js");
       const versioningService = getTokenVersioningService();
       version = await versioningService.getCurrentVersion(String(user.id));
     } catch (versionError: any) {
