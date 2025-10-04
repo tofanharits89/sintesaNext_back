@@ -17,7 +17,7 @@ import { clearAllAuthCookies } from "../config/cookies.js";
 import { sendSuccess } from "../utils/responseHelpers.js";
 import { createControllerError } from "../utils/controllerHelpers.js";
 import { getDistributedLockService } from "../services/distributedLock.js";
-import { getTokenVersioningService } from "../services/tokenVersioning.js";
+import { getTokenVersioningService } from '../modules/auth/services/token-versioning.service.js';
 import crypto from "crypto";
 
 /**

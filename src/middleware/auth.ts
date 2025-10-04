@@ -220,7 +220,7 @@ export const authenticate = async (
       // Validate token version (race condition fix)
       if (payload.version) {
         try {
-          const { getTokenVersioningService } = await import("../services/tokenVersioning.js");
+          const { getTokenVersioningService } = await import("../modules/auth/services/token-versioning.service.js");
           const versioningService = getTokenVersioningService();
           const isValidVersion = await versioningService.validateVersion(
             String(payload.userId),
