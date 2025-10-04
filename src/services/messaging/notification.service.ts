@@ -18,14 +18,39 @@ export class NotificationService {
   /**
    * Broadcast new message to conversation participants
    */
-  async broadcastNewMessage(conversationId: any, messageData: any, senderId: any) {
+  async broadcastNewMessage(
+    conversationId: any,
+    messageData: any,
+    options: { senderSocketId?: string; recipientUserIds?: string[] } = {},
+  ) {
     try {
       const roomName = `conversation:${conversationId}`;
-      this.io.to(roomName).except(senderId).emit(SOCKET_EVENTS.MESSAGE_RECEIVED, {
-        success: true,
-        data: messageData,
+      const { senderSocketId, recipientUserIds = [] } = options;
+
+      const roomEmitter = senderSocketId
+        ? this.io.to(roomName).except(senderSocketId)
+        : this.io.to(roomName);
+
+      // Emit to sockets already in the conversation room (excluding sender if requested)
+      roomEmitter.emit(SOCKET_EVENTS.MESSAGE_NEW, messageData);
+      roomEmitter.emit(SOCKET_EVENTS.MESSAGE_RECEIVED, messageData);
+
+      const userRooms = new Set(
+        (recipientUserIds || [])
+          .filter((id) => typeof id === "string" && id.trim().length > 0)
+          .map((id) => `user:${id}`),
+      );
+
+      for (const userRoom of userRooms) {
+        this.io.to(userRoom).emit(SOCKET_EVENTS.MESSAGE_NEW, messageData);
+        this.io.to(userRoom).emit(SOCKET_EVENTS.MESSAGE_RECEIVED, messageData);
+      }
+
+      (logger as any).debug("New message broadcasted", {
+        conversationId,
+        messageId: messageData?.id,
+        recipientCount: userRooms.size,
       });
-      (logger as any).debug("New message broadcasted", { conversationId, messageId: messageData?.id, senderId });
     } catch (error: any) {
       (logger as any).error("Error broadcasting new message:", error);
     }
@@ -217,3 +242,4 @@ export class NotificationService {
 }
 
 export default NotificationService;
+

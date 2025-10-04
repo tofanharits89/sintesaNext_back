@@ -460,11 +460,19 @@ export class MessagingHandler {
         logger.debug("[MessagingHandler] incrementUnreadCount failed", { error: incErr?.message });
       }
 
-      // Best-effort: emit to conversation room
+      // Best-effort: broadcast to participants (covers sockets not yet joined to the room)
       try {
-        this.io.to(`conversation:${conversation.id}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageData);
+        const recipientUserIds = await this.getOtherParticipantIds(conversation.id);
+        if (actualRecipientId && !recipientUserIds.includes(actualRecipientId)) {
+          recipientUserIds.push(actualRecipientId);
+        }
+
+        await this.notificationService.broadcastNewMessage(conversation.id, messageData, {
+          senderSocketId: this.socket.id,
+          recipientUserIds,
+        });
       } catch (emitErr: any) {
-        logger.warn("[MessagingHandler] Failed to emit message:new", {
+        logger.warn("[MessagingHandler] Failed to broadcast message:new", {
           error: emitErr?.message,
         });
       }
@@ -593,6 +601,26 @@ export class MessagingHandler {
     }
   }
 
+  /**
+   * Helper to gather other participant user IDs in a conversation
+   */
+  async getOtherParticipantIds(conversationId: any) {
+    try {
+      const participants = await (ConversationParticipant as any).findAll({
+        where: { conversation_id: conversationId },
+        attributes: ["user_id"],
+      });
+      return (participants as any[])
+        .map((p: any) => p.user_id)
+        .filter((id: any) => id && id !== this.user.id);
+    } catch (error: any) {
+      logger.warn("[MessagingHandler] Failed to load participant ids", {
+        error: error?.message,
+        conversationId,
+      });
+      return [];
+    }
+  }
   /**
    * Helper method to check if recipient is currently in the conversation room
    */
@@ -833,3 +861,4 @@ export const setupMessagingHandlers = (io: any, socket: any, connectionManager: 
   new MessagingHandler(io, socket, connectionManager);
 };
 // No-op TS shim intentionally left empty. Use JS implementation directly.
+
