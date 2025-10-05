@@ -1,15 +1,15 @@
 /**
  * Centralized Input Sanitization Middleware
- * 
+ *
  * Security Issue #10: Missing Input Sanitization
- * 
+ *
  * This middleware provides comprehensive input sanitization for all incoming requests:
  * - Sanitizes request body, query parameters, and URL parameters
  * - Removes XSS vectors (script tags, event handlers, etc.)
  * - Trims whitespace and removes control characters
  * - Validates data types and formats
  * - Logs suspicious input patterns
- * 
+ *
  * Applied globally to all API routes for consistent security.
  */
 
@@ -64,13 +64,13 @@ const suspiciousPatterns = [
  */
 function containsSuspiciousPattern(input: string): { suspicious: boolean; patterns: string[] } {
   const foundPatterns: string[] = [];
-  
+
   for (const pattern of suspiciousPatterns) {
     if (pattern.test(input)) {
       foundPatterns.push(pattern.source);
     }
   }
-  
+
   return {
     suspicious: foundPatterns.length > 0,
     patterns: foundPatterns,
@@ -80,10 +80,7 @@ function containsSuspiciousPattern(input: string): { suspicious: boolean; patter
 /**
  * Sanitize a single string value
  */
-function sanitizeString(
-  input: string,
-  config: SanitizationConfig
-): string {
+function sanitizeString(input: string, config: SanitizationConfig): string {
   let sanitized = input;
 
   // Trim whitespace
@@ -99,7 +96,7 @@ function sanitizeString(
   // Remove HTML/XSS vectors
   if (!config.allowHtml) {
     // Use DOMPurify to remove all HTML tags
-    sanitized = DOMPurify.sanitize(sanitized, { 
+    sanitized = DOMPurify.sanitize(sanitized, {
       ALLOWED_TAGS: [],
       ALLOWED_ATTR: [],
       KEEP_CONTENT: true,
@@ -124,11 +121,7 @@ function sanitizeString(
 /**
  * Recursively sanitize an object
  */
-function sanitizeObject(
-  obj: any,
-  config: SanitizationConfig,
-  depth: number = 0
-): any {
+function sanitizeObject(obj: any, config: SanitizationConfig, depth: number = 0): any {
   // Prevent deep recursion attacks
   if (depth > config.maxObjectDepth) {
     logger.warn("Input sanitization: Max object depth exceeded", { depth });
@@ -144,7 +137,7 @@ function sanitizeObject(
   if (typeof obj === "string") {
     const original = obj;
     const sanitized = sanitizeString(obj, config);
-    
+
     // Log if suspicious patterns detected
     if (config.logSuspiciousInput && original !== sanitized) {
       const check = containsSuspiciousPattern(original);
@@ -156,7 +149,7 @@ function sanitizeObject(
         });
       }
     }
-    
+
     return sanitized;
   }
 
@@ -174,14 +167,14 @@ function sanitizeObject(
       });
       obj = obj.slice(0, config.maxArrayLength);
     }
-    
+
     return obj.map((item: any) => sanitizeObject(item, config, depth + 1));
   }
 
   // Handle objects
   if (typeof obj === "object") {
     const sanitized: any = {};
-    
+
     for (const key in obj) {
       if (Object.prototype.hasOwnProperty.call(obj, key)) {
         // Sanitize the key itself
@@ -189,12 +182,12 @@ function sanitizeObject(
           ...config,
           maxStringLength: 100, // Keys should be short
         });
-        
+
         // Sanitize the value
         sanitized[sanitizedKey] = sanitizeObject(obj[key], config, depth + 1);
       }
     }
-    
+
     return sanitized;
   }
 
@@ -204,12 +197,10 @@ function sanitizeObject(
 
 /**
  * Input sanitization middleware
- * 
+ *
  * Sanitizes req.body, req.query, and req.params
  */
-export function inputSanitizationMiddleware(
-  customConfig?: Partial<SanitizationConfig>
-) {
+export function inputSanitizationMiddleware(customConfig?: Partial<SanitizationConfig>) {
   const config: SanitizationConfig = {
     ...defaultConfig,
     ...customConfig,
@@ -222,24 +213,24 @@ export function inputSanitizationMiddleware(
         req.body = sanitizeObject(req.body, config);
       }
 
-      // Sanitize query parameters
-      if (req.query && typeof req.query === "object") {
-        req.query = sanitizeObject(req.query, config);
-      }
-
-      // Sanitize URL parameters
-      if (req.params && typeof req.params === "object") {
-        req.params = sanitizeObject(req.params, config);
-      }
+      // Note: req.query and req.params are read-only in Express
+      // They are already parsed and validated by Express's query parser
+      // For additional validation, use route-specific validators
+      // Sanitization is primarily needed for req.body which contains user input
 
       next();
     } catch (error: any) {
       logger.error("Input sanitization middleware error", {
         error: error.message,
+        stack: error.stack,
+        errorType: error.constructor?.name,
         path: req.path,
         method: req.method,
+        body: req.body ? JSON.stringify(req.body).substring(0, 500) : undefined,
+        query: req.query ? JSON.stringify(req.query).substring(0, 500) : undefined,
+        params: req.params ? JSON.stringify(req.params).substring(0, 500) : undefined,
       });
-      
+
       // Don't block the request, but log the error
       next();
     }
@@ -285,13 +276,13 @@ export function validateEmail(email: unknown): string {
   if (typeof email !== "string") {
     throw new Error("Email must be a string");
   }
-  
+
   const sanitized = sanitizeString(email, defaultConfig);
-  
+
   if (!validator.isEmail(sanitized)) {
     throw new Error("Invalid email format");
   }
-  
+
   return sanitized.toLowerCase();
 }
 
@@ -302,13 +293,13 @@ export function validateUUID(id: unknown): string {
   if (typeof id !== "string") {
     throw new Error("ID must be a string");
   }
-  
+
   const sanitized = sanitizeString(id, defaultConfig);
-  
+
   if (!validator.isUUID(sanitized)) {
     throw new Error("Invalid UUID format");
   }
-  
+
   return sanitized;
 }
 
@@ -317,19 +308,19 @@ export function validateUUID(id: unknown): string {
  */
 export function validateInteger(value: unknown, options?: { min?: number; max?: number }): number {
   const num = parseInt(String(value), 10);
-  
+
   if (isNaN(num)) {
     throw new Error("Value must be an integer");
   }
-  
+
   if (options?.min !== undefined && num < options.min) {
     throw new Error(`Value must be at least ${options.min}`);
   }
-  
+
   if (options?.max !== undefined && num > options.max) {
     throw new Error(`Value must be at most ${options.max}`);
   }
-  
+
   return num;
 }
 
@@ -340,35 +331,31 @@ export function validateUsername(username: unknown): string {
   if (typeof username !== "string") {
     throw new Error("Username must be a string");
   }
-  
+
   const sanitized = sanitizeString(username, {
     ...defaultConfig,
     maxStringLength: 50,
   });
-  
+
   if (sanitized.length < 3) {
     throw new Error("Username must be at least 3 characters");
   }
-  
+
   if (sanitized.length > 50) {
     throw new Error("Username must be at most 50 characters");
   }
-  
+
   // Allow alphanumeric, underscore, hyphen, and dot
   if (!/^[a-zA-Z0-9._-]+$/.test(sanitized)) {
     throw new Error("Username can only contain letters, numbers, dots, underscores, and hyphens");
   }
-  
+
   return sanitized;
 }
 
 /**
  * Export sanitization utilities for use in controllers
  */
-export {
-  sanitizeString,
-  sanitizeObject,
-  containsSuspiciousPattern,
-};
+export { sanitizeString, sanitizeObject, containsSuspiciousPattern };
 
 export default inputSanitizationMiddleware;

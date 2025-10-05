@@ -241,3 +241,63 @@ export const validateSessionLight = async (req: Request, res: Response) => {
     return (res as any).status(200).json({ success: false });
   }
 };
+
+/**
+ * Invalidate all sessions for a specific user
+ */
+export const invalidateUserSessions = async (req: Request, res: Response) => {
+  try {
+    const { userId } = (req as any).params;
+
+    if (!userId) {
+      throw new ValidationError("User ID is required");
+    }
+
+    // Import Session model and SessionService
+    const { Session } = await import("../../../models/index.js");
+    const { SessionService } = await import("../services/session/index.js");
+
+    // Find all active sessions for the user
+    const sessions = await Session.findAll({
+      where: {
+        user_id: userId,
+        is_active: true,
+      },
+      attributes: ["id", "token_hash", "user_id"],
+    });
+
+    if (sessions.length === 0) {
+      return sendSuccess(res, { invalidatedCount: 0 }, "No active sessions found for user");
+    }
+
+    // Deactivate all sessions
+    let invalidatedCount = 0;
+    for (const session of sessions) {
+      try {
+        await SessionService.deactivateSession(session.id);
+        invalidatedCount++;
+      } catch (err: any) {
+        logger.error(`Failed to deactivate session ${session.id}: ${err.message}`);
+      }
+    }
+
+    // Invalidate all user caches
+    await SessionService.invalidateUserCaches(userId);
+
+    // Disconnect all user sockets
+    await SessionService.disconnectUserSockets(userId, "ALL_SESSIONS_INVALIDATED");
+
+    logger.info(`Invalidated ${invalidatedCount} sessions for user ${userId}`);
+
+    return sendSuccess(
+      res,
+      { invalidatedCount, totalSessions: sessions.length },
+      "User sessions invalidated successfully",
+    );
+  } catch (error: any) {
+    if (error instanceof ValidationError) {
+      throw error;
+    }
+    throw createControllerError(error, "Failed to invalidate user sessions");
+  }
+};

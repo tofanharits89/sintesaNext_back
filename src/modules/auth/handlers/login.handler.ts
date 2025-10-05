@@ -205,9 +205,37 @@ export class LoginHandler {
       );
 
       await transaction.commit();
+      
+      const tokenHash = crypto.createHash("sha256").update(accessTokenResult.token).digest("hex");
+      
       logger.info(
-        `[Login] ATOMIC transaction committed successfully. New session: ${newSession.id}`,
+        `[Login] ========== SESSION CREATED SUCCESSFULLY ==========`,
+        {
+          sessionId: newSession.id,
+          userId: user.id,
+          username: user.username,
+          isActive: newSession.is_active,
+          expiresAt: newSession.expires_at,
+          tokenHash: tokenHash.substring(0, 12) + '...',
+          deviceFingerprint: deviceInfo.fingerprint,
+          timestamp: new Date().toISOString(),
+        }
       );
+
+      // Verify session was actually created in DB
+      const verifySession = await (Session as any).findByPk(newSession.id, {
+        attributes: ["id", "is_active", "user_id", "token_hash"],
+      });
+      
+      logger.info(`[Login] Session verification in DB:`, {
+        found: !!verifySession,
+        sessionId: verifySession?.id,
+        isActive: verifySession?.is_active,
+        isActiveType: typeof verifySession?.is_active,
+        tokenHashMatch: verifySession?.token_hash === tokenHash,
+        tokenHashDB: verifySession?.token_hash?.substring(0, 12) + '...',
+        tokenHashExpected: tokenHash.substring(0, 12) + '...',
+      });
 
       // Clear cache for invalidated sessions
       await this.clearInvalidatedSessionsCache(user.id, existingSessions);

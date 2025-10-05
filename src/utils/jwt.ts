@@ -72,7 +72,8 @@ export class JWTError extends Error {
   }
 }
 
-const CONFIG = {
+// Lazy config getter to ensure environment variables are loaded first
+const getConfig = () => ({
   ACCESS_SECRET: process.env.JWT_SECRET as jwt.Secret,
   REFRESH_SECRET: process.env.JWT_REFRESH_SECRET as jwt.Secret,
   ISSUER: process.env.JWT_ISSUER || "sintesa-backend",
@@ -80,7 +81,15 @@ const CONFIG = {
   // Use enterprise-grade session config: 30 minutes access, 7 days refresh
   ACCESS_EXPIRY: process.env.JWT_EXPIRES_IN || `${sessionConfig.accessTokenTTL}s`,
   REFRESH_EXPIRY: process.env.JWT_REFRESH_EXPIRES_IN || `${sessionConfig.refreshTokenTTL}s`,
-} as const;
+});
+
+// Use getter for CONFIG to always get fresh values
+const CONFIG = new Proxy({} as any, {
+  get(target, prop) {
+    const config = getConfig();
+    return config[prop as keyof ReturnType<typeof getConfig>];
+  }
+});
 
 // ENTERPRISE BEST PRACTICE: Validate JWT secrets on startup
 // Minimum 256-bit (32 characters) for cryptographic security

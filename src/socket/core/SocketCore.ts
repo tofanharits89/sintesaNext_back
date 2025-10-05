@@ -1,10 +1,10 @@
 import { Server, Socket } from "socket.io";
-import { verifyAccessToken } from "../../utils/jwt.js";
 import { User } from "../../models/index.js";
 import { SessionService } from "../../services/sessionService.js";
 import logger from "../../config/logger.js";
 import { ConnectionManager } from "./ConnectionManager.js";
 import { SOCKET_EVENTS } from "../../shared/socket-events.js";
+import { setupLegacyAuthenticationMiddleware } from "../middleware/socketAuthMiddleware.js";
 
 // Local minimal type definitions to avoid missing external type module
 type UserInfo = {
@@ -148,205 +148,19 @@ export class SocketCore {
   }
 
   /**
-   * Setup authentication middleware
+   * Setup authentication middleware (simplified)
    * @private
    */
   private _setupAuthenticationMiddleware(): void {
     if (!this.io) {
       throw new Error("Socket.IO server not initialized");
     }
-    this.io.use(async (socket: AuthenticatedSocket, next) => {
-      const startTime = Date.now();
 
-      try {
-        // Enhanced connection logging
-        logger.info(`[Socket Auth] Connection attempt`, {
-          socketId: socket.id,
-          address: socket.handshake.address,
-          origin: socket.handshake.headers.origin,
-          userAgent: socket.handshake.headers['user-agent']?.substring(0, 100),
-          hasCookies: !!socket.handshake.headers.cookie,
-          hasAuth: !!socket.handshake.auth?.token,
-          transport: socket.conn.transport.name,
-        });
-
-        logger.debug(`Authentication attempt for socket ${socket.id}`);
-
-        // Extract token from socket handshake
-        const token = this._extractAuthToken(socket);
-        if (!token) {
-          this._reportAuthError(socket, next, "NO_TOKEN", "Authentication token not provided");
-          return;
-        }
-
-        // SECURITY: Do not allow expired tokens - force proper token refresh
-        let payload: any;
-
-        try {
-          const verification = await verifyAccessToken(token);
-          payload = verification.payload;
-        } catch (error: any) {
-          // All JWT errors should result in authentication failure
-          // This includes expired tokens, invalid signatures, malformed tokens, etc.
-          logger.warn(`[Socket Auth] JWT verification failed`, {
-            socketId: socket.id,
-            error: error.message,
-            errorType: error.name,
-            address: socket.handshake.address,
-          });
-
-          // Categorize error for better client handling
-          if (error.message?.includes('expired') || error.name === 'TokenExpiredError') {
-            this._reportAuthError(socket, next, "TOKEN_EXPIRED", "Access token has expired. Please refresh your token.");
-          } else if (error.message?.includes('signature') || error.name === 'JsonWebTokenError') {
-            this._reportAuthError(socket, next, "INVALID_SIGNATURE", "Invalid token signature.");
-          } else {
-            this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token.");
-          }
-          return;
-        }
-
-        if (!payload || !payload.userId) {
-          this._reportAuthError(socket, next, "INVALID_TOKEN", "Invalid authentication token");
-          return;
-        }
-
-        const deviceFingerprint = typeof payload?.fingerprint === "string" ? payload.fingerprint : undefined;
-
-        // Check if session exists and is valid (use existing service)
-        const session: any = await SessionService.getSessionByToken(token, {
-          deviceFingerprint,
-        });
-        if (!session) {
-          this._reportAuthError(socket, next, "SESSION_EXPIRED", "Session expired or invalid");
-          return;
-        }
-
-        // Get user (prefer included session user)
-        const user = session.user || (await User.findByPk(payload.userId));
-        if (!user) {
-          this._reportAuthError(socket, next, "USER_NOT_FOUND", "User not found");
-          return;
-        }
-
-        // Check user status
-        if (user.status !== "active") {
-          this._reportAuthError(socket, next, "USER_INACTIVE", "User account is not active");
-          return;
-        }
-
-        if (deviceFingerprint && session.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
-          this._reportAuthError(socket, next, "FINGERPRINT_MISMATCH", "Device fingerprint mismatch");
-          return;
-        }
-
-        // Attach user data to socket
-        socket.user = {
-          id: user.id,
-          username: user.username,
-          name: user.name,
-          role: user.role,
-          kanwil: user.kanwil,
-          kppn: user.kppn,
-          status: user.status,
-        };
-        socket.token = token;
-
-        const authDuration = Date.now() - startTime;
-
-        // Enhanced success logging
-        logger.info(`[Socket Auth] Authentication successful`, {
-          socketId: socket.id,
-          userId: user.id,
-          username: user.username,
-          role: user.role,
-          durationMs: authDuration,
-        });
-
-        logger.debug(`Authentication successful for ${user.username} (${socket.id})`);
-        next();
-      } catch (error) {
-        const authDuration = Date.now() - startTime;
-
-        // Enhanced error logging
-        logger.error(`[Socket Auth] Authentication failed`, {
-          socketId: socket.id,
-          error: (error as Error).message,
-          errorType: (error as Error).constructor.name,
-          durationMs: authDuration,
-          address: socket.handshake.address,
-          origin: socket.handshake.headers.origin,
-        });
-
-        logger.error(`Authentication error for socket ${socket.id}: ${(error as Error).message}`);
-        this._reportAuthError(socket, next, "AUTH_ERROR", "Authentication failed");
-      }
-    });
+    // Use the simplified authentication middleware
+    setupLegacyAuthenticationMiddleware(this.io, this.connectionManager);
   }
 
-  /**
-   * Report authentication error
-   * @param socket - Socket instance
-   * @param next - Next function
-   * @param code - Error code
-   * @param message - Error message
-   * @private
-   */
-  private _reportAuthError(socket: AuthenticatedSocket, next: (err?: Error) => void, code: string, message: string): void {
-    const error = new Error(message) as any;
-    error.code = code;
-    error.data = { code, message };
-
-    socket.emit("auth:error", {
-      success: false,
-      error: { code, message },
-      timestamp: new Date().toISOString(),
-    });
-
-    logger.warn(`Authentication failed for socket ${socket.id}: ${code} - ${message}`);
-    next(error);
-  }
-
-  /**
-   * Extract authentication token from socket handshake
-   * @param socket - Socket instance
-   * @returns Authentication token or null
-   * @private
-   */
-  private _extractAuthToken(socket: AuthenticatedSocket): string | null {
-    // Try to get token from auth object first
-    if (socket.handshake.auth?.token) {
-      return socket.handshake.auth.token;
-    }
-
-    // Try to get token from Authorization header (Bearer)
-    const authz = socket.handshake.headers?.authorization || socket.handshake.headers?.Authorization;
-    if (typeof authz === "string" && authz.toLowerCase().startsWith("bearer ")) {
-      const bearer = authz.slice(7).trim();
-      if (bearer) return bearer;
-    }
-
-    // Try to get token from cookies
-    const cookies = socket.handshake.headers.cookie;
-    if (cookies) {
-      const tokenCookieNames = ["accessToken", "access_token", "token", "authToken", "auth_token"];
-
-      for (const cookieName of tokenCookieNames) {
-        const match = cookies.match(new RegExp(`${cookieName}=([^;]+)`));
-        if (match) {
-          return decodeURIComponent(match[1]);
-        }
-      }
-    }
-
-    // Explicitly ignore query-string tokens for security hardening
-    if (socket.handshake.query?.token) {
-      logger.warn("[SocketAuth] Token supplied via query string is not allowed; ignoring.");
-    }
-
-    return null;
-  }
-
+  
   /**
    * Setup connection handling
    * @private
@@ -362,22 +176,17 @@ export class SocketCore {
       try {
         logger.info(`User connected: ${user.username} (${socket.id})`);
 
-        // Setup event handlers BEFORE joining rooms and broadcasting
-        this._setupBasicEventHandlers(socket, user);
-        this._setupSpecializedHandlers(socket, user);
-
-        // Register handshake handling and timeout immediately to avoid race conditions
-        // where the client emits "handshake:request" right after connect but the server
-        // hasn't registered the handler yet.
+        // CRITICAL: Setup handshake handling FIRST to prevent race conditions
+        // This ensures the server can handle "handshake:request" immediately
         this._setupHandshakeHandling(socket, user);
 
-        // Update session activity
-        await this._updateSocketSessionActivity(socket);
+        // Setup basic event handlers next (ping, disconnect, etc.)
+        this._setupBasicEventHandlers(socket, user);
 
-        // Track socket connection in session
-        await this._trackSocketConnection(socket, user);
+        // Setup specialized handlers (messaging, notifications, etc.)
+        this._setupSpecializedHandlers(socket, user);
 
-        // Check connection state and handle errors
+        // Validate connection state and handle errors early
         if (!this._validateConnectionState(socket, user)) {
           return;
         }
@@ -388,13 +197,19 @@ export class SocketCore {
         // Join user-specific room
         await this._joinUserRoom(socket, user);
 
+        // Update session activity
+        await this._updateSocketSessionActivity(socket, user);
+
+        // Track socket connection in session
+        await this._trackSocketConnection(socket, user);
+
         // Enrich with geolocation if available
         this._enrichWithGeolocation(socket, user);
 
         // Deliver any pending notifications
         await this._deliverPendingNotifications(socket, user);
 
-        // Signal that all handlers are ready - CRITICAL for race condition fix
+        // Signal that all handlers are ready - now that setup is complete
         socket.emit(SOCKET_EVENTS.SERVER_READY, {
           timestamp: Date.now(),
           serverId: socket.id,
@@ -587,51 +402,47 @@ export class SocketCore {
   }
 
   /**
-   * Update session activity for socket events
+   * Update session activity for socket events (simplified)
+   * Now that authentication happens at engine level, we just update activity by user ID
    * @param socket - Socket instance
+   * @param user - User data
    * @private
    */
-  private async _updateSocketSessionActivity(socket: AuthenticatedSocket): Promise<void> {
+  private async _updateSocketSessionActivity(socket: AuthenticatedSocket, user: UserInfo): Promise<void> {
     try {
-      const token = this._extractAuthToken(socket);
-      if (token) {
-        await SessionService.updateSessionActivity(token);
-      }
+      // Update activity by user ID since we no longer have direct token access
+      await SessionService.updateSessionActivityByUser(user.id);
+      logger.debug(`Updated session activity for ${user.username} (${user.id})`);
     } catch (error) {
       logger.debug(`Failed to update session activity: ${(error as Error).message}`);
     }
   }
 
   /**
-   * Track socket connection in session
+   * Track socket connection in session (simplified)
    * @param socket - Socket instance
    * @param user - User data
    * @private
    */
   private async _trackSocketConnection(socket: AuthenticatedSocket, user: UserInfo): Promise<void> {
     try {
-      const token = this._extractAuthToken(socket);
-      if (token) {
-        await SessionService.trackSocketConnection(token, socket.id);
-        logger.debug(`Tracked socket connection for ${user.username} (${socket.id})`);
-      }
+      await SessionService.trackSocketConnectionByUser(user.id, socket.id);
+      logger.debug(`Tracked socket connection for ${user.username} (${socket.id})`);
     } catch (error) {
       logger.debug(`Failed to track socket connection: ${(error as Error).message}`);
     }
   }
 
   /**
-   * Track socket disconnection in session
+   * Track socket disconnection in session (simplified)
    * @param socket - Socket instance
+   * @param user - User data
    * @private
    */
-  private async _trackSocketDisconnection(socket: AuthenticatedSocket): Promise<void> {
+  private async _trackSocketDisconnection(socket: AuthenticatedSocket, user: UserInfo): Promise<void> {
     try {
-      const token = this._extractAuthToken(socket);
-      if (token) {
-        await SessionService.trackSocketDisconnection(token);
-        logger.debug(`Tracked socket disconnection for socket ${socket.id}`);
-      }
+      await SessionService.trackSocketDisconnectionByUser(user.id);
+      logger.debug(`Tracked socket disconnection for ${user.username} (${socket.id})`);
     } catch (error) {
       logger.debug(`Failed to track socket disconnection: ${(error as Error).message}`);
     }
@@ -648,7 +459,7 @@ export class SocketCore {
     socket.on("ping", async (callback) => {
       try {
         // Update session activity on heartbeat
-        await this._updateSocketSessionActivity(socket);
+        await this._updateSocketSessionActivity(socket, user);
 
         // Update connection manager activity
         this.connectionManager!.updateUserActivity(user.id);
@@ -686,7 +497,7 @@ export class SocketCore {
     socket.on("session:refresh", async (callback) => {
       try {
         // Update session activity
-        await this._updateSocketSessionActivity(socket);
+        await this._updateSocketSessionActivity(socket, user);
 
         // Get current session info
         const sessionInfo = {
@@ -724,7 +535,7 @@ export class SocketCore {
     socket.on("users:get-online", async () => {
       try {
         // Update session activity
-        await this._updateSocketSessionActivity(socket);
+        await this._updateSocketSessionActivity(socket, user);
 
         if (!this.connectionManager!.checkRateLimit(socket.id, "users:get-online")) {
           socket.emit(
@@ -752,12 +563,12 @@ export class SocketCore {
         logger.info(`User disconnected: ${user.username} (${socket.id}), reason: ${reason}`);
 
         // Update session activity on disconnection (final activity update)
-        this._updateSocketSessionActivity(socket).catch((error) => {
+        this._updateSocketSessionActivity(socket, user).catch((error) => {
           logger.warn(`Failed to update session activity on disconnection: ${(error as Error).message}`);
         });
 
         // Track socket disconnection in session
-        this._trackSocketDisconnection(socket).catch((error) => {
+        this._trackSocketDisconnection(socket, user).catch((error) => {
           logger.warn(`Failed to track socket disconnection: ${(error as Error).message}`);
         });
 

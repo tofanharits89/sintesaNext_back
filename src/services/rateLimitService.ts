@@ -726,5 +726,13 @@ export class AdvancedRateLimiter {
   }
 }
 
-// Singleton instance
-export const rateLimiter = new AdvancedRateLimiter();
+// Lazy singleton instance to ensure environment variables are loaded first
+let _rateLimiter: AdvancedRateLimiter | null = null;
+export const rateLimiter = new Proxy({} as AdvancedRateLimiter, {
+  get(target, prop) {
+    if (!_rateLimiter) {
+      _rateLimiter = new AdvancedRateLimiter();
+    }
+    return (_rateLimiter as any)[prop];
+  }
+});

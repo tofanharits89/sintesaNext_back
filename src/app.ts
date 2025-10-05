@@ -5,7 +5,7 @@ import { baseHelmet } from "./config/security.js";
 import morgan from "morgan";
 import dotenv from "dotenv";
 import cookieParser from "cookie-parser";
-import csrf from "csurf";
+import { doubleCsrf } from "csrf-csrf";
 import compression from "compression";
 
 // Import configurations
@@ -49,8 +49,7 @@ import dashboardRoutes from "./routes/dashboardRoutes.js";
 import supplierAnalyticsRoutes from "./routes/supplierAnalyticsRoutes.js";
 import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
 
-// Load environment variables (quiet to suppress console tips)
-dotenv.config({ quiet: true });
+// Note: dotenv is loaded in server.ts before this module is imported
 
 // Factory to create and configure the Express app
 function createApp(
@@ -58,10 +57,10 @@ function createApp(
   beforeSecurity?: (app: express.Express) => void,
   append?: (app: express.Express) => void,
 ) {
+  // Validate environment variables
+  validateSecrets();
   
-// Validate environment variables
-validateSecrets();
-const app = express();
+  const app = express();
 
 // Configuration
 const API_PREFIX = process.env.API_PREFIX || "/api/v1";
@@ -175,38 +174,55 @@ if (NODE_ENV === "production") {
 }
   
 
-// CSRF Protection - use cookie-based tokens
-// IMPORTANT: use a separate httpOnly cookie to store the CSRF secret (e.g., "_csrf")
-// and expose the actual token to the browser via a different readable cookie ("XSRF-TOKEN").
-// Using the same cookie name for both will overwrite the secret and cause EBADCSRFTOKEN errors.
+// CSRF Protection - use double-submit cookie pattern with csrf-csrf
 // SECURITY FIX (Issue #9): Enable CSRF in development to catch bugs early
-// Only disable in test environment for automated testing
-const SHOULD_USE_CSRF = NODE_ENV !== "test";
+// Only disable in test environment or when explicitly disabled via CSRF_ENABLED=false
+const SHOULD_USE_CSRF = NODE_ENV !== "test" && process.env.CSRF_ENABLED !== "false";
 const csrfCookieSecure = process.env.COOKIE_SECURE === "true" ? true : 
                          process.env.COOKIE_SECURE === "false" ? false : 
                          false;
 const csrfCookieSameSite = (process.env.COOKIE_SAME_SITE as any) || "lax";
 
+// Initialize csrf-csrf with double-submit cookie configuration
+// Note: csrf-csrf uses two cookies:
+// 1. An httpOnly cookie (cookieName) to store the signed token - not readable by JS
+// 2. The token itself is returned and should be sent in the x-csrf-token header
+// We'll also set it in XSRF-TOKEN cookie for frontend compatibility
+const {
+  generateCsrfToken, // Used to generate a CSRF token
+  doubleCsrfProtection, // Middleware to validate CSRF tokens
+} = doubleCsrf({
+  getSecret: () => process.env.CSRF_SECRET || "default-csrf-secret-change-in-production",
+  getSessionIdentifier: (req) => req.sessionID || "",
+  cookieName: csrfCookieSecure ? "__Host-psifi.x-csrf-token" : "psifi.x-csrf-token",
+  cookieOptions: {
+    httpOnly: true,
+    sameSite: csrfCookieSameSite,
+    secure: csrfCookieSecure,
+    path: "/",
+  },
+  size: 64,
+  ignoredMethods: ["GET", "HEAD", "OPTIONS"],
+  getCsrfTokenFromRequest: (req) => req.headers["x-csrf-token"] as string,
+});
+
 const csrfProtection: RequestHandler = SHOULD_USE_CSRF
-  ? (csrf({
-      cookie: {
-        key: "_csrf", // secret storage cookie (httpOnly)
-        httpOnly: true,
-        sameSite: csrfCookieSameSite,
-        secure: csrfCookieSecure,
-      },
-    }) as unknown as RequestHandler)
+  ? (doubleCsrfProtection as unknown as RequestHandler)
   : ((req: Request, _res: Response, next: NextFunction) => next());
 
 // Expose a route to fetch CSRF token for the frontend (no cache for security)
-app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, async (req: Request & { csrfToken?: () => string }, res: Response) => {
+app.get(`${API_PREFIX}/csrf-token`, noCache(), async (req: Request, res: Response) => {
   try {
     // In tests, provide a stable dummy token to keep integration tests simple
-    const token = SHOULD_USE_CSRF ? req.csrfToken?.() : "test-csrf-token";
-    if (token) {
+    const token = SHOULD_USE_CSRF ? generateCsrfToken(req, res) : "test-csrf-token";
+    
+    // Also set the token in XSRF-TOKEN cookie for frontend compatibility
+    // This cookie is readable by JavaScript (not httpOnly) so the frontend can access it
+    if (token && SHOULD_USE_CSRF) {
       const { getCSRFTokenCookieOptions } = await import("./config/cookies.js");
       res.cookie("XSRF-TOKEN", token, getCSRFTokenCookieOptions());
     }
+    
     res.status(200).json({ success: true, token });
   } catch (e) {
     res.status(500).json({ success: false, message: "Failed to generate CSRF token" });
@@ -217,15 +233,16 @@ app.get(`${API_PREFIX}/csrf-token`, noCache(), csrfProtection, async (req: Reque
 app.post(`${API_PREFIX}/csp-report`, express.json({ type: 'application/csp-report' }), cspReportHandler);
 
 // Health check endpoint with caching (before CSRF protection)
-app.get("/health", (req: Request, res: Response) => {
-  // Health endpoint accessed
+const healthHandler = (req: Request, res: Response) => {
   res.status(200).json({
     status: "healthy",
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     environment: NODE_ENV,
   });
-});
+};
+app.get("/health", healthHandler);
+app.get("/api/health", healthHandler);
 
 // Liveness probe - light-weight, no external deps
 app.get("/healthz", (req: Request, res: Response) => {
@@ -332,11 +349,15 @@ if (!API_PREFIX.startsWith("/api")) {
 }
 
 // Middleware to ensure CSRF token cookie is set for each request
-app.use(async (req: Request & { csrfToken?: () => string }, res: Response, next: NextFunction) => {
+app.use(async (req: Request, res: Response, next: NextFunction) => {
   try {
     // Only generate CSRF token if CSRF protection is enabled
     if (SHOULD_USE_CSRF) {
-      const token = req.csrfToken?.();
+      // Generate token - csrf-csrf automatically sets the httpOnly cookie
+      const token = generateCsrfToken(req, res, { overwrite: false });
+      
+      // Also set the token in XSRF-TOKEN cookie for frontend compatibility
+      // This allows the frontend to read the token from cookies
       if (token) {
         const { getCSRFTokenCookieOptions } = await import("./config/cookies.js");
         res.cookie("XSRF-TOKEN", token, getCSRFTokenCookieOptions());
@@ -436,7 +457,16 @@ if (NODE_ENV !== "test") {
   return app;
 }
 
-// Default app instance to preserve existing imports/behavior
-const app = createApp();
+// Lazy default app instance to preserve existing imports/behavior
+// This ensures environment variables are loaded before app creation
+let _app: express.Express | null = null;
+const app = new Proxy({} as express.Express, {
+  get(target, prop) {
+    if (!_app) {
+      _app = createApp();
+    }
+    return (_app as any)[prop];
+  }
+});
 
 export { app, createApp };

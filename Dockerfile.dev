@@ -11,15 +11,10 @@ COPY package*.json ./
 RUN npm ci
 
 # Create logs directory and set permissions
-RUN mkdir -p /app/logs
+RUN mkdir -p /app/logs /app/uploads
 
-# Create non-root user for security
-RUN addgroup -g 1001 -S nodejs
-RUN adduser -S backend -u 1001
-
-# Change ownership of the app directory
-RUN chown -R backend:nodejs /app
-USER backend
+# Run as root in development to avoid permission issues with volume mounts
+# In production, use a non-root user
 
 # Expose port
 EXPOSE 88

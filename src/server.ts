@@ -1,9 +1,27 @@
-import { helmetWithCSP } from "./config/security.js";
+// Load environment variables FIRST before any other imports
 import dotenv from "dotenv";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+// Priority: .env.local > .env.dev > .env
+const envFile = process.env.ENV_FILE || '.env.local';
+const envPath = join(__dirname, '..', envFile);
+const result = dotenv.config({ path: envPath });
+
+
+
+// Fallback to .env if specific file doesn't exist
+if (result.error) {
+  dotenv.config({ path: join(__dirname, '..', '.env') });
+}
+
+// Now import everything else after env is loaded
+import { helmetWithCSP } from "./config/security.js";
 import { createServer } from "http";
 import { createServer as createNetServer } from "net";
-import { fileURLToPath } from "url";
-import { dirname } from "path";
 
 // Import configurations
 import logger from "./config/logger.js";
@@ -28,12 +46,6 @@ import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
 // Import Socket.IO handlers
 import { initializeSocket } from "./socket/socket.handlers.js";
 import { sessionCache } from "./services/redisCache.js";
-
-// Load environment variables (quiet to suppress console tips)
-dotenv.config({ quiet: true });
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 // Build Express app via app builder, injecting server-specific middleware and routes
 const app = createApp(
@@ -187,7 +199,16 @@ const initializeApp = async () => {
     }
 
     // Start server with error handling
-    server.listen(serverPort, () => {
+    // Bind to 0.0.0.0 to accept connections from outside the container
+    server.on('error', (error: any) => {
+      logger.error(`Server error: ${error.message}`, { error: error.stack, code: error.code });
+      if (error.code === 'EADDRINUSE') {
+        logger.error(`Port ${serverPort} is already in use`);
+      }
+      process.exit(1);
+    });
+    
+    server.on('listening', () => {
       logger.info(`Server is running on port ${serverPort}`);
       logger.info(`API available at http://localhost:${serverPort}${API_PREFIX}`);
       logger.info(`WebSocket server is ready`);
@@ -214,22 +235,21 @@ const initializeApp = async () => {
         logger.info("   - user/user123 (User Lainnya)");
       }
     });
-
-    // Handle server listen errors
-    server.on("error", (error: any) => {
-      if (error.code === "EADDRINUSE") {
-        logger.error(`Port ${serverPort} is already in use`);
-        process.exit(1);
-      } else {
-        logger.error(`Server error: ${error.message}`);
-        process.exit(1);
-      }
-    });
+    
+    // Start listening
+    server.listen(serverPort, '0.0.0.0');
+    logger.info(`Attempting to bind server to 0.0.0.0:${serverPort}...`);
   } catch (error: any) {
     logger.error(`Failed to initialize application: ${error.message}`);
     process.exit(1);
   }
 };
+
+// Handle server errors (moved outside initializeApp)
+server.on("error", (error: any) => {
+  if (false) {
+  }
+});
 
 // Handle graceful shutdown
 process.on("SIGTERM", () => {
