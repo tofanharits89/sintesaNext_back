@@ -43,6 +43,10 @@ export class SessionService {
     return SessionManager.updateSessionActivity(tokenOrHash);
   }
 
+  static async updateSessionActivityByUser(userId: string) {
+    return SessionManager.updateSessionActivityByUser(userId);
+  }
+
   static async deactivateSession(sessionId: string) {
     return SessionManager.deactivateSession(sessionId);
   }
@@ -51,8 +55,16 @@ export class SessionService {
     return SessionManager.trackSocketConnection(tokenOrHash, socketId);
   }
 
+  static async trackSocketConnectionByUser(userId: string, socketId: string) {
+    return SessionManager.trackSocketConnectionByUser(userId, socketId);
+  }
+
   static async trackSocketDisconnection(tokenOrHash: string) {
     return SessionManager.trackSocketDisconnection(tokenOrHash);
+  }
+
+  static async trackSocketDisconnectionByUser(userId: string) {
+    return SessionManager.trackSocketDisconnectionByUser(userId);
   }
 
   static async getActiveSocketSessions() {

@@ -169,9 +169,8 @@ class RedisCache {
       });
 
       this.redisClient.on('error', (error: Error) => {
-        logger.error('[RedisCache] Redis connection error:', error.message);
+        logger.error(`[RedisCache] Redis connection error: ${error.message}`, { error: error.stack });
         this.isRedisConnected = false;
-        this.handleConnectionError();
       });
 
       this.redisClient.on('close', () => {
@@ -187,7 +186,7 @@ class RedisCache {
       await this.redisClient.connect();
       
     } catch (error: any) {
-      logger.error('[RedisCache] Failed to initialize Redis:', error.message);
+      logger.error(`[RedisCache] Failed to initialize Redis: ${error.message}`, { error: error.stack });
       this.handleConnectionError();
     }
   }
@@ -671,42 +670,84 @@ class RedisCache {
   }
 }
 
-// Create singleton instances for different use cases with optimized compression settings
-export const dashboardCache = new RedisCache({ 
-  stdTTL: 300, // 5 minutes
-  compressionThreshold: 1024, // 1KB - lower threshold for better performance
-  enableCompression: true,
-  checkperiod: 60 // Check for expired entries every minute
-}); 
+// Lazy initialization to ensure environment variables are loaded first
+let _dashboardCache: RedisCache | null = null;
+let _transferCache: RedisCache | null = null;
+let _sessionCache: RedisCache | null = null;
+let _authCache: RedisCache | null = null;
 
-export const transferCache = new RedisCache({ 
-  stdTTL: 300, // 5 minutes
-  compressionThreshold: 1024, // 1KB - transfer data varies in size
-  enableCompression: true
-});  
-
-export const sessionCache = new RedisCache({ 
-  stdTTL: 3600, // 1 hour for better performance
-  compressionThreshold: 1024, // 1KB - optimized threshold
-  enableCompression: true
+export const dashboardCache = new Proxy({} as RedisCache, {
+  get(target, prop) {
+    if (!_dashboardCache) {
+      _dashboardCache = new RedisCache({ 
+        stdTTL: 300, // 5 minutes
+        compressionThreshold: 1024, // 1KB - lower threshold for better performance
+        enableCompression: true,
+        checkperiod: 60 // Check for expired entries every minute
+      });
+    }
+    return (_dashboardCache as any)[prop];
+  }
 });
 
-export const authCache = new RedisCache({ 
-  stdTTL: 300, // 5 minutes for stable sessions
-  compressionThreshold: 2048, // 2KB - avoid compression overhead for small auth data
-  enableCompression: true
+export const transferCache = new Proxy({} as RedisCache, {
+  get(target, prop) {
+    if (!_transferCache) {
+      _transferCache = new RedisCache({ 
+        stdTTL: 300, // 5 minutes
+        compressionThreshold: 1024, // 1KB - transfer data varies in size
+        enableCompression: true
+      });
+    }
+    return (_transferCache as any)[prop];
+  }
+});
+
+export const sessionCache = new Proxy({} as RedisCache, {
+  get(target, prop) {
+    if (!_sessionCache) {
+      _sessionCache = new RedisCache({ 
+        stdTTL: 3600, // 1 hour for better performance
+        compressionThreshold: 1024, // 1KB - optimized threshold
+        enableCompression: true
+      });
+    }
+    return (_sessionCache as any)[prop];
+  }
+});
+
+export const authCache = new Proxy({} as RedisCache, {
+  get(target, prop) {
+    if (!_authCache) {
+      _authCache = new RedisCache({ 
+        stdTTL: 300, // 5 minutes for stable sessions
+        compressionThreshold: 2048, // 2KB - avoid compression overhead for small auth data
+        enableCompression: true
+      });
+    }
+    return (_authCache as any)[prop];
+  }
 });
 
 // Export a Redis instance for services that need direct Redis access
 // (e.g., distributed locks, token versioning)
-export const redis = new (Redis as any)(
-  process.env.REDIS_URL || 'redis://localhost:6379',
-  {
-    retryDelayOnFailover: 100,
-    maxRetriesPerRequest: 3,
-    enableReadyCheck: true,
-    lazyConnect: false,
+// Use lazy initialization to ensure env vars are loaded
+let _redis: any = null;
+export const redis = new Proxy({} as any, {
+  get(target, prop) {
+    if (!_redis) {
+      _redis = new (Redis as any)(
+        process.env.REDIS_URL || 'redis://localhost:6379',
+        {
+          retryDelayOnFailover: 100,
+          maxRetriesPerRequest: 3,
+          enableReadyCheck: true,
+          lazyConnect: false,
+        }
+      );
+    }
+    return _redis[prop];
   }
-);
+});
 
 export default RedisCache;

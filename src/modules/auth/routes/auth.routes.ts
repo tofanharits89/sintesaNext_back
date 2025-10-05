@@ -7,6 +7,7 @@ import {
   verifyToken,
   verifyAuthFast,
   validateSessionLight,
+  invalidateUserSessions,
 } from '../controllers/auth.controller.js';
 import { logoutImproved } from '../../../controllers/auth.controller.improved.js';
 import { authenticate, optionalAuthenticate, logoutAuthenticate } from '../../../middleware/auth.js';
@@ -67,6 +68,9 @@ router.get("/me", noCache(), authenticate, asyncHandler(getMe));
 router.get("/verify", noCache(), authenticate, asyncHandler(verifyToken));
 // Fast auth verification with cache (no middleware auth required)
 router.get("/verify-fast", noCache(), asyncHandler(verifyAuthFast));
+
+// Admin route to invalidate all sessions for a user
+router.post("/invalidate-user-sessions/:userId", noCache(), authenticate, asyncHandler(invalidateUserSessions));
 
 // Debug endpoint to help diagnose cookie issues (development only)
 router.get("/debug-cookies", noCache(), async (req: any, res: any) => {

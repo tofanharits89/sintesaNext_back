@@ -525,16 +525,25 @@ const backgroundTokenRefresh = async (refreshToken: string, res: Response, req?:
     
     // STANDARDIZE: Use centralized cookie configuration to avoid attribute mismatch
     const { getAccessTokenCookieOptions, getRefreshTokenCookieOptions } = await import("../config/cookies.js");
-    res.cookie("accessToken", newAccess.token, getAccessTokenCookieOptions());
-    res.cookie("refreshToken", newRefresh.token, getRefreshTokenCookieOptions());
+    
+    // CRITICAL FIX: Only set cookies if response hasn't been sent yet
+    if (!res.headersSent) {
+      res.cookie("accessToken", newAccess.token, getAccessTokenCookieOptions());
+      res.cookie("refreshToken", newRefresh.token, getRefreshTokenCookieOptions());
+      
+      logger.info("Background token refresh completed - cookies set", {
+        refreshKey: refreshKey.substring(0, 8) + "...",
+        sessionId: refreshSession?.id
+      });
+    } else {
+      logger.debug("Background token refresh completed but response already sent - cookies not set", {
+        refreshKey: refreshKey.substring(0, 8) + "...",
+        sessionId: refreshSession?.id
+      });
+    }
     
     // Update cooldown time
     lastRefreshTimes.set(refreshKey, now);
-
-    logger.info("Background token refresh completed", {
-      refreshKey: refreshKey.substring(0, 8) + "...",
-      sessionId: refreshSession?.id
-    });
   } catch (error: any) {
     logger.warn(`Background token refresh failed: ${error.message}`, {
       refreshKey: refreshKey.substring(0, 8) + "..."

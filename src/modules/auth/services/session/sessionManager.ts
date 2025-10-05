@@ -64,40 +64,82 @@ export class SessionManager {
       }
 
       if (session) {
-        logger.info(`[Cache Debug] Session found in cache: sessionKey=${keys.sessionKey}, sessionId=${session?.id}, isActive=${session?.is_active}, tokenHash=${tokenHash.substring(0, 8)}..., userId=${session?.user?.id}`);
+        logger.info(`[SessionManager] ========== CACHED SESSION FOUND ==========`, {
+          sessionKey: keys.sessionKey,
+          sessionId: session?.id,
+          isActive: session?.is_active,
+          isActiveType: typeof session?.is_active,
+          tokenHash: tokenHash.substring(0, 12) + '...',
+          userId: session?.user?.id,
+          createdAt: session?.created_at,
+          lastActivity: session?.last_activity,
+        });
         
         // CRITICAL: ALWAYS verify is_active from database for cached sessions
         // This is the only way to guarantee we don't serve stale cache
-        logger.info(`[CRITICAL CHECK] Verifying session ${session.id} in database...`);
+        logger.info(`[SessionManager] 🔍 CRITICAL CHECK: Verifying session ${session.id} in database...`, {
+          tokenHash: tokenHash.substring(0, 12) + '...',
+          sessionId: session.id,
+        });
+        
         try {
           const dbSession = await Session.findOne({
             where: {
               token_hash: tokenHash,
               id: session.id
             },
-            attributes: ['id', 'is_active']
+            attributes: ['id', 'is_active', 'user_id', 'created_at', 'expires_at']
           });
           
-          logger.info(`[CRITICAL CHECK] DB result for session ${session.id}: exists=${!!dbSession}, is_active=${dbSession?.is_active}`);
+          logger.info(`[SessionManager] 🔍 CRITICAL CHECK Result:`, {
+            sessionId: session.id,
+            dbExists: !!dbSession,
+            dbIsActive: dbSession?.is_active,
+            dbIsActiveType: typeof dbSession?.is_active,
+            dbUserId: (dbSession as any)?.user_id,
+            dbCreatedAt: (dbSession as any)?.created_at,
+            dbExpiresAt: (dbSession as any)?.expires_at,
+            cachedIsActive: session?.is_active,
+            tokenHashMatch: dbSession?.id === session.id,
+          });
           
-          if (!dbSession || dbSession.is_active !== true) {
-            logger.warn(`[CRITICAL REJECT] Cached session is inactive in database - invalidating`, {
+          if (!dbSession) {
+            logger.warn(`[SessionManager] ❌ CRITICAL REJECT: Session NOT FOUND in database`, {
               sessionId: session?.id,
-              dbActive: dbSession?.is_active,
-              cachedActive: session?.is_active,
-              tokenHash: tokenHash.substring(0, 8) + '...',
-              willReturnNull: true
+              tokenHash: tokenHash.substring(0, 12) + '...',
+              reason: 'DB_SESSION_NOT_FOUND',
+              willReturnNull: true,
             });
-            // Delete stale cache and fall through to full DB check
             sessionCache.del(keys.sessionKey);
             authCache.del(keys.authKey);
             session = null;
-            logger.info(`[CRITICAL REJECT] Session nullified, will return null to middleware`);
+          } else if (dbSession.is_active !== true) {
+            logger.warn(`[SessionManager] ❌ CRITICAL REJECT: Session is INACTIVE in database`, {
+              sessionId: session?.id,
+              dbIsActive: dbSession?.is_active,
+              dbIsActiveType: typeof dbSession?.is_active,
+              cachedIsActive: session?.is_active,
+              tokenHash: tokenHash.substring(0, 12) + '...',
+              reason: 'DB_SESSION_INACTIVE',
+              willReturnNull: true,
+            });
+            sessionCache.del(keys.sessionKey);
+            authCache.del(keys.authKey);
+            session = null;
           } else {
-            logger.info(`[CRITICAL ACCEPT] Database confirmed session ${session.id} is active - allowing request`);
+            logger.info(`[SessionManager] ✅ CRITICAL ACCEPT: Database confirmed session is ACTIVE`, {
+              sessionId: session.id,
+              userId: dbSession.user_id,
+              isActive: dbSession.is_active,
+            });
           }
         } catch (error: any) {
-          logger.error(`[CRITICAL ERROR] Error checking session in database: ${error.message}`);
+          logger.error(`[SessionManager] ❌ CRITICAL ERROR: Database check failed`, {
+            error: error.message,
+            stack: error.stack,
+            sessionId: session?.id,
+            tokenHash: tokenHash.substring(0, 12) + '...',
+          });
           // On error, invalidate cache and force full DB check
           sessionCache.del(keys.sessionKey);
           session = null;
@@ -246,7 +288,11 @@ export class SessionManager {
           });
         }
       } else {
-        logger.info(`[Cache Debug] Session NOT found in cache, checking database: sessionKey=${keys.sessionKey}, tokenHash=${tokenHash.substring(0, 8)}...`);
+        logger.info(`[SessionManager] ========== CACHE MISS - QUERYING DATABASE ==========`, {
+          sessionKey: keys.sessionKey,
+          tokenHash: tokenHash.substring(0, 12) + '...',
+          deviceFingerprint: deviceFingerprint?.substring(0, 12) + '...',
+        });
       }
 
       CacheManager.updateStats('misses');
@@ -262,6 +308,15 @@ export class SessionManager {
       });
 
       // Fetch from database by token hash if column exists; fallback to raw token
+      logger.info(`[SessionManager] 🔍 Executing database query...`, {
+        tokenHash: tokenHash.substring(0, 12) + '...',
+        conditions: {
+          token_hash: tokenHash.substring(0, 12) + '...',
+          is_active: true,
+          expires_at_gt: new Date().toISOString(),
+        }
+      });
+      
       session = await Session.findOne({
         where: {
           [Op.and]: [
@@ -292,7 +347,26 @@ export class SessionManager {
           },
         ],
       });
-      logger.info(`[Cache Debug] Database query result: session=${!!session}, sessionId=${session?.id}, isActive=${session?.is_active}, tokenHash=${tokenHash.substring(0, 8)}...`);
+      
+      logger.info(`[SessionManager] 🔍 Database query completed:`, {
+        found: !!session,
+        sessionId: session?.id,
+        isActive: session?.is_active,
+        isActiveType: typeof session?.is_active,
+        userId: session?.user_id,
+        username: session?.user?.username,
+        tokenHash: tokenHash.substring(0, 12) + '...',
+        createdAt: session?.created_at,
+        expiresAt: session?.expires_at,
+        lastActivity: session?.last_activity,
+      });
+      
+      if (!session) {
+        logger.warn(`[SessionManager] ❌ DATABASE LOOKUP FAILED: No active session found`, {
+          tokenHash: tokenHash.substring(0, 12) + '...',
+          reason: 'NO_ACTIVE_SESSION_IN_DB',
+        });
+      }
 
       if (session) {
         if (deviceFingerprint && session.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
@@ -936,6 +1010,107 @@ export class SessionManager {
     } catch (error: any) {
       logger.error(`Error getting session stats: ${error.message}`);
       throw error;
+    }
+  }
+
+  /**
+   * Update session activity by user ID (simplified method for socket auth)
+   * This is used when we don't have direct access to the token
+   */
+  static async updateSessionActivityByUser(userId: string): Promise<boolean> {
+    try {
+      const now = new Date();
+
+      // Update all active sessions for this user
+      const [updatedCount] = await Session.update(
+        { last_activity: now },
+        {
+          where: {
+            user_id: userId,
+            is_active: true,
+          },
+        },
+      );
+
+      if (updatedCount > 0) {
+        logger.debug(`Session activity updated for user ${userId}`);
+        return true;
+      }
+
+      return false;
+    } catch (error: any) {
+      logger.error(`Error updating session activity by user: ${error.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Track socket connection by user ID (simplified method for socket auth)
+   * This is used when we don't have direct access to the token
+   */
+  static async trackSocketConnectionByUser(userId: string, socketId: string): Promise<boolean> {
+    try {
+      const now = new Date();
+
+      // Update all active sessions for this user
+      const [updatedCount] = await Session.update(
+        {
+          last_activity: now,
+          ...(Session.rawAttributes.socket_connected && { socket_connected: true }),
+          ...(Session.rawAttributes.socket_id && { socket_id: socketId }),
+        },
+        {
+          where: {
+            user_id: userId,
+            is_active: true,
+          },
+        },
+      );
+
+      if (updatedCount > 0) {
+        logger.debug(`Socket connection tracked for user ${userId} with socket ${socketId}`);
+        return true;
+      }
+
+      return false;
+    } catch (error: any) {
+      logger.error(`Error tracking socket connection by user: ${error.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Track socket disconnection by user ID (simplified method for socket auth)
+   * This is used when we don't have direct access to the token
+   */
+  static async trackSocketDisconnectionByUser(userId: string): Promise<boolean> {
+    try {
+      const now = new Date();
+
+      // Update all active sessions for this user
+      const [updatedCount] = await Session.update(
+        {
+          last_activity: now,
+          ...(Session.rawAttributes.socket_connected && { socket_connected: false }),
+          ...(Session.rawAttributes.socket_id && { socket_id: null }),
+        },
+        {
+          where: {
+            user_id: userId,
+            is_active: true,
+          },
+        },
+      );
+
+      if (updatedCount > 0) {
+        logger.debug(`Socket disconnection tracked for user ${userId}`);
+        return true;
+      }
+
+      return false;
+    } catch (error: any) {
+      logger.error(`Error tracking socket disconnection by user: ${error.message}`);
+      return false;
     }
   }
 }

@@ -1,8 +1,7 @@
 import { Sequelize } from "sequelize";
-import dotenv from "dotenv";
 import logger from "./logger.js";
 
-dotenv.config({ quiet: true });
+// Note: dotenv is loaded in server.ts before this module is imported
 
 // Create Sequelize instance
 let sequelize: Sequelize;

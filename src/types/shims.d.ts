@@ -7,23 +7,7 @@ declare module 'morgan' {
   export = morgan;
 }
 
-declare module 'csurf' {
-  import { RequestHandler } from 'express';
-  interface CookieOptions {
-    key?: string;
-    path?: string;
-    httpOnly?: boolean;
-    secure?: boolean | 'auto';
-    sameSite?: boolean | 'lax' | 'strict' | 'none';
-  }
-  interface CsurfOptions {
-    cookie?: boolean | CookieOptions;
-    ignoreMethods?: string[];
-    sessionKey?: string;
-  }
-  function csurf(options?: CsurfOptions): RequestHandler;
-  export = csurf;
-}
+// csrf-csrf has built-in TypeScript definitions
 
 declare module 'compression' {
   import { Request, Response } from 'express';

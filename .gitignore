@@ -138,3 +138,6 @@ temp/
 
 # Environment file backups
 .env-backups/
+
+# Ignore WhatsApp WebJS auth/cache
+.wwebjs_auth/
