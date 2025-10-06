@@ -78,9 +78,9 @@ async function verifyJWTMiddleware(req: AuthenticatedRequest, res: any, next: an
     if (!token) {
       logger.warn("[Socket Auth] No authentication token provided");
       if (res && typeof res.writeHead === 'function') {
-        return res.writeHead(401).end("Authentication token required");
+        return res.writeHead(401).end("Token autentikasi diperlukan");
       }
-      return next(new Error("Authentication token required"));
+      return next(new Error("Token autentikasi diperlukan"));
     }
 
     // Verify JWT token
@@ -89,9 +89,9 @@ async function verifyJWTMiddleware(req: AuthenticatedRequest, res: any, next: an
     if (!verification?.payload?.userId) {
       logger.warn("[Socket Auth] Invalid token payload");
       if (res && typeof res.writeHead === 'function') {
-        return res.writeHead(401).end("Invalid authentication token");
+        return res.writeHead(401).end("Token autentikasi tidak valid");
       }
-      return next(new Error("Invalid authentication token"));
+      return next(new Error("Token autentikasi tidak valid"));
     }
 
     // Attach user info to request for later middleware
@@ -111,11 +111,11 @@ async function verifyJWTMiddleware(req: AuthenticatedRequest, res: any, next: an
     const isExpired = error.type === 'EXPIRED' || error.message?.includes('expired') || error.name === 'TokenExpiredError';
     const isInvalidSignature = error.message?.includes('signature') || error.name === 'JsonWebTokenError';
     
-    let errorMessage = "Invalid authentication token";
+    let errorMessage = "Token autentikasi tidak valid";
     if (isExpired) {
-      errorMessage = "Token expired";
+      errorMessage = "Token kedaluwarsa";
     } else if (isInvalidSignature) {
-      errorMessage = "Invalid token signature";
+      errorMessage = "Tanda tangan token tidak valid";
     }
 
     if (res && typeof res.writeHead === 'function') {

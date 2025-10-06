@@ -75,7 +75,7 @@ export const authenticate = async (
 
     if (!token) {
       logger.warn("[Auth Debug] No token found in header or cookies");
-      return next(new AuthenticationError("No token provided"));
+      return next(new AuthenticationError("Token tidak tersedia"));
     }
     logger.debug("[Auth Debug] Token extracted");
 
@@ -92,7 +92,7 @@ export const authenticate = async (
         logger.debug("[Auth Debug] Denying due to active token-specific bypass (early check)", { 
           tokenHash: tokenHashEarly.substring(0, 8) + '...' 
         });
-        return next(new AuthenticationError("Invalid or expired session"));
+        return next(new AuthenticationError("Sesi tidak valid atau telah berakhir"));
       }
     } catch (bypassError: any) {
       logger.debug("[Auth Debug] Error checking bypass, continuing", { error: bypassError.message });
@@ -105,7 +105,7 @@ export const authenticate = async (
         const { payload } = await verifyAccessToken(token);
         const user = await User.findByPk(payload.userId);
         if (!user || user.status !== "active") {
-          return next(new AuthenticationError("User not found or disabled"));
+          return next(new AuthenticationError("Pengguna tidak ditemukan atau dinonaktifkan"));
         }
         
         // Device fingerprint functionality has been removed - using placeholder for test mode
@@ -121,22 +121,22 @@ export const authenticate = async (
         // Handle specific JWT errors properly
         if (e instanceof JWTError) {
           if (e.type === 'EXPIRED') {
-            return next(new AuthenticationError("Token has expired"));
+            return next(new AuthenticationError("Token telah kedaluwarsa"));
           }
           if (e.type === 'INVALID' || e.type === 'MALFORMED' || e.type === 'MISSING_TOKEN') {
             // Harmonize error message in tests
-            return next(new AuthenticationError("Invalid or expired token"));
+            return next(new AuthenticationError("Token tidak valid atau telah kedaluwarsa"));
           }
         }
         // Handle native JWT library errors as fallback
         if (e.name === 'TokenExpiredError') {
-          return next(new AuthenticationError("Token has expired"));
+          return next(new AuthenticationError("Token telah kedaluwarsa"));
         }
         if (e.name === 'JsonWebTokenError') {
           // Harmonize error message in tests
-          return next(new AuthenticationError("Invalid or expired token"));
+          return next(new AuthenticationError("Token tidak valid atau telah kedaluwarsa"));
         }
-        return next(new AuthenticationError("Invalid or expired token"));
+        return next(new AuthenticationError("Token tidak valid atau telah kedaluwarsa"));
       }
     }
 
@@ -153,7 +153,7 @@ export const authenticate = async (
           logger.warn("[Auth Debug] Token has been logged out", { 
             tokenHash: tokenHash.substring(0, 8) 
           });
-          return next(new AuthenticationError("Session has been terminated"));
+          return next(new AuthenticationError("Sesi telah diakhiri"));
         }
       } catch (logoutCheckError: any) {
         // If logout check fails, continue (backward compatibility)
@@ -212,7 +212,7 @@ export const authenticate = async (
               logger.debug("[Auth Debug] Skipping background refresh on logout route");
             }
           }
-          return next(new AuthenticationError("Token has expired"));
+          return next(new AuthenticationError("Token telah kedaluwarsa"));
         } else {
           throw err;
         }
@@ -233,7 +233,7 @@ export const authenticate = async (
               userId: payload.userId,
               tokenVersion: payload.version,
             });
-            return next(new AuthenticationError("Token has been invalidated"));
+            return next(new AuthenticationError("Token telah dibatalkan"));
           }
         } catch (versionError: any) {
           // If versioning service not available, continue (backward compatibility)
@@ -250,7 +250,7 @@ export const authenticate = async (
           metadata: validationResult.metadata
         });
         logger.warn(`[AUTH MIDDLEWARE REJECT] Calling next() with AuthenticationError - should result in 401`);
-        const authError = new AuthenticationError("Invalid or expired session");
+        const authError = new AuthenticationError("Sesi tidak valid atau telah berakhir");
         logger.warn(`[AUTH MIDDLEWARE REJECT] Error created:`, { 
           name: authError.name, 
           message: authError.message, 
@@ -264,7 +264,7 @@ export const authenticate = async (
       if (!session) {
         // This shouldn't happen if unified validation passed, but handle gracefully
         logger.warn(`[AUTH MIDDLEWARE] Session not found after validation - using fallback`);
-        return next(new AuthenticationError("Session validation error"));
+        return next(new AuthenticationError("Kesalahan validasi sesi"));
       }
       
       logger.info(`[AUTH MIDDLEWARE ACCEPT] Session ${session.id} is valid, proceeding to next()`);
@@ -277,7 +277,7 @@ export const authenticate = async (
           maxAge: "24 hours"
         });
         await SessionService.deactivateSession(session.id);
-        return next(new AuthenticationError("Session expired due to absolute timeout"));
+        return next(new AuthenticationError("Sesi berakhir karena batas waktu absolut"));
       }
 
       // Check inactivity timeout
@@ -288,7 +288,7 @@ export const authenticate = async (
           maxInactivity: "2 hours"
         });
         await SessionService.deactivateSession(session.id);
-        return next(new AuthenticationError("Session expired due to inactivity"));
+        return next(new AuthenticationError("Sesi berakhir karena tidak aktif"));
       }
 
       // Device fingerprint validation has been removed for compatibility
@@ -309,12 +309,12 @@ export const authenticate = async (
         user = await User.findByPk(payload.userId);
         if (!user) {
           logger.warn("[Auth Debug] User not found in database");
-          return next(new AuthenticationError("User not found"));
+          return next(new AuthenticationError("Pengguna tidak ditemukan"));
         }
       }
       
       if (user.status !== "active") {
-        return next(new AuthenticationError("User account is disabled"));
+        return next(new AuthenticationError("Akun pengguna dinonaktifkan"));
       }
 
       // Attach user to request object
@@ -358,7 +358,7 @@ export const authenticate = async (
       if (error instanceof AuthenticationError) {
         return next(error);
       }
-      return next(new AuthenticationError("Invalid or expired token"));
+      return next(new AuthenticationError("Token tidak valid atau telah kedaluwarsa"));
     }
   } catch (error: any) {
     logger.error(`[Auth Debug] Authentication middleware error: ${error.message}`, {

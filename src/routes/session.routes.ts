@@ -14,7 +14,7 @@ const router = express.Router();
 router.get(
   "/stats",
   authenticate as any,
-  (requireRole as any)(["superadmin", "coadmin"]) as any,
+  (requireRole as any)("super_admin", "co_admin") as any,
   async (req: any, res: any) => {
     try {
       const stats = await getSessionStats();
@@ -60,7 +60,7 @@ router.get(
 router.post(
   "/cleanup",
   authenticate as any,
-  (requireRole as any)(["superadmin", "coadmin"]) as any,
+  (requireRole as any)("super_admin", "co_admin") as any,
   async (req: any, res: any) => {
     try {
       const result = await cleanupExpiredSessions();
