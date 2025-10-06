@@ -116,7 +116,10 @@ export class ConnectionManager {
   // Cleanup interval reference
   private cleanupInterval: NodeJS.Timeout | null = null;
 
-  constructor() {
+  // Socket.IO server instance for disconnecting sockets
+  private io: SocketInstance | null = null;
+
+  constructor(io?: SocketInstance) {
     this.connectedUsers = new Map();
     this.socketToUser = new Map();
     this.usernameToUserId = new Map();
@@ -124,9 +127,18 @@ export class ConnectionManager {
     this.connectionAttempts = new Map();
     this.eventRateLimits = new Map();
     this.handshakeTimeouts = new Map();
+    this.io = io || null;
 
     // Initialize periodic cleanup
     this.initializeCleanup();
+  }
+
+  /**
+   * Set the Socket.IO server instance
+   * @param io - Socket.IO server instance
+   */
+  setIo(io: SocketInstance): void {
+    this.io = io;
   }
 
   /**
@@ -137,10 +149,10 @@ export class ConnectionManager {
    */
   addConnection(socket: Socket, user: UserInfo): boolean {
     try {
-      // Handle duplicate connections
+      // Handle duplicate connections - enforce single session
       if (this.connectedUsers.has(user.id)) {
         const existingSockets = this.connectedUsers.get(user.id)!;
-        logger.info(`User ${user.username} has ${existingSockets.size} existing connections`);
+        logger.info(`User ${user.username} has ${existingSockets.size} existing connections - enforcing single session`);
 
         // Check for potential duplicate socket IDs (shouldn't happen but safety check)
         for (const existingSocket of existingSockets) {
@@ -149,6 +161,23 @@ export class ConnectionManager {
             return false;
           }
         }
+
+        // Disconnect all existing connections for this user (single session enforcement)
+        for (const existingSocket of existingSockets) {
+          const existingSocketInstance = this.io?.sockets.sockets.get(existingSocket.socketId);
+          if (existingSocketInstance) {
+            logger.info(`Disconnecting existing session for ${user.username} (${existingSocket.socketId})`);
+            existingSocketInstance.emit('session:expired', {
+              reason: 'LOGGED_IN_ELSEWHERE',
+              message: 'You have been logged in from another device',
+              displayMessage: 'Your session has been terminated because you logged in from another location'
+            });
+            existingSocketInstance.disconnect(true);
+          }
+        }
+
+        // Clear the existing connections set
+        this.connectedUsers.set(user.id, new Set());
       } else {
         this.connectedUsers.set(user.id, new Set());
       }
