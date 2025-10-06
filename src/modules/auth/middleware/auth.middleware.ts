@@ -14,7 +14,7 @@ import { SessionTimeoutManager } from '../../../config/sessionConfig.js';
 import { extractHttpToken } from '../../../utils/tokenExtractor.js';
 import { AuthenticationError } from '../../../utils/standardErrors.js';
 import { createControllerError } from '../../../utils/controllerHelpers.js';
-import { generateDeviceFingerprint, validateDeviceFingerprint, sanitizeDeviceInfoForLogging } from '../../../utils/deviceFingerprint.js';
+
 
 // Extend Express Request interface to include user and session
 declare global {
@@ -108,8 +108,8 @@ export const authenticate = async (
         }
         
         // In test mode, skip device fingerprint validation but log it
-        const testDevice = generateDeviceFingerprint(req);
-        logger.debug(`[Test Auth] Device fingerprint: ${testDevice.fingerprint}`);
+        const testDevice = { fingerprint: null, userAgent: req.headers['user-agent'] || '' };
+        logger.debug(`[Test Auth] Device fingerprint validation skipped (functionality removed)`);
         
         req.user = typeof user.toJSON === "function" ? user.toJSON() : user;
         req.authSession = { id: "test-session", lastActivity: new Date() };
@@ -141,7 +141,7 @@ export const authenticate = async (
     }
 
     try {
-      const deviceInfo = generateDeviceFingerprint(req);
+      const deviceInfo = { fingerprint: undefined, userAgent: req.headers['user-agent'] || '' };
       
       // Check if token has been logged out (race condition fix)
       try {
@@ -243,28 +243,10 @@ export const authenticate = async (
         return next(new AuthenticationError("Session expired due to inactivity"));
       }
 
-      // Validate device fingerprint to prevent cross-device session sharing
-      const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
-      if (enforceFp && session.device_fingerprint) {
-        const validation = validateDeviceFingerprint(
-          deviceInfo,
-          session.device_fingerprint,
-          session.id
-        );
-        
-        if (!validation.valid) {
-          logger.warn("[Auth Debug] Device fingerprint validation failed - potential session hijacking", {
-            sessionId: session.id,
-            reason: validation.reason,
-            device: sanitizeDeviceInfoForLogging(deviceInfo)
-          });
-          
-          // Deactivate compromised session immediately
-          await SessionService.deactivateSession(session.id);
-          return next(new AuthenticationError("Session security violation detected"));
-        }
-      } else if (!enforceFp && session.device_fingerprint) {
-        logger.debug("[Auth Debug] Fingerprint enforcement disabled; skipping strict validation", {
+      // Device fingerprint validation has been removed for compatibility
+      // Sessions no longer rely on device fingerprinting for security
+      if (session.device_fingerprint) {
+        logger.debug("[Auth Debug] Device fingerprint found in session but validation skipped (functionality removed)", {
           sessionId: session.id
         });
       }
@@ -406,7 +388,7 @@ export const logoutAuthenticate = async (
       const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
       (req as any).tokenHash = tokenHash;
 
-      const deviceInfo = generateDeviceFingerprint(req);
+      const deviceInfo = { fingerprint: undefined, userAgent: req.headers['user-agent'] || '' };
       // Try to get session with full authentication flow
       const session = await SessionService.getSessionByToken(token, {
         deviceFingerprint: deviceInfo.fingerprint,
