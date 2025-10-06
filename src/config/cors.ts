@@ -17,7 +17,8 @@ function isLocalhost(url: string): boolean {
   try {
     const u = new URL(url);
     const hostMatch = ["localhost", "127.0.0.1"].includes(u.hostname);
-    return hostMatch && /^\d+$/.test((u.port || "").toString());
+    // Allow any port for localhost development
+    return hostMatch;
   } catch {
     return false;
   }

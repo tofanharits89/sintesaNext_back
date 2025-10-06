@@ -77,7 +77,10 @@ async function verifyJWTMiddleware(req: AuthenticatedRequest, res: any, next: an
     const token = extractAuthToken(req);
     if (!token) {
       logger.warn("[Socket Auth] No authentication token provided");
-      return res.writeHead(401).end("Authentication token required");
+      if (res && typeof res.writeHead === 'function') {
+        return res.writeHead(401).end("Authentication token required");
+      }
+      return next(new Error("Authentication token required"));
     }
 
     // Verify JWT token
@@ -85,7 +88,10 @@ async function verifyJWTMiddleware(req: AuthenticatedRequest, res: any, next: an
 
     if (!verification?.payload?.userId) {
       logger.warn("[Socket Auth] Invalid token payload");
-      return res.writeHead(401).end("Invalid authentication token");
+      if (res && typeof res.writeHead === 'function') {
+        return res.writeHead(401).end("Invalid authentication token");
+      }
+      return next(new Error("Invalid authentication token"));
     }
 
     // Attach user info to request for later middleware
@@ -98,15 +104,29 @@ async function verifyJWTMiddleware(req: AuthenticatedRequest, res: any, next: an
     logger.warn("[Socket Auth] JWT verification failed", {
       error: error.message,
       errorType: error.name,
+      errorTypeFromError: error.type,
     });
 
-    if (error.message?.includes('expired') || error.name === 'TokenExpiredError') {
-      return res.writeHead(401).end("Token expired");
-    } else if (error.message?.includes('signature') || error.name === 'JsonWebTokenError') {
-      return res.writeHead(401).end("Invalid token signature");
-    } else {
-      return res.writeHead(401).end("Invalid authentication token");
+    // Handle JWT errors properly
+    const isExpired = error.type === 'EXPIRED' || error.message?.includes('expired') || error.name === 'TokenExpiredError';
+    const isInvalidSignature = error.message?.includes('signature') || error.name === 'JsonWebTokenError';
+    
+    let errorMessage = "Invalid authentication token";
+    if (isExpired) {
+      errorMessage = "Token expired";
+    } else if (isInvalidSignature) {
+      errorMessage = "Invalid token signature";
     }
+
+    if (res && typeof res.writeHead === 'function') {
+      try {
+        return res.writeHead(401).end(errorMessage);
+      } catch (resError: any) {
+        logger.error("[Socket Auth] Failed to send error response:", resError);
+      }
+    }
+    
+    return next(new Error(errorMessage));
   }
 }
 
@@ -118,18 +138,27 @@ async function verifyJWTMiddleware(req: AuthenticatedRequest, res: any, next: an
 async function validateUserMiddleware(req: AuthenticatedRequest, res: any, next: any) {
   try {
     if (!req.userId) {
-      return res.writeHead(401).end("User ID required");
+      if (res && typeof res.writeHead === 'function') {
+        return res.writeHead(401).end("User ID required");
+      }
+      return next(new Error("User ID required"));
     }
 
     const user = await User.findByPk(req.userId);
     if (!user) {
       logger.warn(`[Socket Auth] User not found: ${req.userId}`);
-      return res.writeHead(401).end("User not found");
+      if (res && typeof res.writeHead === 'function') {
+        return res.writeHead(401).end("User not found");
+      }
+      return next(new Error("User not found"));
     }
 
     if (user.status !== "active") {
       logger.warn(`[Socket Auth] User not active: ${req.userId} (${user.status})`);
-      return res.writeHead(401).end("User account is not active");
+      if (res && typeof res.writeHead === 'function') {
+        return res.writeHead(401).end("User account is not active");
+      }
+      return next(new Error("User account is not active"));
     }
 
     // Update request user with full user data
@@ -149,7 +178,14 @@ async function validateUserMiddleware(req: AuthenticatedRequest, res: any, next:
     next();
   } catch (error) {
     logger.error("[Socket Auth] User validation error:", error);
-    res.writeHead(500).end("Internal server error");
+    if (res && typeof res.writeHead === 'function') {
+      try {
+        return res.writeHead(500).end("Internal server error");
+      } catch (resError: any) {
+        logger.error("[Socket Auth] Failed to send error response:", resError);
+      }
+    }
+    return next(new Error("Internal server error"));
   }
 }
 
@@ -183,7 +219,10 @@ export function setupLegacyAuthenticationMiddleware(io: any, connectionManager: 
       const token = extractAuthToken(req);
       if (!token) {
         logger.warn("[Socket Auth] No authentication token provided");
-        return res.writeHead(401).end("Authentication token required");
+        if (res && typeof res.writeHead === 'function') {
+          return res.writeHead(401).end("Authentication token required");
+        }
+        return next(new Error("Authentication token required"));
       }
 
       // Verify JWT token
@@ -191,19 +230,28 @@ export function setupLegacyAuthenticationMiddleware(io: any, connectionManager: 
 
       if (!verification?.payload?.userId) {
         logger.warn("[Socket Auth] Invalid token payload");
-        return res.writeHead(401).end("Invalid authentication token");
+        if (res && typeof res.writeHead === 'function') {
+          return res.writeHead(401).end("Invalid authentication token");
+        }
+        return next(new Error("Invalid authentication token"));
       }
 
       // Get user from database
       const user = await User.findByPk(verification.payload.userId);
       if (!user) {
         logger.warn(`[Socket Auth] User not found: ${verification.payload.userId}`);
-        return res.writeHead(401).end("User not found");
+        if (res && typeof res.writeHead === 'function') {
+          return res.writeHead(401).end("User not found");
+        }
+        return next(new Error("User not found"));
       }
 
       if (user.status !== "active") {
         logger.warn(`[Socket Auth] User not active: ${verification.payload.userId} (${user.status})`);
-        return res.writeHead(401).end("User account is not active");
+        if (res && typeof res.writeHead === 'function') {
+          return res.writeHead(401).end("User account is not active");
+        }
+        return next(new Error("User account is not active"));
       }
 
       // Attach to request for engine middleware
@@ -224,11 +272,22 @@ export function setupLegacyAuthenticationMiddleware(io: any, connectionManager: 
       next();
     } catch (error: any) {
       logger.error("[Socket Auth] Engine middleware error:", error);
-      if (error.message?.includes('expired') || error.name === 'TokenExpiredError') {
-        return res.writeHead(401).end("Token expired");
-      } else {
-        return res.writeHead(401).end("Authentication failed");
+      
+      // Handle JWT errors properly
+      const isExpired = error.type === 'EXPIRED' || error.message?.includes('expired') || error.name === 'TokenExpiredError';
+      const errorMessage = isExpired ? "Token expired" : "Authentication failed";
+      
+      // Safely send response if res is available
+      if (res && typeof res.writeHead === 'function') {
+        try {
+          return res.writeHead(401).end(errorMessage);
+        } catch (resError: any) {
+          logger.error("[Socket Auth] Failed to send error response:", resError);
+        }
       }
+      
+      // Fallback to next() with error
+      return next(new Error(errorMessage));
     }
   }));
 

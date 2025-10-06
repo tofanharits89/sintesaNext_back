@@ -260,7 +260,7 @@ export const logoutImproved = async (req: Request, res: Response) => {
     });
 
     // STEP 10: Clear cookies (AFTER all critical operations)
-    clearAllAuthCookies(res);
+    clearAllAuthCookies(res, req);
 
     // Add cache-busting headers
     res.set({

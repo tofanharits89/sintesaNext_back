@@ -9,10 +9,7 @@ import logger from "../../../config/logger.js";
 import crypto from "crypto";
 import { User } from "../../../models/index.js";
 import { ValidationError, AuthenticationError } from "../../../utils/standardErrors.js";
-import {
-  generateDeviceFingerprint,
-  validateDeviceFingerprint,
-} from "../../../utils/deviceFingerprint.js";
+// Device fingerprint functionality has been removed
 
 interface TokenRefreshInput {
   refreshToken: string;
@@ -60,11 +57,7 @@ export class TokenRefreshHandler {
     decoded: any,
     req: Request,
   ): Promise<any> {
-    const currentDevice = generateDeviceFingerprint(req);
-
-    const session = await SessionService.getSessionByRefreshToken(refreshToken, {
-      deviceFingerprint: currentDevice.fingerprint,
-    });
+    const session = await SessionService.getSessionByRefreshToken(refreshToken);
 
     if (!session) {
       logger.warn(`Refresh token not found in database`);
@@ -80,24 +73,7 @@ export class TokenRefreshHandler {
       throw new AuthenticationError("Session has been invalidated");
     }
 
-    // Validate device fingerprint
-    if (session.device_fingerprint) {
-      const validation = validateDeviceFingerprint(
-        currentDevice,
-        session.device_fingerprint,
-        session.id,
-      );
-
-      if (!validation.valid) {
-        logger.warn("Refresh token device fingerprint validation failed", {
-          sessionId: session.id,
-          reason: validation.reason,
-        });
-
-        await SessionService.deactivateSession(session.id);
-        throw new AuthenticationError("Device fingerprint mismatch");
-      }
-    }
+    // Device fingerprint validation has been removed
 
     return session;
   }
@@ -120,14 +96,12 @@ export class TokenRefreshHandler {
    */
   static async generateNewTokens(
     user: any,
-    currentFingerprint: string,
   ): Promise<{ accessToken: string; refreshToken: string }> {
     const tokenPayload = {
       id: user.id,
       userId: user.id,
       username: user.username,
       role: user.role,
-      fingerprint: currentFingerprint,
     };
 
     const newAccessTokenResult = await generateAccessToken(tokenPayload as any);
@@ -146,12 +120,10 @@ export class TokenRefreshHandler {
     sessionId: string,
     accessToken: string,
     refreshToken: string,
-    fingerprint: string,
   ): Promise<void> {
     await SessionService.updateSession(sessionId, {
       token_hash: crypto.createHash("sha256").update(accessToken).digest("hex"),
       refresh_token_hash: crypto.createHash("sha256").update(refreshToken).digest("hex"),
-      device_fingerprint: fingerprint,
       last_activity: new Date(),
       expires_at: new Date(Date.now() + 8 * 60 * 60 * 1000),
     });
@@ -167,13 +139,9 @@ export class TokenRefreshHandler {
     const session = await this.getAndValidateSession(refreshToken, decoded, req);
     const user = await this.getAndValidateUser(decoded.userId);
 
-    const currentDevice = generateDeviceFingerprint(req);
-    const { accessToken, refreshToken: newRefreshToken } = await this.generateNewTokens(
-      user,
-      currentDevice.fingerprint,
-    );
+    const { accessToken, refreshToken: newRefreshToken } = await this.generateNewTokens(user);
 
-    await this.updateSession(session.id, accessToken, newRefreshToken, currentDevice.fingerprint);
+    await this.updateSession(session.id, accessToken, newRefreshToken);
 
     logger.info(`Token refreshed for user: ${user.username}`);
 

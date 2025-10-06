@@ -3,6 +3,7 @@ import { verifyAccessToken } from "../../../utils/jwt.js";
 import { User } from "../../../models/index.js";
 import { SessionService } from "../../../services/sessionService.js";
 import { AuthenticatedSocket, UserInfo, AuthResult } from "../types/index.js";
+import crypto from "crypto";
 
 export class SocketAuthService extends BaseService {
   constructor() {
@@ -23,7 +24,9 @@ export class SocketAuthService extends BaseService {
         return { success: false, error: "INVALID_TOKEN", message: "Invalid authentication token" };
       }
 
-      const session: any = await SessionService.getSessionByToken(token);
+      // Generate device fingerprint for cache consistency
+      const deviceFingerprint = this.generateSocketDeviceFingerprint(socket);
+      const session: any = await SessionService.getSessionByToken(token, { deviceFingerprint });
       if (!session) {
         return { success: false, error: "SESSION_EXPIRED", message: "Session expired or invalid" };
       }
@@ -52,6 +55,50 @@ export class SocketAuthService extends BaseService {
       this.logger.error(`Authentication error for socket ${socket.id}: ${(error as Error).message}`);
       return { success: false, error: "AUTH_ERROR", message: "Authentication failed" };
     }
+  }
+
+  private generateSocketDeviceFingerprint(socket: AuthenticatedSocket): string {
+    const headers = socket.handshake.headers;
+    const xffHeader = headers["x-forwarded-for"];
+    const xRealIp = headers["x-real-ip"] || "";
+    const ip = Array.isArray(xffHeader)
+      ? xffHeader[0]
+      : typeof xffHeader === "string"
+        ? xffHeader.split(",")[0].trim()
+        : xRealIp || socket.handshake.address || "unknown";
+
+    const userAgent = headers["user-agent"] || "";
+    const acceptLanguage = headers["accept-language"] || "";
+    const clientHints = headers["sec-ch-ua"] || "";
+    const deviceId = (headers["x-device-id"] || "").trim();
+    const timezone = (headers["x-device-timezone"] || "").trim();
+    const locale = (headers["x-device-locale"] || "").trim() || (acceptLanguage.split(",")[0] || "").trim();
+    const platform = (headers["x-device-platform"] || headers["sec-ch-ua-platform"] || "").toString().trim();
+
+    // Control whether IP participates in fingerprint
+    const envIncludeIp = process.env.FPR_INCLUDE_IP;
+    const includeIp = typeof envIncludeIp === 'string'
+      ? envIncludeIp.toLowerCase() === 'true'
+      : process.env.NODE_ENV === 'production';
+
+    const fingerprintSource = [
+      includeIp ? ip : '',
+      userAgent,
+      acceptLanguage,
+      clientHints,
+      locale,
+      timezone,
+      platform,
+      deviceId
+    ]
+      .filter(Boolean)
+      .join("|");
+
+    return crypto
+      .createHash("sha256")
+      .update(fingerprintSource || `${ip}|${userAgent}`)
+      .digest("hex")
+      .slice(0, 32);
   }
 
   private extractAuthToken(socket: AuthenticatedSocket): string | null {

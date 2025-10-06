@@ -1,0 +1,114 @@
+/**
+ * Unified CSRF Protection Middleware
+ * 
+ * Replaces the csrf-csrf middleware with a unified implementation
+ * that fixes synchronization issues between frontend and backend
+ */
+
+import { Request, Response, NextFunction } from 'express';
+import logger from '../config/logger.js';
+import { validateCSRFToken } from '../utils/csrfUnified.js';
+
+/**
+ * Custom CSRF validation middleware
+ */
+export async function unifiedCsrfProtection(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const method = req.method?.toLowerCase();
+  
+  // Skip validation for safe methods
+  if (['get', 'head', 'options'].includes(method)) {
+    return next();
+  }
+  
+  // Get session info
+  const sessionId = req.sessionID || '';
+  const userId = (req as any).user?.id;
+  
+  // Skip if no session (will be handled by auth middleware)
+  if (!sessionId) {
+    logger.debug('[CSRF] Skipping validation - no session found');
+    return next();
+  }
+  
+  try {
+    // Validate CSRF token
+    const result = await validateCSRFToken(req, { sessionId, userId });
+    
+    if (!result.valid) {
+      logger.warn('[CSRF] Validation failed', {
+        method: req.method,
+        path: req.path,
+        sessionId: sessionId.substring(0, 8) + '...',
+        hasUserId: !!userId,
+        error: result.error,
+        providedHeaders: {
+          'x-csrf-token': !!req.headers['x-csrf-token'],
+          'X-CSRF-Token': !!req.headers['X-CSRF-Token'],
+          'X-XSRF-TOKEN': !!req.headers['X-XSRF-TOKEN']
+        }
+      });
+      
+      res.status(403).json({
+        success: false,
+        message: 'Invalid CSRF token',
+        code: 'EBADCSRFTOKEN',
+        error: result.error
+      });
+      return;
+    }
+    
+    logger.debug('[CSRF] Validation successful', {
+      method: req.method,
+      path: req.path,
+      sessionId: sessionId.substring(0, 8) + '...',
+      hasUserId: !!userId
+    });
+    
+    next();
+  } catch (error: any) {
+    logger.error('[CSRF] Validation error', {
+      error: error.message,
+      stack: error.stack,
+      method: req.method,
+      path: req.path,
+      sessionId: sessionId.substring(0, 8) + '...'
+    });
+    
+    // In case of error, allow request through (fail open)
+    // This prevents complete failure of the application
+    logger.warn('[CSRF] Validation error - allowing request through (fail open)');
+    next();
+  }
+}
+
+/**
+ * Wrapper function to create middleware with options
+ */
+export function createUnifiedCsrfMiddleware(options: {
+  enabled?: boolean;
+  exemptPaths?: string[];
+} = {}) {
+  const { enabled = true, exemptPaths = [] } = options;
+  
+  return async (req: Request, res: Response, next: NextFunction) => {
+    // Check if CSRF is enabled
+    if (!enabled) {
+      return next();
+    }
+    
+    // Check if path is exempt
+    if (exemptPaths.some(path => req.path === path || req.path.endsWith(path))) {
+      logger.debug('[CSRF] Path exempt from validation', { path: req.path });
+      return next();
+    }
+    
+    // Apply unified CSRF protection
+    return unifiedCsrfProtection(req, res, next);
+  };
+}
+
+export default unifiedCsrfProtection;

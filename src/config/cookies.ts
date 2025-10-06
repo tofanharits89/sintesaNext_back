@@ -60,8 +60,11 @@ export function getCookieConfig(): CookieConfig {
   // Log cookie configuration for debugging
   console.log(`[Cookie Config] secure=${cookieSecure}, sameSite=${cookieSameSite || "lax"}, domain=${cookieDomain || "default"}`);
 
+  // CRITICAL FIX: Don't set domain for localhost to allow cross-port cookies
+  const shouldSetDomain = cookieDomain && isDevelopment ? false : !!cookieDomain;
+  
   return {
-    ...(cookieDomain ? { domain: cookieDomain } : {}),
+    ...(shouldSetDomain ? { domain: cookieDomain } : {}),
     secure: cookieSecure,
     sameSite: cookieSameSite || "lax", // Use lax by default for better compatibility
     httpOnly: true,
@@ -158,28 +161,78 @@ export const AUTH_COOKIE_NAMES = {
  * This function clears cookies using the same attributes used during login.
  * Reduced from 100+ cookie clearing operations to ~15 essential ones.
  */
-export function clearAllAuthCookies(res: any): void {
+export function clearAllAuthCookies(res: any, req?: any): void {
   const baseClear = getCookieClearOptions();
   const baseClearNonHttpOnly = getCookieClearOptionsNonHttpOnly();
 
-  // Log cookie clearing configuration for debugging
+  // Get the actual hostname from the request
+  const hostname = req?.hostname || req?.headers?.host?.split(':')[0] || 'localhost';
+  
   logger.info('[Cookie Clear] Starting simplified cookie clearing:', {
-    httpOnly: {
+    hostname,
+    baseClear: {
       secure: baseClear.secure,
       sameSite: baseClear.sameSite,
       path: baseClear.path,
-      domain: baseClear.domain || 'not set'
+      domain: baseClear.domain || 'not set',
+      httpOnly: baseClear.httpOnly,
+      maxAge: baseClear.maxAge,
+      expires: baseClear.expires
+    },
+    baseClearNonHttpOnly: {
+      secure: baseClearNonHttpOnly.secure,
+      sameSite: baseClearNonHttpOnly.sameSite,
+      path: baseClearNonHttpOnly.path,
+      domain: baseClearNonHttpOnly.domain || 'not set',
+      httpOnly: baseClearNonHttpOnly.httpOnly
     }
   });
 
-  // SIMPLIFIED: Clear essential httpOnly cookies (primary tokens)
-  res.clearCookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, baseClear);
-  res.clearCookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, baseClear);
+  // AGGRESSIVE: Clear essential httpOnly cookies with multiple variations
+  // This handles cases where cookies were set with different attributes
   
-  // Clear with no-domain variant (handles cookies set without domain attribute)
-  const noDomainClear = { ...baseClear, domain: undefined };
-  res.clearCookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, noDomainClear);
-  res.clearCookie(AUTH_COOKIE_NAMES.REFRESH_TOKEN, noDomainClear);
+  // Strategy: Use BOTH clearCookie() AND cookie() with expired date
+  // This ensures maximum compatibility across different scenarios
+  
+  const cookiesToClear = [AUTH_COOKIE_NAMES.ACCESS_TOKEN, AUTH_COOKIE_NAMES.REFRESH_TOKEN];
+  
+  // NUCLEAR OPTION: Manually set Set-Cookie headers
+  // This bypasses Express's cookie handling which seems to be buggy
+  const existingSetCookie = res.getHeader('Set-Cookie') || [];
+  const setCookieArray = Array.isArray(existingSetCookie) ? existingSetCookie : [existingSetCookie];
+  
+  cookiesToClear.forEach(cookieName => {
+    logger.info(`[Cookie Clear] Attempting to clear: ${cookieName}`);
+    
+    // Build Set-Cookie header manually with multiple variations
+    const clearHeaders = [
+      // Variation 1: No domain (most common)
+      `${cookieName}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`,
+      // Variation 2: With localhost domain
+      `${cookieName}=; Domain=localhost; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`,
+      // Variation 3: With Max-Age
+      `${cookieName}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`,
+    ];
+    
+    clearHeaders.forEach(header => {
+      setCookieArray.push(header);
+    });
+    
+    // Also use Express methods as backup
+    res.clearCookie(cookieName, { 
+      httpOnly: true, 
+      secure: false, 
+      sameSite: 'lax' as const, 
+      path: '/'
+    });
+    
+    logger.info(`[Cookie Clear] Added Set-Cookie headers for ${cookieName}`);
+  });
+  
+  // Set all the headers at once
+  res.setHeader('Set-Cookie', setCookieArray);
+  logger.info(`[Cookie Clear] Set ${setCookieArray.length} Set-Cookie headers`);
+  logger.info(`[Cookie Clear] Headers:`, setCookieArray);
 
   // SIMPLIFIED: Clear essential non-httpOnly cookies
   res.clearCookie(AUTH_COOKIE_NAMES.LEGACY_AUTH_STATE, baseClearNonHttpOnly);

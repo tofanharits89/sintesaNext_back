@@ -6,7 +6,9 @@ import { Op } from "sequelize";
 import { User, Session } from "../../../models/index.js";
 import { AuthenticationError, NotFoundError } from "../../../utils/standardErrors.js";
 import { mapUserFieldsToFrontend } from "../../../utils/fieldMapper.js";
-import { generateDeviceFingerprint } from "../../../utils/deviceFingerprint.js";
+import { SessionLockManager } from "../../../services/sessionLock.js";
+import { tokenValidationService, ValidationLevel } from "../../../services/tokenValidation.service.js";
+// Device fingerprint functionality has been removed
 import crypto from "crypto";
 
 export class SessionValidationHandler {
@@ -117,19 +119,18 @@ export class SessionValidationHandler {
    * Fast auth verification with cache
    */
   static async verifyAuthFast(token: string, req: Request): Promise<any> {
-    const deviceInfo = generateDeviceFingerprint(req);
-    const authResult = await SessionService.verifyAuthToken(token, {
-      deviceFingerprint: deviceInfo.fingerprint,
-    });
+    // Use unified token validation service with FAST level
+    const result = await tokenValidationService.validateFast(token, req);
 
-    if (!authResult.valid) {
-      return { valid: false };
+    if (!result.valid) {
+      return { valid: false, reason: result.reason };
     }
 
     return {
       valid: true,
-      userId: authResult.userId,
-      role: authResult.role,
+      userId: result.userId,
+      role: result.role,
+      sessionId: result.sessionId,
     };
   }
 
@@ -137,197 +138,67 @@ export class SessionValidationHandler {
    * Lightweight session validation for middleware
    */
   static async validateSessionLight(token: string, req: Request): Promise<any> {
-    const startTime = Date.now();
-    const tokenHash = token ? crypto.createHash("sha256").update(token).digest("hex") : null;
+    logger.info(`[Session Validation Light] Starting unified validation`, {
+      hasToken: !!token,
+      tokenLength: token?.length || 0,
+      timestamp: new Date().toISOString(),
+    });
+
+    if (!token) {
+      logger.warn(`[Session Validation Light] ❌ FAILED: No token provided`);
+      return { success: false, reason: "NO_TOKEN" };
+    }
 
     try {
-      logger.info(`[Session Validation Light] ========== STARTING VALIDATION ==========`, {
-        hasToken: !!token,
-        tokenLength: token?.length || 0,
-        tokenHash: tokenHash?.substring(0, 12) + "...",
-        timestamp: new Date().toISOString(),
-      });
+      // Use unified token validation service with LIGHT level
+      const result = await tokenValidationService.validateLight(token, req);
 
-      if (!token) {
-        logger.warn(`[Session Validation Light] ❌ FAILED: No token provided`);
-        return { success: false, reason: "NO_TOKEN" };
-      }
-
-      // Verify JWT
-      logger.info(`[Session Validation Light] Step 1: Verifying JWT...`);
-      let validation;
-      try {
-        validation = await verifyAccessToken(token);
-      } catch (jwtError: any) {
-        // JWT verification failed - log and return immediately without triggering any background operations
-        logger.warn(`[Session Validation Light] ❌ FAILED: JWT verification failed`, {
-          error: jwtError.message,
-          type: jwtError.type || jwtError.name,
-          tokenHash: tokenHash?.substring(0, 12) + "...",
-        });
-        return { success: false, reason: "INVALID_JWT", error: jwtError.message };
-      }
-      const payload = (validation as any)?.payload || null;
-
-      logger.info(`[Session Validation Light] Step 1 Result: JWT verification`, {
-        hasPayload: !!payload,
-        userId: payload?.userId,
-        username: payload?.username,
-        role: payload?.role,
-        iat: payload?.iat,
-        exp: payload?.exp,
-        tokenAge: payload?.iat ? Date.now() - payload.iat * 1000 : null,
-      });
-
-      if (!payload) {
-        logger.warn(
-          `[Session Validation Light] ❌ FAILED: No payload from JWT verification - token might be invalid or expired`,
-        );
-        return { success: false, reason: "INVALID_JWT" };
-      }
-
-      // Check session exists and is active
-      logger.info(`[Session Validation Light] Step 2: Looking up session in database...`, {
-        userId: payload.userId,
-        tokenHash: tokenHash?.substring(0, 12) + "...",
-      });
-
-      const session = await SessionService.getSessionByToken(token);
-
-      logger.info(`[Session Validation Light] Step 2 Result: Session lookup`, {
-        hasSession: !!session,
-        sessionId: session?.id,
-        isActive: session?.is_active,
-        isActiveType: typeof session?.is_active,
-        expiresAt: session?.expires_at,
-        userId: session?.user_id,
-        createdAt: session?.created_at,
-        lastActivity: session?.last_activity,
-      });
-
-      const isActive =
-        session?.is_active === true || session?.is_active === 1 || session?.is_active === "1";
-
-      if (!session) {
-        logger.warn(`[Session Validation Light] ❌ FAILED: Session not found in database`, {
-          userId: payload.userId,
-          tokenHash: tokenHash?.substring(0, 12) + "...",
-          reason: "SESSION_NOT_FOUND",
-        });
-
-        // Retry for fresh tokens (< 2 seconds old)
-        const now = Date.now();
-        const tokenAge = payload.iat * 1000 ? now - payload.iat * 1000 : Infinity;
-
-        if (tokenAge < 2000) {
-          logger.info(
-            `[Session Validation Light] 🔄 RETRY: Fresh token detected (age: ${tokenAge}ms), retrying after 100ms...`,
-          );
-          await new Promise((resolve) => setTimeout(resolve, 100));
-
-          const retrySession = await SessionService.getSessionByToken(token);
-          const retryIsActive =
-            retrySession?.is_active === true ||
-            retrySession?.is_active === 1 ||
-            retrySession?.is_active === "1";
-
-          logger.info(`[Session Validation Light] 🔄 RETRY Result:`, {
-            hasSession: !!retrySession,
-            sessionId: retrySession?.id,
-            isActive: retryIsActive,
-            userId: retrySession?.user_id,
-          });
-
-          if (retrySession && retryIsActive) {
-            await this.updateSessionActivity(token, retrySession);
-            logger.info(`[Session Validation Light] ✅ SUCCESS (after retry): Session validated`, {
-              sessionId: retrySession.id,
-              userId: payload.userId,
-              duration: Date.now() - startTime + "ms",
-            });
-            return {
-              success: true,
-              data: { userId: payload.userId, sessionId: retrySession.id },
-            };
-          } else {
-            logger.warn(
-              `[Session Validation Light] ❌ FAILED (after retry): Session still not found or inactive`,
-            );
-          }
+      // Update session activity if validation succeeded
+      if (result.valid && result.sessionId) {
+        // Get session for activity update
+        const session = await SessionService.getSessionByToken(token);
+        if (session) {
+          await this.updateSessionActivity(token, session);
         }
-
-        return { success: false, reason: "SESSION_NOT_FOUND" };
       }
 
-      if (!isActive) {
-        logger.warn(`[Session Validation Light] ❌ FAILED: Session exists but is INACTIVE`, {
-          sessionId: session.id,
-          userId: payload.userId,
-          isActiveRaw: session.is_active,
-          isActiveType: typeof session.is_active,
-          reason: "SESSION_INACTIVE",
+      // Log validation result
+      if (result.valid) {
+        logger.info(`[Session Validation Light] ✅ SUCCESS: Session validated`, {
+          sessionId: result.sessionId,
+          userId: result.userId,
+          metadata: result.metadata
         });
-
-        // Retry for fresh tokens
-        const now = Date.now();
-        const tokenAge = payload.iat * 1000 ? now - payload.iat * 1000 : Infinity;
-
-        if (tokenAge < 2000) {
-          logger.info(
-            `[Session Validation Light] 🔄 RETRY: Fresh token with inactive session (age: ${tokenAge}ms), retrying...`,
-          );
-          await new Promise((resolve) => setTimeout(resolve, 100));
-
-          const retrySession = await SessionService.getSessionByToken(token);
-          const retryIsActive =
-            retrySession?.is_active === true ||
-            retrySession?.is_active === 1 ||
-            retrySession?.is_active === "1";
-
-          logger.info(`[Session Validation Light] 🔄 RETRY Result:`, {
-            hasSession: !!retrySession,
-            sessionId: retrySession?.id,
-            isActive: retryIsActive,
-          });
-
-          if (retrySession && retryIsActive) {
-            await this.updateSessionActivity(token, retrySession);
-            logger.info(`[Session Validation Light] ✅ SUCCESS (after retry): Session now active`, {
-              sessionId: retrySession.id,
-              userId: payload.userId,
-              duration: Date.now() - startTime + "ms",
-            });
-            return {
-              success: true,
-              data: { userId: payload.userId, sessionId: retrySession.id },
-            };
-          }
-        }
-
-        return { success: false, reason: "SESSION_INACTIVE" };
+        
+        return {
+          success: true,
+          data: { 
+            userId: result.userId, 
+            sessionId: result.sessionId 
+          },
+          metadata: result.metadata
+        };
+      } else {
+        logger.warn(`[Session Validation Light] ❌ FAILED: ${result.reason}`, {
+          metadata: result.metadata
+        });
+        
+        return { 
+          success: false, 
+          reason: result.reason,
+          metadata: result.metadata
+        };
       }
-
-      // Update session activity
-      await this.updateSessionActivity(token, session);
-
-      logger.info(`[Session Validation Light] ✅ SUCCESS: Session validated successfully`, {
-        sessionId: session.id,
-        userId: payload.userId,
-        duration: Date.now() - startTime + "ms",
-      });
-
-      return {
-        success: true,
-        data: { userId: payload.userId, sessionId: session.id },
-      };
     } catch (error: any) {
-      logger.error(`[Session Validation Light] ❌ EXCEPTION: Validation failed with error`, {
+      logger.error(`[Session Validation Light] ❌ EXCEPTION: Validation failed`, {
         error: error.message,
-        stack: error.stack,
-        tokenHash: tokenHash?.substring(0, 12) + "...",
-        duration: Date.now() - startTime + "ms",
+        stack: error.stack
       });
-      return { success: false, reason: "EXCEPTION", error: error.message };
+      return { 
+        success: false, 
+        reason: "EXCEPTION", 
+        error: error.message 
+      };
     }
   }
 

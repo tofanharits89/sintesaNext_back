@@ -88,6 +88,7 @@ function buildClient(): any {
 
   c.on('authenticated', () => {
     authenticated = true;
+    lastQr = null; // Clear QR after successful authentication
     logger.info('[WhatsApp] Client authenticated');
   });
 

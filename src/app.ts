@@ -5,7 +5,7 @@ import { baseHelmet } from "./config/security.js";
 import morgan from "morgan";
 import dotenv from "dotenv";
 import cookieParser from "cookie-parser";
-import { doubleCsrf } from "csrf-csrf";
+
 import compression from "compression";
 
 // Import configurations
@@ -48,6 +48,7 @@ import savedQueryRoutes from "./routes/savedQueryRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import supplierAnalyticsRoutes from "./routes/supplierAnalyticsRoutes.js";
 import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
+import whatsappRoutes from "./routes/whatsappRoutes.js";
 
 // Note: dotenv is loaded in server.ts before this module is imported
 
@@ -174,57 +175,26 @@ if (NODE_ENV === "production") {
 }
   
 
-// CSRF Protection - use double-submit cookie pattern with csrf-csrf
+// CSRF Protection - use unified implementation that fixes synchronization issues
 // SECURITY FIX (Issue #9): Enable CSRF in development to catch bugs early
 // Only disable in test environment or when explicitly disabled via CSRF_ENABLED=false
 const SHOULD_USE_CSRF = NODE_ENV !== "test" && process.env.CSRF_ENABLED !== "false";
-const csrfCookieSecure = process.env.COOKIE_SECURE === "true" ? true : 
-                         process.env.COOKIE_SECURE === "false" ? false : 
-                         false;
-const csrfCookieSameSite = (process.env.COOKIE_SAME_SITE as any) || "lax";
-
-// Initialize csrf-csrf with double-submit cookie configuration
-// Note: csrf-csrf uses two cookies:
-// 1. An httpOnly cookie (cookieName) to store the signed token - not readable by JS
-// 2. The token itself is returned and should be sent in the x-csrf-token header
-// We'll also set it in XSRF-TOKEN cookie for frontend compatibility
-const {
-  generateCsrfToken, // Used to generate a CSRF token
-  doubleCsrfProtection, // Middleware to validate CSRF tokens
-} = doubleCsrf({
-  getSecret: () => process.env.CSRF_SECRET || "default-csrf-secret-change-in-production",
-  getSessionIdentifier: (req) => req.sessionID || "",
-  cookieName: csrfCookieSecure ? "__Host-psifi.x-csrf-token" : "psifi.x-csrf-token",
-  cookieOptions: {
-    httpOnly: true,
-    sameSite: csrfCookieSameSite,
-    secure: csrfCookieSecure,
-    path: "/",
-  },
-  size: 64,
-  ignoredMethods: ["GET", "HEAD", "OPTIONS"],
-  getCsrfTokenFromRequest: (req) => req.headers["x-csrf-token"] as string,
-});
-
-const csrfProtection: RequestHandler = SHOULD_USE_CSRF
-  ? (doubleCsrfProtection as unknown as RequestHandler)
-  : ((req: Request, _res: Response, next: NextFunction) => next());
 
 // Expose a route to fetch CSRF token for the frontend (no cache for security)
 app.get(`${API_PREFIX}/csrf-token`, noCache(), async (req: Request, res: Response) => {
   try {
-    // In tests, provide a stable dummy token to keep integration tests simple
-    const token = SHOULD_USE_CSRF ? generateCsrfToken(req, res) : "test-csrf-token";
-    
-    // Also set the token in XSRF-TOKEN cookie for frontend compatibility
-    // This cookie is readable by JavaScript (not httpOnly) so the frontend can access it
-    if (token && SHOULD_USE_CSRF) {
-      const { getCSRFTokenCookieOptions } = await import("./config/cookies.js");
-      res.cookie("XSRF-TOKEN", token, getCSRFTokenCookieOptions());
+    if (SHOULD_USE_CSRF) {
+      // Use unified CSRF implementation
+      const { generateCSRFResponse } = await import("./utils/csrfUnified.js");
+      const response = await generateCSRFResponse(req, res);
+      res.status(200).json(response);
+    } else {
+      // In tests, provide a stable dummy token to keep integration tests simple
+      const token = "test-csrf-token";
+      res.status(200).json({ success: true, token, expiresIn: 28800 });
     }
-    
-    res.status(200).json({ success: true, token });
   } catch (e) {
+    logger.error("[CSRF] Token generation failed:", e);
     res.status(500).json({ success: false, message: "Failed to generate CSRF token" });
   }
 });
@@ -319,7 +289,7 @@ app.get("/test-compression", staticCache(), (req: Request, res: Response) => {
   res.json(largeData);
 });
 
-// Apply CSRF protection to both versioned and unversioned API routes
+// Apply unified CSRF protection to both versioned and unversioned API routes
 // IMPORTANT: Exclude refresh token endpoints from CSRF to prevent circular dependency
 // (refresh is needed to recover from expired sessions, but CSRF tokens expire with sessions)
 const csrfExemptPaths = [
@@ -329,45 +299,9 @@ const csrfExemptPaths = [
   '/api/auth/refresh'
 ];
 
-app.use("/api", (req: Request, res: Response, next: NextFunction) => {
-  // Skip CSRF for refresh token endpoints
-  if (csrfExemptPaths.some(path => req.path === path || req.path.endsWith(path))) {
-    return next();
-  }
-  return csrfProtection(req, res, next);
-});
+// CSRF middleware will be applied later in the function flow
 
-// Guard against double application when the configured prefix already falls under "/api"
-if (!API_PREFIX.startsWith("/api")) {
-  app.use(API_PREFIX, (req: Request, res: Response, next: NextFunction) => {
-    // Skip CSRF for refresh token endpoints
-    if (csrfExemptPaths.some(path => req.path === path || req.path.endsWith(path))) {
-      return next();
-    }
-    return csrfProtection(req, res, next);
-  });
-}
 
-// Middleware to ensure CSRF token cookie is set for each request
-app.use(async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    // Only generate CSRF token if CSRF protection is enabled
-    if (SHOULD_USE_CSRF) {
-      // Generate token - csrf-csrf automatically sets the httpOnly cookie
-      const token = generateCsrfToken(req, res, { overwrite: false });
-      
-      // Also set the token in XSRF-TOKEN cookie for frontend compatibility
-      // This allows the frontend to read the token from cookies
-      if (token) {
-        const { getCSRFTokenCookieOptions } = await import("./config/cookies.js");
-        res.cookie("XSRF-TOKEN", token, getCSRFTokenCookieOptions());
-      }
-    }
-  } catch (e) {
-    // ignore if token cannot be generated (e.g., for GET on excluded routes)
-  }
-  next();
-});
 
 // Apply cache middleware to API routes (disabled in test to avoid stale reads in suites)
 // NOTE:
@@ -381,6 +315,24 @@ app.use(async (req: Request, res: Response, next: NextFunction) => {
 //    start with NODE_ENV=development and run the app outside Jest.
 //  - If a specific suite needs caching, it should mount its own cache middleware
 //    within the test harness rather than relying on the global app instance.
+
+// Apply unified CSRF protection using dynamic import with .then() to avoid top-level await
+import("./middleware/unifiedCsrf.js").then(({ createUnifiedCsrfMiddleware }) => {
+  const csrfProtection = createUnifiedCsrfMiddleware({
+    enabled: SHOULD_USE_CSRF,
+    exemptPaths: csrfExemptPaths
+  });
+
+  app.use("/api", csrfProtection);
+
+  // Guard against double application when the configured prefix already falls under "/api"
+  if (!API_PREFIX.startsWith("/api")) {
+    app.use(API_PREFIX, csrfProtection);
+  }
+}).catch(error => {
+  console.error("Failed to load CSRF middleware:", error);
+});
+
 if (NODE_ENV !== "test") {
   app.use(API_PREFIX, apiCache());
 }
@@ -411,6 +363,7 @@ if (NODE_ENV !== "test") {
     }, carisatkerRoutes);
     app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
     app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
+    app.use(`${API_PREFIX}/whatsapp`, whatsappRoutes);
     // Mount cache routes for all environments
     app.use(`${API_PREFIX}/cache`, cacheRoutes);
     

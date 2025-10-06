@@ -7,5 +7,5 @@ export * from '../../utils/validationHelpers.js';
 export * from '../../utils/inputSanitization.js';
 export * from '../../utils/jwt.js';
 export * from '../../utils/password.js';
-export * from '../../utils/deviceFingerprint.js';
+// Device fingerprint functionality has been removed
 export * from '../../utils/tokenHash.js';

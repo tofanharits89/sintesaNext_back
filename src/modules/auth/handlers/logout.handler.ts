@@ -119,6 +119,23 @@ export class LogoutHandler {
   }
 
   /**
+   * Clear CSRF tokens for a session
+   */
+  static async clearSessionCSRF(sessionId: string, userId?: number): Promise<void> {
+    try {
+      const { clearSessionCSRF } = await import("../../../utils/csrfUnified.js");
+      await clearSessionCSRF(sessionId, userId);
+      logger.debug(`[Logout] Cleared CSRF tokens for session`, {
+        sessionId: sessionId.substring(0, 8) + '...',
+        hasUserId: !!userId
+      });
+    } catch (error: any) {
+      logger.warn(`[Logout] Failed to clear CSRF tokens: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
    * Main logout handler
    */
   static async handle(input: LogoutInput, req: Request): Promise<LogoutResult> {
@@ -167,6 +184,13 @@ export class LogoutHandler {
             logoutErrors.push(`Cache invalidation failed: ${error.message}`);
           },
         ),
+      );
+
+      // Operation 5: Clear CSRF tokens for the session
+      logoutOperations.push(
+        this.clearSessionCSRF(input.sessionId || '', input.userId).catch((error: any) => {
+          logoutErrors.push(`CSRF token clearing failed: ${error.message}`);
+        }),
       );
     }
 

@@ -5,6 +5,7 @@ import { SessionService } from "../../services/sessionService.js";
 import { authRecoveryManager, authErrorReporter } from "../../utils/auth-recovery.js";
 import { AuthenticationError, AUTH_ERROR_CATEGORIES } from "../../utils/auth-fallback.js";
 import logger from "../../config/logger.js";
+import crypto from "crypto";
 
 /**
  * Authentication Handler for Socket.IO connections (TypeScript port)
@@ -31,6 +32,13 @@ export class AuthHandler {
   }
 
   /**
+   * Device fingerprint generation has been removed
+   */
+  private generateSocketDeviceFingerprint(socket: any): string {
+    return "";
+  }
+
+  /**
    * Create Socket.IO authentication middleware
    */
   createAuthMiddleware() {
@@ -39,6 +47,7 @@ export class AuthHandler {
       const socketId = socket.id;
       const clientAddress = socket.handshake.address;
       const userAgent = socket.handshake.headers["user-agent"];
+      const deviceFingerprint = this.generateSocketDeviceFingerprint(socket); // Returns empty string now
 
       try {
         this.logDebug(`Starting authentication for socket ${socketId}`, {
@@ -46,6 +55,7 @@ export class AuthHandler {
           userAgent: userAgent?.substring(0, 100) + "...",
           origin: socket.handshake.headers.origin,
           referer: socket.handshake.headers.referer,
+          deviceFingerprint: "disabled",
         });
 
         // Extract and validate token
@@ -97,6 +107,7 @@ export class AuthHandler {
           socketId,
           clientAddress,
           userAgent,
+          undefined, // deviceFingerprint removed
         );
 
         // Validate user status
@@ -154,13 +165,14 @@ export class AuthHandler {
           const timeSinceLastActivity = now.getTime() - lastActivityTime.getTime();
 
           // Only update if at least 1 minute has passed since last activity update
-          if (timeSinceLastActivity > 60000) { // 1 minute
+          if (timeSinceLastActivity > 60000) {
+            // 1 minute
             await SessionService.updateSessionActivity(token);
 
             this.logDebug(`Socket session activity updated`, {
               socketId,
               sessionId: session.id,
-              timeSinceLastActivity: `${Math.round(timeSinceLastActivity / 1000)}s`
+              timeSinceLastActivity: `${Math.round(timeSinceLastActivity / 1000)}s`,
             });
           }
         } catch (activityUpdateError: any) {
@@ -168,7 +180,7 @@ export class AuthHandler {
           this.logError(`Failed to update socket session activity`, {
             socketId,
             sessionId: session.id,
-            error: activityUpdateError.message
+            error: activityUpdateError.message,
           });
         }
 
@@ -343,7 +355,13 @@ export class AuthHandler {
   /**
    * Verify token and get user with recovery fallback
    */
-  async verifyTokenAndUser(token: string, socketId: string, clientAddress: string, userAgent: string) {
+  async verifyTokenAndUser(
+    token: string,
+    socketId: string,
+    clientAddress: string,
+    userAgent: string,
+    deviceFingerprint?: string, // Made optional for backward compatibility
+  ) {
     let decoded: any, user: any, session: any;
 
     try {
@@ -360,7 +378,7 @@ export class AuthHandler {
       });
 
       // Validate active session for this token with retry logic
-      session = await (SessionService as any).getSessionByToken(token);
+      session = await (SessionService as any).getSessionByToken(token, { deviceFingerprint });
       if (!session) {
         // Session might be null due to token refresh in progress
         // Try to verify token directly and check session again
@@ -368,10 +386,10 @@ export class AuthHandler {
 
         try {
           // Add a small delay to allow concurrent refresh operations to complete
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await new Promise((resolve) => setTimeout(resolve, 100));
 
           // Retry session lookup after brief delay
-          session = await (SessionService as any).getSessionByToken(token);
+          session = await (SessionService as any).getSessionByToken(token, { deviceFingerprint });
 
           if (!session) {
             this.logDebug("Session still not found after retry, token may be expired");
@@ -402,7 +420,8 @@ export class AuthHandler {
         error: tokenError.message,
         errorType: tokenError.constructor.name,
         tokenLength: token.length,
-        tokenStructure: token.split(".").length === 3 ? "valid JWT structure" : "invalid JWT structure",
+        tokenStructure:
+          token.split(".").length === 3 ? "valid JWT structure" : "invalid JWT structure",
       });
 
       // Attempt authentication recovery
@@ -419,14 +438,14 @@ export class AuthHandler {
 
         // Create request-like object for recovery
         const recoveryRequest = {
-          headers: ({} as any),
-          cookies: ({} as any),
-          query: ({} as any),
+          headers: {} as any,
+          cookies: {} as any,
+          query: {} as any,
           path: "/socket.io",
           method: "GET",
           ip: clientAddress,
         } as any;
-        (recoveryRequest as any).headers = (socketId as any); // placeholder to preserve behavior logs
+        (recoveryRequest as any).headers = socketId as any; // placeholder to preserve behavior logs
         (recoveryRequest as any).cookies = {};
         (recoveryRequest as any).query = {};
 
@@ -455,7 +474,7 @@ export class AuthHandler {
 
           // Continue with recovered user and validate session
           decoded = recoveryResult.user;
-          session = await (SessionService as any).getSessionByToken(token);
+          session = await (SessionService as any).getSessionByToken(token, { deviceFingerprint });
           if (!session) {
             throw new Error("Session not found or inactive");
           }
@@ -592,7 +611,7 @@ export class AuthHandler {
     try {
       // Clean up stale connection attempts
       for (const [userId, attempts] of this.connectionAttempts.entries()) {
-        if ((now - (attempts as any).lastAttempt) > this.options.connectionBlockDuration * 2) {
+        if (now - (attempts as any).lastAttempt > this.options.connectionBlockDuration * 2) {
           this.connectionAttempts.delete(userId);
           cleanedCount++;
         }
@@ -667,7 +686,8 @@ export class AuthHandler {
   getAuthStats() {
     return {
       connectionAttempts: this.connectionAttempts.size,
-      blockedUsers: Array.from(this.connectionAttempts.values()).filter((a: any) => a.blocked).length,
+      blockedUsers: Array.from(this.connectionAttempts.values()).filter((a: any) => a.blocked)
+        .length,
       activeHandshakes: this.handshakeTimeouts.size,
       timestamp: new Date().toISOString(),
     };
@@ -675,6 +695,6 @@ export class AuthHandler {
 }
 
 // Export default instance
-export const authHandler = new AuthHandler({ debugMode: process.env.NODE_ENV === 'development' });
+export const authHandler = new AuthHandler({ debugMode: process.env.NODE_ENV === "development" });
 
 export default AuthHandler;

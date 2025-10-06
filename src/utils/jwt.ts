@@ -134,8 +134,6 @@ export async function generateAccessToken(
     id: string | number; 
     username: string; 
     role?: string; 
-    fingerprint?: string; 
-    fpr?: string; 
   },
   options?: { rememberMe?: boolean }
 ): Promise<{ token: string; expiresIn: string; }> {
@@ -167,7 +165,6 @@ export async function generateAccessToken(
       username: user.username,
       role: user.role || "user",
       version, // Add token version for invalidation support
-      ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
     
     const token = await jwtSignAsync(payload, CONFIG.ACCESS_SECRET, {
@@ -187,8 +184,6 @@ export async function generateRefreshToken(
   user: { 
     id: string | number; 
     role?: string; 
-    fingerprint?: string; 
-    fpr?: string; 
   },
   options?: { rememberMe?: boolean }
 ): Promise<{ token: string; expiresIn: string; }> {
@@ -220,7 +215,6 @@ export async function generateRefreshToken(
       type: "refresh",
       role: user.role,
       version, // Add token version for invalidation support
-      ...(user.fingerprint || user.fpr ? { fpr: user.fingerprint || user.fpr } : {}),
     };
     
     const token = await jwtSignAsync(payload, CONFIG.REFRESH_SECRET, {
