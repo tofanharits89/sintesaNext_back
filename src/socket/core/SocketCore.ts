@@ -99,8 +99,8 @@ export class SocketCore {
         allowEIO3: true,
       });
 
-      // Initialize connection manager
-      this.connectionManager = new ConnectionManager();
+      // Initialize connection manager with io instance
+      this.connectionManager = new ConnectionManager(this.io as any);
 
       // Setup authentication middleware
       this._setupAuthenticationMiddleware();
