@@ -120,7 +120,7 @@ export class SessionValidationHandler {
    */
   static async verifyAuthFast(token: string, req: Request): Promise<any> {
     // Use unified token validation service with FAST level
-    const result = await tokenValidationService.validateFast(token, req);
+    const result = await tokenValidationService.validateToken(token, req, { level: ValidationLevel.FAST });
 
     if (!result.valid) {
       return { valid: false, reason: result.reason };

@@ -128,7 +128,7 @@ export class TokenValidationService {
       let result: ValidationResult;
       switch (level) {
         case ValidationLevel.FAST:
-          result = await this.validateFast(token, jwtResult.payload, req, { skipCache });
+          result = await this.validateFastInternal(token, jwtResult.payload, req, { skipCache });
           break;
         case ValidationLevel.LIGHT:
           logger.info(`[TokenValidation] Calling validateLightInternal...`);
@@ -139,7 +139,7 @@ export class TokenValidationService {
           });
           break;
         case ValidationLevel.FULL:
-          result = await this.validateFull(token, jwtResult.payload, req);
+          result = await this.validateFullInternal(token, jwtResult.payload, req);
           break;
         default:
           throw new Error(`Unknown validation level: ${level}`);
@@ -167,8 +167,11 @@ export class TokenValidationService {
         userId: jwtResult.payload?.userId,
         role: jwtResult.payload?.role,
         metadata: {
-          ...result.metadata,
           validationLevel: level,
+          cacheHit: result.metadata?.cacheHit ?? false,
+          dbChecked: result.metadata?.dbChecked ?? false,
+          retried: result.metadata?.retried,
+          lockDetected: result.metadata?.lockDetected,
           duration: Date.now() - startTime
         }
       };
@@ -195,14 +198,15 @@ export class TokenValidationService {
   }
   
   /**
-   * Fast validation - cache only, no DB lookup
+   * Fast validation - cache only, no DB lookup (PRIVATE - internal use only)
    */
-  public async validateFast(
+  private async validateFastInternal(
     token: string,
     payload: any,
     req?: Request,
     options: { skipCache?: boolean } = {}
   ): Promise<ValidationResult> {
+    const startTime = Date.now();
     const { skipCache = false } = options;
     
     if (skipCache) {
@@ -212,7 +216,8 @@ export class TokenValidationService {
         metadata: {
           validationLevel: ValidationLevel.FAST,
           cacheHit: false,
-          dbChecked: false
+          dbChecked: false,
+          duration: Date.now() - startTime
         }
       };
     }
@@ -222,11 +227,12 @@ export class TokenValidationService {
     
     return {
       valid: authResult.valid,
-      sessionId: authResult.sessionId,
+      sessionId: payload.sessionId,
       metadata: {
         validationLevel: ValidationLevel.FAST,
         cacheHit: authResult.valid, // Assuming cache hit if valid
-        dbChecked: false
+        dbChecked: false,
+        duration: Date.now() - startTime
       }
     };
   }
@@ -251,7 +257,8 @@ export class TokenValidationService {
     if (payload?.userId) {
       const lockKey = `session_lock:user:${payload.userId}`;
       try {
-        const lockExists = await sessionCache.client.get(lockKey);
+        const client = sessionCache.getClient();
+        const lockExists = client ? await client.get(lockKey) : await sessionCache.get(lockKey);
         if (lockExists) {
           lockDetected = true;
           logger.debug(`[TokenValidation] User lock detected, waiting`, {
@@ -296,7 +303,8 @@ export class TokenValidationService {
               validationLevel: ValidationLevel.LIGHT,
               cacheHit: true,
               dbChecked: false,
-              lockDetected
+              lockDetected: lockDetected,
+              duration: 0 // Will be set by caller
             }
           };
         }
@@ -328,14 +336,19 @@ export class TokenValidationService {
       return {
         ...retryResult,
         metadata: {
-          ...retryResult.metadata,
-          retried: true
+          validationLevel: retryResult.metadata?.validationLevel || ValidationLevel.LIGHT,
+          cacheHit: retryResult.metadata?.cacheHit || false,
+          dbChecked: retryResult.metadata?.dbChecked || false,
+          retried: true,
+          lockDetected: retryResult.metadata?.lockDetected,
+          duration: retryResult.metadata?.duration || 0
         }
       };
     }
     
     // Final fallback - check database directly
-    const session = await this.getSessionFromDb(payload.sessionId, token);
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const session = await this.getSessionFromDb(payload.sessionId, tokenHash);
     
     return {
       valid: !!session && session.is_active,
@@ -344,15 +357,16 @@ export class TokenValidationService {
         validationLevel: ValidationLevel.LIGHT,
         cacheHit: false,
         dbChecked: true,
-        lockDetected
+        lockDetected,
+        duration: 0 // Will be set by caller
       }
     };
   }
   
   /**
-   * Full validation - complete DB verification
+   * Full validation - complete DB verification (PRIVATE - internal use only)
    */
-  public async validateFull(
+  private async validateFullInternal(
     token: string,
     payload: any,
     req?: Request
@@ -370,7 +384,8 @@ export class TokenValidationService {
         metadata: {
           validationLevel: ValidationLevel.FULL,
           cacheHit: false,
-          dbChecked: true
+          dbChecked: true,
+          duration: 0
         }
       };
     }
@@ -382,7 +397,8 @@ export class TokenValidationService {
         metadata: {
           validationLevel: ValidationLevel.FULL,
           cacheHit: false,
-          dbChecked: true
+          dbChecked: true,
+          duration: 0
         }
       };
     }
@@ -395,7 +411,8 @@ export class TokenValidationService {
         metadata: {
           validationLevel: ValidationLevel.FULL,
           cacheHit: false,
-          dbChecked: true
+          dbChecked: true,
+          duration: 0
         }
       };
     }
@@ -406,7 +423,8 @@ export class TokenValidationService {
       metadata: {
         validationLevel: ValidationLevel.FULL,
         cacheHit: false,
-        dbChecked: true
+        dbChecked: true,
+        duration: 0
       }
     };
   }
@@ -418,10 +436,10 @@ export class TokenValidationService {
     token: string,
     options: { allowExpired?: boolean; clockTolerance?: number } = {}
   ): Promise<{ valid: boolean; payload?: any; reason?: string }> {
-    const { allowExpired = false, clockTolerance = 30 } = options;
+    const { allowExpired = false } = options;
     
     try {
-      const validation = await verifyAccessToken(token, { clockTolerance });
+      const validation = await verifyAccessToken(token);
       return {
         valid: true,
         payload: validation.payload
@@ -451,7 +469,7 @@ export class TokenValidationService {
         return { valid: false, reason: 'TOKEN_NOT_ACTIVE' };
       }
       
-      return { valid: false, reason: 'JWT_ERROR', error: error.message };
+      return { valid: false, reason: 'JWT_ERROR' };
     }
   }
   
@@ -553,7 +571,7 @@ export class TokenValidationService {
   }
   
   /**
-   * Validate token with custom level (convenience method)
+   * Public convenience methods for validation levels
    */
   async validateFast(token: string, req?: Request): Promise<ValidationResult> {
     return this.validateToken(token, req, { level: ValidationLevel.FAST });
@@ -570,13 +588,3 @@ export class TokenValidationService {
 
 // Export singleton instance
 export const tokenValidationService = TokenValidationService.getInstance();
-
-// Export convenience functions
-export const validateTokenFast = (token: string, req?: Request) => 
-  tokenValidationService.validateFast(token, req);
-
-export const validateTokenLight = (token: string, req?: Request) => 
-  tokenValidationService.validateLight(token, req);
-
-export const validateTokenFull = (token: string, req?: Request) => 
-  tokenValidationService.validateFull(token, req);
