@@ -26,7 +26,13 @@ export async function createSessionCSRFToken(sessionId: string, userId?: string)
   
   // Store in Redis with TTL
   const cacheKey = `csrf:${sessionId}:${userId || 'anonymous'}`;
-  await sessionCache.client.setex(cacheKey, 8 * 60 * 60, tokenHash); // 8 hours
+  const client = sessionCache.getClient();
+  if (client) {
+    await client.setex(cacheKey, 8 * 60 * 60, tokenHash); // 8 hours
+  } else {
+    // Fallback to regular set if Redis client not available
+    await sessionCache.set(cacheKey, tokenHash, 8 * 60 * 60);
+  }
   
   logger.debug(`[CSRF] Created token for session ${sessionId}`, {
     sessionId: sessionId.substring(0, 8) + '...',
@@ -62,7 +68,8 @@ export async function validateCSRFToken(
   
   // Check cache for valid token
   const cacheKey = `csrf:${sessionId}:${userId || 'anonymous'}`;
-  const storedHash = await sessionCache.client.get(cacheKey);
+  const client = sessionCache.getClient();
+  const storedHash = client ? await client.get(cacheKey) : await sessionCache.get(cacheKey);
   
   if (!storedHash) {
     logger.warn(`[CSRF] No stored token for session`, {
@@ -92,7 +99,12 @@ export async function validateCSRFToken(
  */
 export async function clearSessionCSRF(sessionId: string, userId?: string): Promise<void> {
   const cacheKey = `csrf:${sessionId}:${userId || 'anonymous'}`;
-  await sessionCache.client.del(cacheKey);
+  const client = sessionCache.getClient();
+  if (client) {
+    await client.del(cacheKey);
+  } else {
+    await sessionCache.del(cacheKey);
+  }
   
   logger.debug(`[CSRF] Cleared token for session`, {
     sessionId: sessionId.substring(0, 8) + '...',
