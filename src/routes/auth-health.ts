@@ -9,7 +9,7 @@ import jwt from "jsonwebtoken";
 import { authenticate } from "../middleware/auth.js";
 import { verifyAccessToken as validateToken } from "../utils/jwt.js";
 import { healthCache } from "../middleware/cacheMiddleware.js";
-import { generateDeviceFingerprint } from "../utils/deviceFingerprint.js";
+
 import { SessionService } from "../services/sessionService.js";
 
 const router = express.Router();
@@ -98,7 +98,7 @@ router.get("/status", authenticate, async (req: any, res: any) => {
       return res.status(401).json({ success: false, error: "Invalid authentication token" });
     }
 
-    const device = generateDeviceFingerprint(req);
+    const device = { fingerprint: undefined, userAgent: req.headers['user-agent'] || '' };
     const authResult = await SessionService.verifyAuthToken(token, { deviceFingerprint: device.fingerprint });
     if (!authResult?.valid) {
       return res.status(401).json({ success: false, error: "Session invalid or expired" });

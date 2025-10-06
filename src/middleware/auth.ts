@@ -15,8 +15,7 @@ import { SessionTimeoutManager } from "../config/sessionConfig.js";
 import { extractHttpToken } from "../utils/tokenExtractor.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import { createControllerError } from "./errorHandler.js";
-// Device fingerprint functionality has been removed - imports kept for backward compatibility
-import { generateDeviceFingerprint, validateDeviceFingerprint, sanitizeDeviceInfoForLogging } from "../utils/deviceFingerprint.js";
+
 
 // Extend Express Request interface to include user and session
 declare global {
@@ -143,7 +142,7 @@ export const authenticate = async (
 
     try {
       // Device fingerprint functionality has been removed - using placeholder for compatibility
-      const deviceInfo = { fingerprint: null, userAgent: req.headers['user-agent'] || '' };
+      const deviceInfo = { fingerprint: undefined, userAgent: req.headers['user-agent'] || '' };
 
       // Check if token has been logged out (race condition fix)
       try {
