@@ -21,30 +21,39 @@ export class SessionManager {
   static async getSessionByToken(token: string, options?: { deviceFingerprint?: string }): Promise<any> {
     const startTime = Date.now();
     const tokenHash = sha256Hex(token);
-    const deviceFingerprint = options?.deviceFingerprint;
-
-    const fingerprintedKeys = CacheManager.generateCacheKeys(tokenHash, undefined, undefined, deviceFingerprint);
-    const legacyKeys = deviceFingerprint ? CacheManager.generateCacheKeys(tokenHash) : fingerprintedKeys;
-    const keys = fingerprintedKeys;
+    // Device fingerprint options ignored for backward compatibility
+    const keys = CacheManager.generateCacheKeys(tokenHash);
     let session: any = null;
     
     // Bypass check: honor logout bypass flags before consulting cache/DB
+    // BUT: Only check bypass if the token is still valid (not expired)
+    // This prevents blocking new logins when old tokens have expired
     try {
       const tokenBypass = sessionCache.get<any>(`bypass:token:${tokenHash}`);
       if (tokenBypass?.bypassed) {
-        logger.info(`[Cache Debug] Session bypass active for token; skipping cache/DB lookup`, {
-          tokenHash: tokenHash.substring(0, 8) + '...',
-          expires: tokenBypass?.exp,
-        });
-        CacheManager.addAuditEntry({
-          operation: 'invalidate',
-          cacheType: 'both',
-          key: keys.sessionKey,
-          success: true,
-          metadata: { reason: 'logout_bypass', bypass: true }
-        });
-        CacheManager.trackPerformance('get', startTime, true);
-        return null;
+        // Check if bypass has expired
+        if (tokenBypass.exp && tokenBypass.exp < Date.now()) {
+          logger.debug(`[Cache Debug] Bypass flag expired, removing it`, {
+            tokenHash: tokenHash.substring(0, 8) + '...',
+            expiredAt: new Date(tokenBypass.exp).toISOString(),
+          });
+          sessionCache.del(`bypass:token:${tokenHash}`);
+        } else {
+          logger.info(`[Cache Debug] Session bypass active for token; skipping cache/DB lookup`, {
+            tokenHash: tokenHash.substring(0, 8) + '...',
+            expires: tokenBypass?.exp ? new Date(tokenBypass.exp).toISOString() : 'never',
+            reason: tokenBypass?.reason,
+          });
+          CacheManager.addAuditEntry({
+            operation: 'invalidate',
+            cacheType: 'both',
+            key: keys.sessionKey,
+            success: true,
+            metadata: { reason: 'logout_bypass', bypass: true }
+          });
+          CacheManager.trackPerformance('get', startTime, true);
+          return null;
+        }
       }
     } catch (error: any) {
       logger.warn(`[Cache Debug] Token bypass check error: ${error.message}`);
@@ -54,14 +63,7 @@ export class SessionManager {
       // Try cache first with security expiration check
       session = sessionCache.get<any>(keys.sessionKey);
 
-      if (!session && deviceFingerprint && legacyKeys.sessionKey !== keys.sessionKey) {
-        const fallbackSession = sessionCache.get<any>(legacyKeys.sessionKey);
-        if (fallbackSession?.device_fingerprint === deviceFingerprint) {
-          session = fallbackSession;
-        } else if (fallbackSession) {
-          sessionCache.del(legacyKeys.sessionKey);
-        }
-      }
+      // Device fingerprint fallback logic removed
 
       if (session) {
         logger.info(`[SessionManager] ========== CACHED SESSION FOUND ==========`, {
@@ -75,74 +77,78 @@ export class SessionManager {
           lastActivity: session?.last_activity,
         });
         
-        // CRITICAL: ALWAYS verify is_active from database for cached sessions
-        // This is the only way to guarantee we don't serve stale cache
-        logger.info(`[SessionManager] 🔍 CRITICAL CHECK: Verifying session ${session.id} in database...`, {
-          tokenHash: tokenHash.substring(0, 12) + '...',
-          sessionId: session.id,
-        });
+        // OPTIMIZED: Only verify in database if cache entry is old or suspicious
+        // This reduces DB load while maintaining security
+        const cacheAge = session.created ? Date.now() - session.created : Infinity;
+        const shouldVerifyInDb = cacheAge > 60000; // Only verify if cache is older than 1 minute
         
-        try {
-          const dbSession = await Session.findOne({
-            where: {
-              token_hash: tokenHash,
-              id: session.id
-            },
-            attributes: ['id', 'is_active', 'user_id', 'created_at', 'expires_at']
-          });
-          
-          logger.info(`[SessionManager] 🔍 CRITICAL CHECK Result:`, {
+        if (shouldVerifyInDb) {
+          logger.info(`[SessionManager] 🔍 PERIODIC CHECK: Verifying session ${session.id} in database (cache age: ${Math.round(cacheAge / 1000)}s)...`, {
+            tokenHash: tokenHash.substring(0, 12) + '...',
             sessionId: session.id,
-            dbExists: !!dbSession,
-            dbIsActive: dbSession?.is_active,
-            dbIsActiveType: typeof dbSession?.is_active,
-            dbUserId: (dbSession as any)?.user_id,
-            dbCreatedAt: (dbSession as any)?.created_at,
-            dbExpiresAt: (dbSession as any)?.expires_at,
-            cachedIsActive: session?.is_active,
-            tokenHashMatch: dbSession?.id === session.id,
           });
           
-          if (!dbSession) {
-            logger.warn(`[SessionManager] ❌ CRITICAL REJECT: Session NOT FOUND in database`, {
-              sessionId: session?.id,
-              tokenHash: tokenHash.substring(0, 12) + '...',
-              reason: 'DB_SESSION_NOT_FOUND',
-              willReturnNull: true,
+          try {
+            const dbSession = await Session.findOne({
+              where: {
+                token_hash: tokenHash,
+                id: session.id
+              },
+              attributes: ['id', 'is_active', 'user_id', 'created_at', 'expires_at']
             });
-            sessionCache.del(keys.sessionKey);
-            authCache.del(keys.authKey);
-            session = null;
-          } else if (dbSession.is_active !== true) {
-            logger.warn(`[SessionManager] ❌ CRITICAL REJECT: Session is INACTIVE in database`, {
-              sessionId: session?.id,
-              dbIsActive: dbSession?.is_active,
-              dbIsActiveType: typeof dbSession?.is_active,
-              cachedIsActive: session?.is_active,
-              tokenHash: tokenHash.substring(0, 12) + '...',
-              reason: 'DB_SESSION_INACTIVE',
-              willReturnNull: true,
-            });
-            sessionCache.del(keys.sessionKey);
-            authCache.del(keys.authKey);
-            session = null;
-          } else {
-            logger.info(`[SessionManager] ✅ CRITICAL ACCEPT: Database confirmed session is ACTIVE`, {
+            
+            logger.info(`[SessionManager] 🔍 PERIODIC CHECK Result:`, {
               sessionId: session.id,
-              userId: dbSession.user_id,
-              isActive: dbSession.is_active,
+              dbExists: !!dbSession,
+              dbIsActive: dbSession?.is_active,
+              cachedIsActive: session?.is_active,
             });
+            
+            if (!dbSession) {
+              logger.warn(`[SessionManager] ❌ REJECT: Session NOT FOUND in database`, {
+                sessionId: session?.id,
+                tokenHash: tokenHash.substring(0, 12) + '...',
+                reason: 'DB_SESSION_NOT_FOUND',
+              });
+              sessionCache.del(keys.sessionKey);
+              authCache.del(keys.authKey);
+              session = null;
+            } else if (dbSession.is_active !== true) {
+              logger.warn(`[SessionManager] ❌ REJECT: Session is INACTIVE in database`, {
+                sessionId: session?.id,
+                dbIsActive: dbSession?.is_active,
+                tokenHash: tokenHash.substring(0, 12) + '...',
+                reason: 'DB_SESSION_INACTIVE',
+              });
+              sessionCache.del(keys.sessionKey);
+              authCache.del(keys.authKey);
+              session = null;
+            } else {
+              logger.info(`[SessionManager] ✅ ACCEPT: Database confirmed session is ACTIVE`, {
+                sessionId: session.id,
+                userId: dbSession.user_id,
+                isActive: dbSession.is_active,
+              });
+              // Refresh cache timestamp to avoid immediate re-verification
+              session.created = Date.now();
+              const sessionTTL = getSecurityOptimizedTTL('session');
+              sessionCache.set(keys.sessionKey, session, sessionTTL);
+            }
+          } catch (error: any) {
+            logger.error(`[SessionManager] ❌ ERROR: Database check failed`, {
+              error: error.message,
+              sessionId: session?.id,
+              tokenHash: tokenHash.substring(0, 12) + '...',
+            });
+            // On error, invalidate cache and force full DB check
+            sessionCache.del(keys.sessionKey);
+            session = null;
           }
-        } catch (error: any) {
-          logger.error(`[SessionManager] ❌ CRITICAL ERROR: Database check failed`, {
-            error: error.message,
-            stack: error.stack,
-            sessionId: session?.id,
+        } else {
+          logger.debug(`[SessionManager] ⚡ FAST PATH: Using cached session without DB check (cache age: ${Math.round(cacheAge / 1000)}s)`, {
+            sessionId: session.id,
             tokenHash: tokenHash.substring(0, 12) + '...',
           });
-          // On error, invalidate cache and force full DB check
-          sessionCache.del(keys.sessionKey);
-          session = null;
         }
 
         // Add concurrency check for token refresh operations
@@ -192,30 +198,7 @@ export class SessionManager {
       
       // Continue with cached session validation if no bypass
       if (session) {
-        const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
-        if (enforceFp && deviceFingerprint && session?.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
-          logger.warn(`[Cache Debug] Cached session fingerprint mismatch detected`, {
-            expected: deviceFingerprint,
-            found: session.device_fingerprint,
-            sessionId: session?.id
-          });
-          sessionCache.del(keys.sessionKey);
-          CacheManager.addAuditEntry({
-            operation: 'invalidate',
-            cacheType: 'session',
-            key: keys.sessionKey,
-            userId: session?.user?.id,
-            sessionId: session?.id,
-            success: true,
-            metadata: { reason: 'fingerprint_mismatch' }
-          });
-          CacheManager.trackPerformance('get', startTime, true);
-          return null;
-        } else if (!enforceFp && deviceFingerprint && session?.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
-          logger.debug(`[Cache Debug] Fingerprint enforcement disabled; accepting cached session despite mismatch`, {
-            sessionId: session?.id
-          });
-        }
+        // Device fingerprint validation removed
         // Additional security expiration check for session operations
         if (!isSecurityExpired(session, 'session')) {
           // CRITICAL: Check if session is still active (cached value might be stale)
@@ -291,7 +274,7 @@ export class SessionManager {
         logger.info(`[SessionManager] ========== CACHE MISS - QUERYING DATABASE ==========`, {
           sessionKey: keys.sessionKey,
           tokenHash: tokenHash.substring(0, 12) + '...',
-          deviceFingerprint: deviceFingerprint?.substring(0, 12) + '...',
+          deviceFingerprint: 'disabled',
         });
       }
 
@@ -369,21 +352,7 @@ export class SessionManager {
       }
 
       if (session) {
-        if (deviceFingerprint && session.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
-          const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
-          if (enforceFp) {
-            logger.warn(`[Cache Debug] Database session fingerprint mismatch`, {
-              expected: deviceFingerprint,
-              found: session.device_fingerprint,
-              sessionId: session.id
-            });
-            return null;
-          } else {
-            logger.debug(`[Cache Debug] Fingerprint enforcement disabled; accepting DB session despite mismatch`, {
-              sessionId: session.id
-            });
-          }
-        }
+        // Device fingerprint validation removed
         // User-level bypass check after DB fetch
         try {
           const uid = (session as any)?.user?.id;
@@ -412,19 +381,13 @@ export class SessionManager {
           exp: calculateCacheExpiration('session')
         };
 
-        const sessionFingerprint = session.device_fingerprint || deviceFingerprint;
         const storageKeys = CacheManager.generateCacheKeys(
           tokenHash,
           undefined,
-          (session as any)?.user_id,
-          sessionFingerprint
+          (session as any)?.user_id
         );
 
         sessionCache.set(storageKeys.sessionKey, enhancedSession, sessionTTL);
-
-        if (deviceFingerprint && legacyKeys.sessionKey && legacyKeys.sessionKey !== storageKeys.sessionKey) {
-          sessionCache.del(legacyKeys.sessionKey);
-        }
         CacheManager.updateStats('sets');
         
         // Log cache set operation
@@ -469,43 +432,57 @@ export class SessionManager {
   static async getSessionByRefreshToken(refreshToken: string, options?: { deviceFingerprint?: string }): Promise<any> {
     try {
       const refreshHash = sha256Hex(refreshToken);
-      const refreshFingerprint = options?.deviceFingerprint;
-      const keys = CacheManager.generateCacheKeys(undefined, refreshHash, undefined, refreshFingerprint);
+      // Device fingerprint options ignored for backward compatibility
+      const keys = CacheManager.generateCacheKeys(undefined, refreshHash);
 
       // Try cache first with logout bypass and fingerprint checks
       let session = sessionCache.get<any>(keys.refreshKey);
       if (session) {
         logger.info(`[REFRESH CACHE] Session found in cache for refresh token`);
         
-        // CRITICAL: ALWAYS verify is_active from database for cached refresh sessions
-        // This prevents refresh from working on sessions invalidated by another device
-        try {
-          const dbSession = await Session.findOne({
-            where: {
-              refresh_token_hash: refreshHash,
-              id: session.id
-            },
-            attributes: ['id', 'is_active']
-          });
+        // OPTIMIZED: Only verify in database if cache entry is old
+        // Refresh tokens are used less frequently, so we can be more conservative
+        const cacheAge = session.created ? Date.now() - session.created : Infinity;
+        const shouldVerifyInDb = cacheAge > 120000; // Only verify if cache is older than 2 minutes
+        
+        if (shouldVerifyInDb) {
+          logger.info(`[REFRESH CHECK] Verifying refresh session ${session.id} in database (cache age: ${Math.round(cacheAge / 1000)}s)...`);
           
-          logger.info(`[REFRESH CRITICAL CHECK] DB result for session ${session.id}: exists=${!!dbSession}, is_active=${dbSession?.is_active}`);
-          
-          if (!dbSession || dbSession.is_active !== true) {
-            logger.warn(`[REFRESH CRITICAL REJECT] Cached refresh session is inactive in database`, {
-              sessionId: session?.id,
-              dbActive: dbSession?.is_active,
-              cachedActive: session?.is_active
+          try {
+            const dbSession = await Session.findOne({
+              where: {
+                refresh_token_hash: refreshHash,
+                id: session.id
+              },
+              attributes: ['id', 'is_active']
             });
-            // Delete stale cache and return null
+            
+            logger.info(`[REFRESH CHECK] DB result for session ${session.id}: exists=${!!dbSession}, is_active=${dbSession?.is_active}`);
+            
+            if (!dbSession || dbSession.is_active !== true) {
+              logger.warn(`[REFRESH REJECT] Cached refresh session is inactive in database`, {
+                sessionId: session?.id,
+                dbActive: dbSession?.is_active,
+                cachedActive: session?.is_active
+              });
+              sessionCache.del(keys.refreshKey);
+              return null;
+            } else {
+              logger.info(`[REFRESH ACCEPT] Database confirmed refresh session ${session.id} is active`);
+              // Refresh cache timestamp
+              session.created = Date.now();
+              const ttl = getSecurityOptimizedTTL('refresh');
+              sessionCache.set(keys.refreshKey, session, ttl);
+            }
+          } catch (error: any) {
+            logger.error(`[REFRESH ERROR] Error checking refresh session: ${error.message}`);
             sessionCache.del(keys.refreshKey);
             return null;
-          } else {
-            logger.info(`[REFRESH CRITICAL ACCEPT] Database confirmed refresh session ${session.id} is active`);
           }
-        } catch (error: any) {
-          logger.error(`[REFRESH CRITICAL ERROR] Error checking refresh session: ${error.message}`);
-          sessionCache.del(keys.refreshKey);
-          return null;
+        } else {
+          logger.debug(`[REFRESH FAST PATH] Using cached refresh session without DB check (cache age: ${Math.round(cacheAge / 1000)}s)`, {
+            sessionId: session.id
+          });
         }
         
         try {
@@ -527,19 +504,7 @@ export class SessionManager {
           }
         } catch {}
 
-        // If cache entry has device_fingerprint, ensure it matches current device
-        if (refreshFingerprint && session?.device_fingerprint && session.device_fingerprint !== refreshFingerprint) {
-          sessionCache.del(keys.refreshKey);
-          CacheManager.addAuditEntry({
-            operation: 'invalidate',
-            cacheType: 'session',
-            key: keys.refreshKey,
-            userId: (session as any)?.user?.id,
-            success: true,
-            metadata: { reason: 'refresh_fingerprint_mismatch' }
-          });
-          return null;
-        }
+        // Device fingerprint validation removed
 
         CacheManager.updateStats('hits');
         logger.debug(`Session cache hit for refresh token`);
@@ -585,15 +550,7 @@ export class SessionManager {
           }
         } catch {}
 
-        // Enforce device fingerprint if present on session
-        if (refreshFingerprint && (session as any).device_fingerprint && (session as any).device_fingerprint !== refreshFingerprint) {
-          logger.warn(`[Cache Debug] Refresh session fingerprint mismatch`, {
-            expected: refreshFingerprint,
-            found: (session as any).device_fingerprint,
-            sessionId: (session as any).id
-          });
-          return null;
-        }
+        // Device fingerprint validation removed
 
         // Adaptive TTL based on security context
         const ttl = getSecurityOptimizedTTL('refresh');

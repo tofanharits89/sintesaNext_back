@@ -2,29 +2,27 @@
  * Cache Invalidation Module
  */
 
-import { Session, User } from '../../../../models/index.js';
-import { sha256Hex } from '../../../../utils/tokenHash.js';
+import { Session, User } from "../../../../models/index.js";
+import { sha256Hex } from "../../../../utils/tokenHash.js";
 import { Op } from "sequelize";
-import logger from '../../../../config/logger.js';
-import { sessionCache, authCache } from './config.js';
-import { CacheManager } from './cacheManager.js';
-import { SocketManager } from './socketManager.js';
-import { CacheInvalidationEvent } from './types.js';
-import { 
-  getSecurityOptimizedTTL
-} from '../../../../config/cacheConfig.js';
+import logger from "../../../../config/logger.js";
+import { sessionCache, authCache } from "./config.js";
+import { CacheManager } from "./cacheManager.js";
+import { SocketManager } from "./socketManager.js";
+import { CacheInvalidationEvent } from "./types.js";
+import { getSecurityOptimizedTTL } from "../../../../config/cacheConfig.js";
 
 export class CacheInvalidator {
   static async invalidateCacheOnLogoutEvent(
     userId: string,
     sessionId?: string,
-    tokenHash?: string
+    tokenHash?: string,
   ): Promise<void> {
     try {
       logger.info(`[Cache Invalidation] Starting SYNCHRONOUS cache invalidation for logout`, {
         userId,
         sessionId,
-        tokenHash: tokenHash ? tokenHash.substring(0, 8) + '...' : undefined
+        tokenHash: tokenHash ? tokenHash.substring(0, 8) + "..." : undefined,
       });
 
       const invalidationOperations = [];
@@ -46,7 +44,7 @@ export class CacheInvalidator {
               }
             }
             resolve();
-          })
+          }),
         );
 
         // Operation 2: Delete from session cache
@@ -55,7 +53,7 @@ export class CacheInvalidator {
             const sessionDeleted = sessionCache.del(keys.sessionKey);
             logger.debug(`[Cache Invalidation] Session cache deletion: ${sessionDeleted}`);
             resolve();
-          })
+          }),
         );
 
         // Operation 3: Delete from auth cache
@@ -64,7 +62,7 @@ export class CacheInvalidator {
             const authDeleted = authCache.del(keys.authKey);
             logger.debug(`[Cache Invalidation] Auth cache deletion: ${authDeleted}`);
             resolve();
-          })
+          }),
         );
 
         // Operation 4: Verify deletion was successful
@@ -76,35 +74,33 @@ export class CacheInvalidator {
             if (sessionStillExists || authStillExists) {
               logger.warn(`[Cache Invalidation] Cache entries still exist after deletion`, {
                 sessionStillExists,
-                authStillExists
+                authStillExists,
               });
               // Force delete again
               sessionCache.del(keys.sessionKey);
               authCache.del(keys.authKey);
             }
             resolve();
-          })
+          }),
         );
       }
 
       // Step 2: Set cache bypass entries (this is critical)
       if (tokenHash) {
         invalidationOperations.push(
-          this.setCacheBypassForLogout(userId, tokenHash)
-            .catch((error) => {
-              logger.error(`[Cache Invalidation] Bypass setup failed: ${error.message}`);
-              throw error;
-            })
+          this.setCacheBypassForLogout(userId, tokenHash).catch((error) => {
+            logger.error(`[Cache Invalidation] Bypass setup failed: ${error.message}`);
+            throw error;
+          }),
         );
       }
 
       // Step 3: Clear all user-related cache entries (non-blocking for performance)
       invalidationOperations.push(
-        this.invalidateUserCaches(userId)
-          .catch((error) => {
-            logger.warn(`[Cache Invalidation] User cache invalidation failed: ${error.message}`);
-            // Don't fail the operation for this
-          })
+        this.invalidateUserCaches(userId).catch((error) => {
+          logger.warn(`[Cache Invalidation] User cache invalidation failed: ${error.message}`);
+          // Don't fail the operation for this
+        }),
       );
 
       // CRITICAL FIX: Wait for all critical cache operations to complete
@@ -114,7 +110,7 @@ export class CacheInvalidator {
       const criticalFailures = results.filter((result, index) => {
         // Only consider operations 0-4 as critical (bypass setup and specific cache deletion)
         if (index <= 4) {
-          return result.status === 'rejected';
+          return result.status === "rejected";
         }
         return false;
       });
@@ -122,28 +118,30 @@ export class CacheInvalidator {
       if (criticalFailures.length > 0) {
         logger.error(`[Cache Invalidation] Critical cache operations failed`, {
           failures: criticalFailures.length,
-          userId
+          userId,
         });
-        throw new Error('Critical cache invalidation operations failed');
+        throw new Error("Critical cache invalidation operations failed");
       }
 
       // Step 4: Notify frontend (non-blocking)
       if (tokenHash) {
         setImmediate(() => {
-          SocketManager.notifyFrontendCacheInvalidation(tokenHash, userId, 'logout')
-            .catch((error) => {
+          SocketManager.notifyFrontendCacheInvalidation(tokenHash, userId, "logout").catch(
+            (error) => {
               logger.warn(`[Cache Invalidation] Frontend notification failed: ${error.message}`);
-            });
+            },
+          );
         });
       }
 
-      logger.info(`[Cache Invalidation] SYNCHRONOUS cache invalidation completed successfully`, { userId });
-
+      logger.info(`[Cache Invalidation] SYNCHRONOUS cache invalidation completed successfully`, {
+        userId,
+      });
     } catch (error: any) {
       logger.error(`[Cache Invalidation] Cache invalidation failed for logout: ${error.message}`, {
         userId,
         sessionId,
-        error: error.message
+        error: error.message,
       });
       throw error;
     }
@@ -151,8 +149,10 @@ export class CacheInvalidator {
 
   static async setCacheBypassForLogout(userId: string, tokenHash?: string): Promise<void> {
     try {
-      const bypassTTL = 120; // Increased to 120 seconds for more reliable bypass
-      const bypassExpiration = Date.now() + (bypassTTL * 1000);
+      // REDUCED TTL: Only block old tokens for 30 seconds instead of 120
+      // This prevents blocking new logins while still catching immediate reuse attempts
+      const bypassTTL = 30; // Reduced from 120 to 30 seconds
+      const bypassExpiration = Date.now() + bypassTTL * 1000;
 
       // IMPORTANT: NEVER set user-level bypass for logout - it blocks new logins!
       // ONLY set token-specific bypass to prevent old tokens from being accepted
@@ -160,37 +160,40 @@ export class CacheInvalidator {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
 
         // CRITICAL FIX: Set bypass with verification
-        sessionCache.set(tokenBypassKey, {
-          bypassed: true,
-          reason: 'logout_event',
-          exp: bypassExpiration,
-          userId, // Track user for debugging
-          timestamp: new Date().toISOString()
-        }, bypassTTL);
+        sessionCache.set(
+          tokenBypassKey,
+          {
+            bypassed: true,
+            reason: "logout_event",
+            exp: bypassExpiration,
+            userId, // Track user for debugging
+            timestamp: new Date().toISOString(),
+          },
+          bypassTTL,
+        );
 
         // CRITICAL FIX: Verify bypass was actually set
         const verifyBypass = sessionCache.get(tokenBypassKey) as any;
         if (!verifyBypass || !verifyBypass.bypassed) {
           logger.error(`[Cache Bypass] Failed to set bypass flag`, {
             userId,
-            tokenHash: tokenHash.substring(0, 8) + '...',
-            key: tokenBypassKey
+            tokenHash: tokenHash.substring(0, 8) + "...",
+            key: tokenBypassKey,
           });
-          throw new Error('Cache bypass verification failed');
+          throw new Error("Cache bypass verification failed");
         }
 
         logger.info(`[Cache Bypass] Successfully set and verified bypass for logout`, {
           userId,
-          tokenHash: tokenHash.substring(0, 8) + '...',
+          tokenHash: tokenHash.substring(0, 8) + "...",
           bypassTTL,
-          exp: new Date(bypassExpiration).toISOString()
+          exp: new Date(bypassExpiration).toISOString(),
         });
       } else {
         logger.debug(`No token hash provided for logout bypass, skipping bypass flag`, {
-          userId
+          userId,
         });
       }
-
     } catch (error: any) {
       logger.error(`Error setting cache bypass for logout: ${error.message}`);
       throw error; // Re-throw to make caller aware of failure
@@ -202,16 +205,16 @@ export class CacheInvalidator {
       // CRITICAL: Do NOT check user-level bypass for authentication!
       // User-level bypass would prevent the same user from logging in again
       // which causes redirect loops when switching devices
-      
+
       // ONLY check token-specific bypass to block old invalidated tokens
       if (tokenHash) {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
         const tokenBypass = sessionCache.get(tokenBypassKey) as any;
-        
+
         if (tokenBypass && tokenBypass.exp > Date.now()) {
           logger.debug(`Token-specific bypass active for token hash`, {
-            tokenHash: tokenHash.substring(0, 8) + '...',
-            reason: tokenBypass.reason
+            tokenHash: tokenHash.substring(0, 8) + "...",
+            reason: tokenBypass.reason,
           });
           return true;
         }
@@ -226,7 +229,7 @@ export class CacheInvalidator {
 
   static async invalidateUserCaches(userId: string): Promise<void> {
     const startTime = Date.now();
-    
+
     try {
       logger.debug(`Starting comprehensive cache invalidation for user: ${userId}`);
 
@@ -234,9 +237,9 @@ export class CacheInvalidator {
       const userSessions = await Session.findAll({
         where: {
           user_id: userId,
-          is_active: true
+          is_active: true,
         },
-        attributes: ['id', 'token_hash', 'refresh_token_hash']
+        attributes: ["id", "token_hash", "refresh_token_hash"],
       });
 
       let deletedCount = 0;
@@ -247,7 +250,7 @@ export class CacheInvalidator {
         const keys = CacheManager.generateCacheKeys(
           session.token_hash || undefined,
           session.refresh_token_hash || undefined,
-          userId
+          userId,
         );
 
         // Clear session cache entries
@@ -280,9 +283,9 @@ export class CacheInvalidator {
       // Clear any cache entries that might use user ID patterns
       const sessionKeys = sessionCache.keys();
       const authKeys = authCache.keys();
-      
+
       // Clear session cache entries containing user ID
-      sessionKeys.forEach(key => {
+      sessionKeys.forEach((key) => {
         if (key.includes(userId)) {
           sessionCache.del(key);
           clearedKeys.push(key);
@@ -291,7 +294,7 @@ export class CacheInvalidator {
       });
 
       // Clear auth cache entries containing user ID
-      authKeys.forEach(key => {
+      authKeys.forEach((key) => {
         if (key.includes(userId)) {
           authCache.del(key);
           clearedKeys.push(key);
@@ -299,12 +302,12 @@ export class CacheInvalidator {
         }
       });
 
-      CacheManager.updateStats('deletes', deletedCount);
+      CacheManager.updateStats("deletes", deletedCount);
 
       // Log comprehensive cache invalidation audit entry
       CacheManager.addAuditEntry({
-        operation: 'invalidate',
-        cacheType: 'both',
+        operation: "invalidate",
+        cacheType: "both",
         userId,
         success: true,
         duration: Date.now() - startTime,
@@ -312,49 +315,52 @@ export class CacheInvalidator {
           deletedCount,
           sessionsProcessed: userSessions.length,
           clearedKeys: clearedKeys.slice(0, 10), // Log first 10 keys to avoid spam
-          totalKeys: clearedKeys.length
-        }
+          totalKeys: clearedKeys.length,
+        },
       });
 
-      CacheManager.trackPerformance('invalidate', startTime, true);
-      logger.info(`User cache invalidation completed for user ${userId}: ${deletedCount} entries cleared`);
+      CacheManager.trackPerformance("invalidate", startTime, true);
+      logger.info(
+        `User cache invalidation completed for user ${userId}: ${deletedCount} entries cleared`,
+      );
 
       // Batch notify frontend cache invalidation for all user sessions
       if (userSessions.length > 0) {
         // Use a single wildcard invalidation instead of individual calls
-        await SocketManager.notifyFrontendCacheInvalidation("*", userId, 'logout');
-        logger.debug(`Batched frontend cache invalidation for ${userSessions.length} user sessions during user cache invalidation`);
+        await SocketManager.notifyFrontendCacheInvalidation("*", userId, "logout");
+        logger.debug(
+          `Batched frontend cache invalidation for ${userSessions.length} user sessions during user cache invalidation`,
+        );
       }
 
       // Log cache invalidation event
       const event: CacheInvalidationEvent = {
-        type: 'logout',
+        type: "logout",
         userId,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       };
       logger.info(`Cache invalidation event completed`, {
         event,
         performance: {
           duration: Date.now() - startTime,
           entriesCleared: deletedCount,
-          sessionsProcessed: userSessions.length
-        }
+          sessionsProcessed: userSessions.length,
+        },
       });
-
     } catch (error: any) {
       // Log cache invalidation error
       CacheManager.addAuditEntry({
-        operation: 'invalidate',
-        cacheType: 'both',
+        operation: "invalidate",
+        cacheType: "both",
         userId,
         success: false,
         duration: Date.now() - startTime,
-        metadata: { error: error.message }
+        metadata: { error: error.message },
       });
-      
-      CacheManager.trackPerformance('invalidate', startTime, false);
+
+      CacheManager.trackPerformance("invalidate", startTime, false);
       logger.error(`Error invalidating user caches for user ${userId}: ${error.message}`, {
-        duration: Date.now() - startTime
+        duration: Date.now() - startTime,
       });
       throw error;
     }
@@ -366,7 +372,7 @@ export class CacheInvalidator {
 
       // Get session details
       const session = await Session.findByPk(sessionId, {
-        attributes: ['id', 'user_id', 'token_hash', 'refresh_token_hash']
+        attributes: ["id", "user_id", "token_hash", "refresh_token_hash"],
       });
 
       if (!session) {
@@ -377,7 +383,7 @@ export class CacheInvalidator {
       const keys = CacheManager.generateCacheKeys(
         session.token_hash || undefined,
         session.refresh_token_hash || undefined,
-        session.user_id
+        session.user_id,
       );
 
       let deletedCount = 0;
@@ -396,20 +402,21 @@ export class CacheInvalidator {
         deletedCount++;
       }
 
-      CacheManager.updateStats('deletes', deletedCount);
+      CacheManager.updateStats("deletes", deletedCount);
 
-      logger.info(`Session cache invalidation completed for session ${sessionId}: ${deletedCount} entries cleared`);
+      logger.info(
+        `Session cache invalidation completed for session ${sessionId}: ${deletedCount} entries cleared`,
+      );
 
       // Log cache invalidation event
       const event: CacheInvalidationEvent = {
-        type: 'session_expired',
+        type: "session_expired",
         userId: session.user_id,
         sessionId,
         tokenHash: session.token_hash || undefined,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       };
       logger.debug(`Cache invalidation event: ${JSON.stringify(event)}`);
-
     } catch (error: any) {
       logger.error(`Error invalidating session caches for session ${sessionId}: ${error.message}`);
       throw error;
@@ -441,6 +448,6 @@ export class CacheInvalidator {
       deletedCount++;
     }
 
-    CacheManager.updateStats('deletes', deletedCount);
+    CacheManager.updateStats("deletes", deletedCount);
   }
 }

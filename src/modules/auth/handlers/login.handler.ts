@@ -16,7 +16,8 @@ import { LoginHistoryService } from "../services/login-history.service.js";
 import { getSocketInstance } from "../../../socket/socket.handlers.js";
 import { comparePassword } from "../../../utils/password.js";
 import { mapUserFieldsToFrontend } from "../../../utils/fieldMapper.js";
-import { generateDeviceFingerprint } from "../../../utils/deviceFingerprint.js";
+import { SessionLockManager } from "../../../services/sessionLock.js";
+// Device fingerprint functionality has been removed
 
 interface LoginInput {
   username: string;
@@ -134,36 +135,38 @@ export class LoginHandler {
     req: Request,
     rememberMe: boolean,
   ): Promise<{ session: any; accessToken: string; refreshToken: string }> {
-    const sequelize = await import("../../../config/sequelize.js");
-    const transaction = await sequelize.default.transaction();
+    // Create a user-specific lock to prevent race conditions with session validation
+    const userLock = SessionLockManager.createUserLock(user.id, 30000); // 30 second lock
+    
+    return SessionLockManager.withLockTimeout(userLock, async () => {
+      const sequelize = await import("../../../config/sequelize.js");
+      const transaction = await sequelize.default.transaction();
 
-    try {
-      logger.info(`[Login] Starting ATOMIC session transaction for user: ${user.username}`);
+      try {
+        logger.info(`[Login] Starting ATOMIC session transaction for user: ${user.username} (with lock)`);
 
-      // Invalidate existing sessions
-      const existingSessions = await (Session as any).findAll({
-        where: { user_id: user.id, is_active: true },
-        attributes: ["id", "token_hash", "refresh_token_hash", "user_agent", "ip_address"],
-        transaction,
-        lock: transaction.LOCK.UPDATE,
-      });
+        // Invalidate existing sessions
+        const existingSessions = await (Session as any).findAll({
+          where: { user_id: user.id, is_active: true },
+          attributes: ["id", "token_hash", "refresh_token_hash", "user_agent", "ip_address"],
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
 
-      if (existingSessions.length > 0) {
-        await (Session as any).update(
-          { is_active: false },
-          { where: { id: existingSessions.map((s: any) => s.id) }, transaction },
-        );
-        logger.info(`[Login] Invalidated ${existingSessions.length} existing sessions atomically`);
-      }
+        if (existingSessions.length > 0) {
+          await (Session as any).update(
+            { is_active: false },
+            { where: { id: existingSessions.map((s: any) => s.id) }, transaction },
+          );
+          logger.info(`[Login] Invalidated ${existingSessions.length} existing sessions atomically`);
+        }
 
       // Generate tokens
-      const deviceInfo = generateDeviceFingerprint(req);
       const tokenPayload = {
         id: user.id,
         userId: user.id,
         username: user.username,
         role: user.role,
-        fingerprint: deviceInfo.fingerprint,
       };
 
       const tokenOptions = { rememberMe };
@@ -197,7 +200,7 @@ export class LoginHandler {
           ip_address: sessionIp || (req as any).ip,
           expires_at: expiresAt,
           is_active: true,
-          device_fingerprint: deviceInfo.fingerprint,
+          device_fingerprint: null,
           created_at: new Date(),
           last_activity: new Date(),
         },
@@ -217,7 +220,7 @@ export class LoginHandler {
           isActive: newSession.is_active,
           expiresAt: newSession.expires_at,
           tokenHash: tokenHash.substring(0, 12) + '...',
-          deviceFingerprint: deviceInfo.fingerprint,
+          deviceFingerprint: null,
           timestamp: new Date().toISOString(),
         }
       );
@@ -250,6 +253,7 @@ export class LoginHandler {
       logger.error(`[Login] Transaction failed, rolled back: ${error.message}`);
       throw new AuthenticationError("Login failed due to session management error");
     }
+    }, 10000); // 10 second timeout for lock acquisition
   }
 
   /**
@@ -257,6 +261,8 @@ export class LoginHandler {
    */
   static async clearInvalidatedSessionsCache(userId: number, invalidatedSessions: any[]): Promise<void> {
     try {
+      logger.info(`[Login] Starting aggressive cache cleanup for user ${userId}`);
+      
       // CRITICAL FIX: Clear ALL bypass flags for this user to prevent login interference
       const userBypassKey = `bypass:user:${userId}`;
       sessionCache.del(userBypassKey);
@@ -264,48 +270,63 @@ export class LoginHandler {
 
       // Clear all bypass-related cache entries for this user
       const cacheKeys = await Promise.resolve(sessionCache.keys());
+      let bypassFlagsCleared = 0;
+      let logoutTokensCleared = 0;
+      
       for (const key of cacheKeys) {
+        // Clear any bypass flags related to this user
         if (key.startsWith("bypass:") && key.includes(String(userId))) {
           sessionCache.del(key);
           authCache.del(key);
+          bypassFlagsCleared++;
           logger.debug(`[Login] Cleared bypass flag: ${key}`);
+        }
+        
+        // Clear logout tokens that might interfere with new login
+        if (key.startsWith("logout:") && key.includes(String(userId))) {
+          sessionCache.del(key);
+          authCache.del(key);
+          logoutTokensCleared++;
+          logger.debug(`[Login] Cleared logout token: ${key}`);
         }
       }
 
-      // Clear logout tokens that might interfere with new login
+      // Also check auth cache for logout tokens
       const authCacheKeys = await Promise.resolve(authCache.keys());
       for (const key of authCacheKeys) {
         if (key.startsWith("logout:") && key.includes(String(userId))) {
           authCache.del(key);
           sessionCache.del(key);
-          logger.debug(`[Login] Cleared logout token: ${key}`);
+          logoutTokensCleared++;
+          logger.debug(`[Login] Cleared logout token from auth cache: ${key}`);
         }
       }
 
-      // Clear cache for old sessions and mark them as bypassed
+      // Clear cache for old sessions - but DON'T set new bypass flags
+      // The old sessions are already marked as inactive in the database
       for (const oldSession of invalidatedSessions) {
         if (oldSession.token_hash) {
           const keys = SessionService.generateCacheKeys(oldSession.token_hash, undefined, String(userId));
           authCache.del(keys.authKey);
           sessionCache.del(keys.sessionKey);
-
-          // Set bypass flag for old token (prevents race conditions)
+          
+          // IMPORTANT: Also clear any existing bypass flags for old tokens
           const bypassKey = `bypass:token:${oldSession.token_hash}`;
-          sessionCache.set(
-            bypassKey,
-            {
-              bypassed: true,
-              reason: "SESSION_INVALIDATED_BY_NEW_LOGIN",
-              timestamp: new Date().toISOString(),
-              exp: Date.now() + 5 * 60 * 1000,
-              userId,
-            },
-            300,
-          );
+          sessionCache.del(bypassKey);
+          authCache.del(bypassKey);
+        }
+        
+        if (oldSession.refresh_token_hash) {
+          const refreshKeys = SessionService.generateCacheKeys(undefined, oldSession.refresh_token_hash, String(userId));
+          sessionCache.del(refreshKeys.refreshKey);
         }
       }
 
-      logger.info(`[Login] Cache cleanup completed for user ${userId}: cleared ${invalidatedSessions.length} old sessions`);
+      logger.info(`[Login] Cache cleanup completed for user ${userId}`, {
+        oldSessionsCleared: invalidatedSessions.length,
+        bypassFlagsCleared,
+        logoutTokensCleared,
+      });
     } catch (cacheError: any) {
       logger.warn(`[Login] Cache operations failed (non-critical): ${cacheError.message}`);
     }
@@ -324,7 +345,7 @@ export class LoginHandler {
             reason: "NEW_LOGIN",
             message: "Your session has expired due to a new login from another device",
             timestamp: new Date().toISOString(),
-            deviceFingerprint: generateDeviceFingerprint(req).fingerprint,
+            deviceFingerprint: null,
           });
 
           io.to("role:super_admin")

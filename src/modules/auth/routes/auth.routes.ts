@@ -11,6 +11,7 @@ import {
 } from '../controllers/auth.controller.js';
 import { logoutImproved } from '../../../controllers/auth.controller.improved.js';
 import { authenticate, optionalAuthenticate, logoutAuthenticate } from '../../../middleware/auth.js';
+import { internalOrJwtAuth } from '../middleware/internalAuth.middleware.js';
 import { asyncHandler } from '../../../middleware/errorHandler.js';
 
 import { noCache } from '../../../middleware/cacheMiddleware.js';
@@ -70,7 +71,8 @@ router.get("/verify", noCache(), authenticate, asyncHandler(verifyToken));
 router.get("/verify-fast", noCache(), asyncHandler(verifyAuthFast));
 
 // Admin route to invalidate all sessions for a user
-router.post("/invalidate-user-sessions/:userId", noCache(), authenticate, asyncHandler(invalidateUserSessions));
+// Allows both internal service calls (with signature) and regular JWT authentication
+router.post("/invalidate-user-sessions/:userId", noCache(), internalOrJwtAuth, asyncHandler(invalidateUserSessions));
 
 // Debug endpoint to help diagnose cookie issues (development only)
 router.get("/debug-cookies", noCache(), async (req: any, res: any) => {

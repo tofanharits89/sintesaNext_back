@@ -7,6 +7,7 @@ import logger from '../../../../config/logger.js';
 import { sessionCache, authCache } from './config.js';
 import { CacheManager } from './cacheManager.js';
 import { SocketManager } from './socketManager.js';
+import { prepareCacheInvalidationHeaders } from '../../../../utils/cacheSignature.js';
 
 export class LoginManager {
   static async executeLoginCacheInvalidationWorkflow(userId: string, sessionInfo?: any): Promise<void> {
@@ -91,6 +92,9 @@ export class LoginManager {
       }
 
       logger.info(`[Single Session] Successfully deactivated ${activeSessions.length} session(s) for user: ${userId}`);
+
+      // Step 5: Call backend invalidate-user-sessions endpoint with proper authentication
+      await this.callInternalSessionInvalidation(userId);
 
     } catch (error: any) {
       logger.error(`[Single Session] Error in single session workflow for user ${userId}: ${error.message}`);
@@ -234,6 +238,61 @@ export class LoginManager {
     } catch (error: any) {
       logger.error(`Error clearing user caches for login (user ${userId}): ${error.message}`);
       throw error;
+    }
+  }
+
+  /**
+   * Make internal HTTP request to invalidate-user-sessions endpoint with signature authentication
+   */
+  private static async callInternalSessionInvalidation(userId: string): Promise<void> {
+    try {
+      // Get backend URL from environment or use default
+      const backendUrl = process.env.BACKEND_URL || process.env.API_BASE_URL || 'http://localhost:3001';
+      const invalidationUrl = `${backendUrl}/api/v1/auth/invalidate-user-sessions/${userId}`;
+      
+      // Prepare request payload
+      const payload = {
+        userId,
+        reason: 'single_session_login',
+        timestamp: new Date().toISOString(),
+        source: 'LoginManager'
+      };
+      
+      const bodyData = JSON.stringify(payload);
+      const headers = prepareCacheInvalidationHeaders(bodyData);
+      
+      logger.debug(`[Single Session] Making internal session invalidation call for user: ${userId}`);
+      
+      // Make authenticated internal API call
+      const response = await fetch(invalidationUrl, {
+        method: 'POST',
+        headers,
+        body: bodyData,
+        signal: AbortSignal.timeout(3000) // 3 second timeout
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        logger.warn(`[Single Session] Internal session invalidation failed: ${response.status} - ${errorText}`);
+        return;
+      }
+      
+      const result = await response.json();
+      if (result.success) {
+        logger.info(`[Single Session] Internal session invalidation successful for user: ${userId}`);
+      } else {
+        logger.warn(`[Single Session] Internal session invalidation reported failure: ${result.error}`);
+      }
+      
+    } catch (error: any) {
+      // Log error but don't throw to avoid blocking the login flow
+      if (error.name === 'TimeoutError') {
+        logger.warn(`[Single Session] Internal session invalidation timeout for user: ${userId}`);
+      } else if (error.name === 'TypeError' && error.message.includes('fetch')) {
+        logger.warn(`[Single Session] Internal session invalidation network error: ${error.message}`);
+      } else {
+        logger.error(`[Single Session] Error in internal session invalidation for user ${userId}: ${error.message}`);
+      }
     }
   }
 }

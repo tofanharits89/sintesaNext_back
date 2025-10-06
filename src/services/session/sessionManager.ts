@@ -1,5 +1,5 @@
 /**
- * Session Management Module
+ * Session Management Module - Device fingerprint functionality removed
  */
 
 import { Session, User } from "../../models/index.js";
@@ -21,11 +21,8 @@ export class SessionManager {
   static async getSessionByToken(token: string, options?: { deviceFingerprint?: string }): Promise<any> {
     const startTime = Date.now();
     const tokenHash = sha256Hex(token);
-    const deviceFingerprint = options?.deviceFingerprint;
-
-    const fingerprintedKeys = CacheManager.generateCacheKeys(tokenHash, undefined, undefined, deviceFingerprint);
-    const legacyKeys = deviceFingerprint ? CacheManager.generateCacheKeys(tokenHash) : fingerprintedKeys;
-    const keys = fingerprintedKeys;
+    // Device fingerprint options ignored for backward compatibility
+    const keys = CacheManager.generateCacheKeys(tokenHash);
     let session: any = null;
     
     // Bypass check: honor logout bypass flags before consulting cache/DB
@@ -53,15 +50,6 @@ export class SessionManager {
     try {
       // Try cache first with security expiration check
       session = sessionCache.get<any>(keys.sessionKey);
-
-      if (!session && deviceFingerprint && legacyKeys.sessionKey !== keys.sessionKey) {
-        const fallbackSession = sessionCache.get<any>(legacyKeys.sessionKey);
-        if (fallbackSession?.device_fingerprint === deviceFingerprint) {
-          session = fallbackSession;
-        } else if (fallbackSession) {
-          sessionCache.del(legacyKeys.sessionKey);
-        }
-      }
 
       if (session) {
         logger.info(`[Cache Debug] Session found in cache: sessionKey=${keys.sessionKey}, sessionId=${session?.id}, isActive=${session?.is_active}, tokenHash=${tokenHash.substring(0, 8)}..., userId=${session?.user?.id}`);
@@ -150,30 +138,8 @@ export class SessionManager {
       
       // Continue with cached session validation if no bypass
       if (session) {
-        const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
-        if (enforceFp && deviceFingerprint && session?.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
-          logger.warn(`[Cache Debug] Cached session fingerprint mismatch detected`, {
-            expected: deviceFingerprint,
-            found: session.device_fingerprint,
-            sessionId: session?.id
-          });
-          sessionCache.del(keys.sessionKey);
-          CacheManager.addAuditEntry({
-            operation: 'invalidate',
-            cacheType: 'session',
-            key: keys.sessionKey,
-            userId: session?.user?.id,
-            sessionId: session?.id,
-            success: true,
-            metadata: { reason: 'fingerprint_mismatch' }
-          });
-          CacheManager.trackPerformance('get', startTime, true);
-          return null;
-        } else if (!enforceFp && deviceFingerprint && session?.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
-          logger.debug(`[Cache Debug] Fingerprint enforcement disabled; accepting cached session despite mismatch`, {
-            sessionId: session?.id
-          });
-        }
+        // Device fingerprint validation removed
+        
         // Additional security expiration check for session operations
         if (!isSecurityExpired(session, 'session')) {
           // CRITICAL: Check if session is still active (cached value might be stale)
@@ -295,21 +261,8 @@ export class SessionManager {
       logger.info(`[Cache Debug] Database query result: session=${!!session}, sessionId=${session?.id}, isActive=${session?.is_active}, tokenHash=${tokenHash.substring(0, 8)}...`);
 
       if (session) {
-        if (deviceFingerprint && session.device_fingerprint && session.device_fingerprint !== deviceFingerprint) {
-          const enforceFp = ((process.env.FPR_ENFORCE || 'true') as string).toLowerCase() !== 'false';
-          if (enforceFp) {
-            logger.warn(`[Cache Debug] Database session fingerprint mismatch`, {
-              expected: deviceFingerprint,
-              found: session.device_fingerprint,
-              sessionId: session.id
-            });
-            return null;
-          } else {
-            logger.debug(`[Cache Debug] Fingerprint enforcement disabled; accepting DB session despite mismatch`, {
-              sessionId: session.id
-            });
-          }
-        }
+        // Device fingerprint validation removed
+        
         // User-level bypass check after DB fetch
         try {
           const uid = (session as any)?.user?.id;
@@ -338,19 +291,13 @@ export class SessionManager {
           exp: calculateCacheExpiration('session')
         };
 
-        const sessionFingerprint = session.device_fingerprint || deviceFingerprint;
         const storageKeys = CacheManager.generateCacheKeys(
           tokenHash,
           undefined,
-          (session as any)?.user_id,
-          sessionFingerprint
+          (session as any)?.user_id
         );
 
         sessionCache.set(storageKeys.sessionKey, enhancedSession, sessionTTL);
-
-        if (deviceFingerprint && legacyKeys.sessionKey && legacyKeys.sessionKey !== storageKeys.sessionKey) {
-          sessionCache.del(legacyKeys.sessionKey);
-        }
         CacheManager.updateStats('sets');
         
         // Log cache set operation
@@ -395,8 +342,8 @@ export class SessionManager {
   static async getSessionByRefreshToken(refreshToken: string, options?: { deviceFingerprint?: string }): Promise<any> {
     try {
       const refreshHash = sha256Hex(refreshToken);
-      const refreshFingerprint = options?.deviceFingerprint;
-      const keys = CacheManager.generateCacheKeys(undefined, refreshHash, undefined, refreshFingerprint);
+      // Device fingerprint options ignored for backward compatibility
+      const keys = CacheManager.generateCacheKeys(undefined, refreshHash);
 
       // Try cache first with logout bypass and fingerprint checks
       let session = sessionCache.get<any>(keys.refreshKey);
@@ -453,19 +400,7 @@ export class SessionManager {
           }
         } catch {}
 
-        // If cache entry has device_fingerprint, ensure it matches current device
-        if (refreshFingerprint && session?.device_fingerprint && session.device_fingerprint !== refreshFingerprint) {
-          sessionCache.del(keys.refreshKey);
-          CacheManager.addAuditEntry({
-            operation: 'invalidate',
-            cacheType: 'session',
-            key: keys.refreshKey,
-            userId: (session as any)?.user?.id,
-            success: true,
-            metadata: { reason: 'refresh_fingerprint_mismatch' }
-          });
-          return null;
-        }
+        // Device fingerprint validation removed
 
         CacheManager.updateStats('hits');
         logger.debug(`Session cache hit for refresh token`);
@@ -511,15 +446,7 @@ export class SessionManager {
           }
         } catch {}
 
-        // Enforce device fingerprint if present on session
-        if (refreshFingerprint && (session as any).device_fingerprint && (session as any).device_fingerprint !== refreshFingerprint) {
-          logger.warn(`[Cache Debug] Refresh session fingerprint mismatch`, {
-            expected: refreshFingerprint,
-            found: (session as any).device_fingerprint,
-            sessionId: (session as any).id
-          });
-          return null;
-        }
+        // Device fingerprint validation removed
 
         // Adaptive TTL based on security context
         const ttl = getSecurityOptimizedTTL('refresh');
