@@ -29,6 +29,7 @@ import { sessionCache } from "./services/redisCache.js";
 import { checkIPBlock } from "./middleware/ipBlocker.js";
 import { securityHeadersMiddleware, authSecurityHeaders, cspReportHandler } from "./middleware/securityHeaders.js";
 import { inputSanitizationMiddleware } from "./middleware/inputSanitizationMiddleware.js";
+import { createUnifiedCsrfMiddleware } from "./middleware/unifiedCsrf.js";
 
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
@@ -296,7 +297,9 @@ const csrfExemptPaths = [
   '/api/v1/auth/refresh-token',
   '/api/v1/auth/refresh',
   '/api/auth/refresh-token',
-  '/api/auth/refresh'
+  '/api/auth/refresh',
+  '/api/v1/auth/login',
+  '/api/auth/login'
 ];
 
 // CSRF middleware will be applied later in the function flow
@@ -316,22 +319,16 @@ const csrfExemptPaths = [
 //  - If a specific suite needs caching, it should mount its own cache middleware
 //    within the test harness rather than relying on the global app instance.
 
-// Apply unified CSRF protection using dynamic import with .then() to avoid top-level await
-import("./middleware/unifiedCsrf.js").then(({ createUnifiedCsrfMiddleware }) => {
   const csrfProtection = createUnifiedCsrfMiddleware({
     enabled: SHOULD_USE_CSRF,
-    exemptPaths: csrfExemptPaths
+    exemptPaths: csrfExemptPaths,
   });
 
   app.use("/api", csrfProtection);
 
-  // Guard against double application when the configured prefix already falls under "/api"
   if (!API_PREFIX.startsWith("/api")) {
     app.use(API_PREFIX, csrfProtection);
   }
-}).catch(error => {
-  console.error("Failed to load CSRF middleware:", error);
-});
 
 if (NODE_ENV !== "test") {
   app.use(API_PREFIX, apiCache());

@@ -8,7 +8,7 @@ import { authenticate } from "../middleware/auth.js";
 import { SessionService } from "../services/sessionService.js";
 import { Session } from "../models/index.js";
 import logger from "../config/logger.js";
-import Redis from "ioredis";
+import { sessionCache } from "../services/redisCache.js";
 import { clearAllAuthCookies } from "../config/cookies.js";
 
 // Extend Request interface to include user property
@@ -48,6 +48,16 @@ interface SessionData {
 
 const router = express.Router();
 
+const getSessionKeys = async (): Promise<string[]> => {
+  try {
+    const keys: string[] = await (sessionCache as any).keys();
+    return keys.filter((key) => key.startsWith("session:"));
+  } catch (error: any) {
+    logger.error("[SessionRoutes] Failed to list session keys", { error: error?.message });
+    return [];
+  }
+};
+
 /**
  * Get session statistics
  * GET /api/v1/sessions/stats
@@ -58,44 +68,36 @@ router.get("/stats", authenticate, async (req: AuthenticatedRequest, res: Respon
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
     // Only allow admins to view session statistics
-    if (req.user.role !== "admin") {
+    if (!["super_admin", "co_admin"].includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: "Insufficient permissions to view session statistics",
       });
     }
 
-    let redisClient: any;
-    try {
-      redisClient = new (Redis as any)(process.env.REDIS_URL || "redis://localhost:6379");
+    const sessionKeys = await getSessionKeys();
+    const totalSessions = sessionKeys.length;
 
-      // Get all session keys
-      const sessionKeys = await redisClient.keys("session:*");
-      const totalSessions = sessionKeys.length;
+    // Count active sessions (simplified - in production, you'd check expiration)
+    const activeSessions = totalSessions; // Simplified for now
 
-      // Count active sessions (simplified - in production, you'd check expiration)
-      const activeSessions = totalSessions; // Simplified for now
+    // Mock statistics - in production, these would be calculated from actual data
+    const stats: SessionStats = {
+      totalSessions,
+      activeSessions,
+      expiredSessions: 0, // Would be calculated from expired sessions
+      averageSessionDuration: 3600, // 1 hour in seconds
+      peakConcurrentSessions: Math.max(totalSessions, 10),
+      lastCleanup: new Date().toISOString(),
+    };
 
-      // Mock statistics - in production, these would be calculated from actual data
-      const stats: SessionStats = {
-        totalSessions,
-        activeSessions,
-        expiredSessions: 0, // Would be calculated from expired sessions
-        averageSessionDuration: 3600, // 1 hour in seconds
-        peakConcurrentSessions: Math.max(totalSessions, 10),
-        lastCleanup: new Date().toISOString(),
-      };
+    logger.info(`Session statistics requested by admin user ${req.user.id}`);
 
-      logger.info(`Session statistics requested by admin user ${req.user.id}`);
-
-      res.json({
-        success: true,
-        data: stats,
-        timestamp: new Date().toISOString(),
-      });
-    } finally {
-      if (redisClient) await redisClient.quit();
-    }
+    res.json({
+      success: true,
+      data: stats,
+      timestamp: new Date().toISOString(),
+    });
   } catch (error: any) {
     logger.error("Error getting session statistics:", error);
     res.status(500).json({
@@ -151,61 +153,56 @@ router.get("/active", authenticate, async (req: AuthenticatedRequest, res: Respo
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
     // Only allow admins to view all active sessions
-    if (req.user.role !== "admin") {
+    if (!["super_admin", "co_admin"].includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: "Insufficient permissions to view active sessions",
       });
     }
 
-    let redisClient: any;
-    try {
-      redisClient = new (Redis as any)(process.env.REDIS_URL || "redis://localhost:6379");
+    const sessionKeys = await getSessionKeys();
 
-      // Get all session keys
-      const sessionKeys = await redisClient.keys("session:*");
-
-      // Get session data for each key
-      const sessions: SessionData[] = [];
-      for (const key of sessionKeys.slice(0, 100)) {
-        // Limit to 100 sessions
-        try {
-          const sessionData = await redisClient.get(key);
-          if (sessionData) {
-            const parsed = JSON.parse(sessionData);
-            sessions.push({
-              sessionId: key.replace("session:", ""),
-              userId: parsed.userId || "unknown",
-              username: parsed.username || "unknown",
-              createdAt: parsed.createdAt || new Date().toISOString(),
-              lastActivity: parsed.lastActivity || new Date().toISOString(),
-              ipAddress: parsed.ipAddress,
-              userAgent: parsed.userAgent,
-              isActive: true,
-            });
-          }
-        } catch (parseError) {
-          // Skip invalid session data
+    // Get session data for each key
+    const sessions: SessionData[] = [];
+    for (const key of sessionKeys.slice(0, 100)) {
+      // Limit to 100 sessions
+      try {
+        const sessionData = await (sessionCache as any).get(key);
+        if (!sessionData) {
           continue;
         }
+
+        const raw = sessionData as Record<string, any>;
+        const payload = typeof raw?.data === "object" && raw?.data !== null ? raw.data : raw;
+
+        sessions.push({
+          sessionId: key.replace("session:", ""),
+          userId: payload.userId || payload.user_id || "unknown",
+          username: payload.username || payload.userName || "unknown",
+          createdAt: payload.createdAt || payload.created_at || new Date().toISOString(),
+          lastActivity: payload.lastActivity || payload.last_activity || new Date().toISOString(),
+          ipAddress: payload.ipAddress || payload.ip_address,
+          userAgent: payload.userAgent || payload.user_agent,
+          isActive: true,
+        });
+      } catch (parseError) {
+        continue;
       }
-
-      logger.info(`Active sessions list requested by admin user ${req.user.id}`, {
-        sessionCount: sessions.length,
-      });
-
-      res.json({
-        success: true,
-        data: {
-          sessions,
-          totalCount: sessionKeys.length,
-          displayedCount: sessions.length,
-        },
-        timestamp: new Date().toISOString(),
-      });
-    } finally {
-      if (redisClient) await redisClient.quit();
     }
+
+    logger.info(`Active sessions list requested by admin user ${req.user.id}`, {
+      sessionCount: sessions.length,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        sessions,
+        totalCount: sessionKeys.length,
+        displayedCount: sessions.length,
+      },
+      timestamp: new Date().toISOString(),
+    });
   } catch (error: any) {
     logger.error("Error getting active sessions:", error);
     res.status(500).json({
@@ -228,42 +225,43 @@ router.delete("/:sessionId", authenticate, async (req: AuthenticatedRequest, res
     const { sessionId } = req.params;
 
     // Only allow admins to terminate sessions, or users to terminate their own
-    if (req.user.role !== "admin") {
+    if (!["super_admin", "co_admin"].includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: "Insufficient permissions to terminate sessions",
       });
     }
 
-    let redisClient: any;
-    try {
-      redisClient = new (Redis as any)(process.env.REDIS_URL || "redis://localhost:6379");
+    const sessionKey = `session:${sessionId}`;
+    const client = (sessionCache as any).getClient?.();
+    let deleted = 0;
 
-      const sessionKey = `session:${sessionId}`;
-      const deleted = await redisClient.del(sessionKey);
-
-      if (deleted === 0) {
-        return res.status(404).json({
-          success: false,
-          message: "Session not found",
-        });
-      }
-
-      logger.info(`Session terminated by admin user ${req.user.id}`, {
-        terminatedSessionId: sessionId,
-      });
-
-      res.json({
-        success: true,
-        message: "Session terminated successfully",
-        data: {
-          sessionId,
-          terminatedAt: new Date().toISOString(),
-        },
-      });
-    } finally {
-      if (redisClient) await redisClient.quit();
+    if (client) {
+      deleted = await client.del(sessionKey);
+    } else {
+      const removed = await (sessionCache as any).del(sessionKey);
+      deleted = removed ? 1 : 0;
     }
+
+    if (deleted === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Session not found",
+      });
+    }
+
+    logger.info(`Session terminated by admin user ${req.user.id}`, {
+      terminatedSessionId: sessionId,
+    });
+
+    res.json({
+      success: true,
+      message: "Session terminated successfully",
+      data: {
+        sessionId,
+        terminatedAt: new Date().toISOString(),
+      },
+    });
   } catch (error: any) {
     logger.error("Error terminating session:", error);
     res.status(500).json({
@@ -284,57 +282,47 @@ router.post("/cleanup", authenticate, async (req: AuthenticatedRequest, res: Res
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
     // Only allow admins to cleanup sessions
-    if (req.user.role !== "admin") {
+    if (!["super_admin", "co_admin"].includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: "Insufficient permissions to cleanup sessions",
       });
     }
 
-    let redisClient: any;
-    try {
-      redisClient = new (Redis as any)(process.env.REDIS_URL || "redis://localhost:6379");
+    const sessionKeys = await getSessionKeys();
+    let cleanedCount = 0;
 
-      // Get all session keys
-      const sessionKeys = await redisClient.keys("session:*");
-      let cleanedCount = 0;
-
-      // Check each session for expiration (simplified logic)
+    // Check each session for expiration (simplified logic)
+    const client = (sessionCache as any).getClient?.();
+    if (client) {
       for (const key of sessionKeys) {
         try {
-          const ttl = await redisClient.ttl(key);
+          const ttl = await client.ttl(key);
           if (ttl === -1) {
-            // Session without expiration - set a default TTL
-            await redisClient.expire(key, 86400); // 24 hours
+            await client.expire(key, 86400);
           } else if (ttl === -2) {
-            // Key doesn't exist (already expired)
             cleanedCount++;
           }
         } catch (error) {
-          // Skip problematic keys
           continue;
         }
       }
+    }
 
-      logger.info(`Session cleanup performed by admin user ${req.user.id}`, {
+    logger.info(`Session cleanup performed by admin user ${req.user.id}`, {
+      totalSessions: sessionKeys.length,
+      cleanedSessions: cleanedCount,
+    });
+
+    res.json({
+      success: true,
+      message: "Session cleanup completed",
+      data: {
         totalSessions: sessionKeys.length,
         cleanedSessions: cleanedCount,
-      });
-
-      res.json({
-        success: true,
-        message: "Session cleanup completed",
-        data: {
-          totalSessions: sessionKeys.length,
-          cleanedSessions: cleanedCount,
-          cleanupTime: new Date().toISOString(),
-        },
-      });
-    } finally {
-      if (redisClient) {
-        await redisClient.quit();
-      }
-    }
+        cleanupTime: new Date().toISOString(),
+      },
+    });
   } catch (error: any) {
     logger.error("Error during session cleanup:", error);
     res.status(500).json({

@@ -26,7 +26,6 @@ import { createServer as createNetServer } from "net";
 // Import configurations
 import logger from "./config/logger.js";
 import { createApp } from "./app.js";
-import { buildCorsOptions } from "./config/cors.js";
 import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
 
 // Import utilities
@@ -37,11 +36,6 @@ import { initializeBackendCacheWarming } from "./services/cacheWarmingService.js
 // Import middleware
 import { healthCache, staticCache } from "./middleware/cacheMiddleware.js";
 import { sessionMiddleware } from "./middleware/sessionMiddleware.js";
-
-// Import routes that remain server-only
-import sessionRoutes from "./routes/session.routes.js";
-import whatsappRoutes from "./routes/whatsappRoutes.js";
-import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
 
 // Import Socket.IO handlers
 import { initializeSocket } from "./socket/socket.handlers.js";
@@ -83,7 +77,7 @@ const app = createApp(
   (app) => {
     app.use(sessionMiddleware);
   },
-  // append: apply CSP and server-only routes
+  // append: apply CSP
   (app) => {
     app.use(helmetWithCSP());
   },
@@ -95,7 +89,6 @@ const server = createServer(app);
 const PORT: number = Number(process.env.PORT) || 88;
 const API_PREFIX = process.env.API_PREFIX || "/api/v1";
 const NODE_ENV = process.env.NODE_ENV || "development";
-const corsOptions = buildCorsOptions();
 
 // Derive a concrete allowlist array for Socket.IO from env/config
 const allowedOrigins = Array.from(
@@ -111,11 +104,6 @@ const allowedOrigins = Array.from(
     "http://localhost:3001",
   ]),
 );
-
-// Server-only API routes that are not part of the app builder
-app.use(`${API_PREFIX}/whatsapp`, whatsappRoutes);
-app.use(`${API_PREFIX}/sessions`, sessionRoutes);
-app.use(`${API_PREFIX}/transfer-daerah`, transferDaerahRoutes);
 
 // Initialize Socket.IO (use explicit allowlist because Socket.IO doesn't accept a function origin)
 const io: any = initializeSocket(server, allowedOrigins);

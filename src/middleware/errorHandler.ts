@@ -98,7 +98,7 @@ export function notFoundHandler(req: any, res: any, next: any) {
 
 export function csrfErrorHandler(err: any, req: any, res: any, next: any) {
   if (err.code === "EBADCSRFTOKEN") {
-    const csrfError = new CSRFError("Invalid CSRF token. Please refresh the page and try again.");
+    const csrfError = new CSRFError("Token CSRF tidak valid. Silakan muat ulang halaman dan coba lagi.");
     return next(csrfError);
   }
   next(err);
@@ -106,7 +106,7 @@ export function csrfErrorHandler(err: any, req: any, res: any, next: any) {
 
 export function rateLimitErrorHandler(err: any, req: any, res: any, next: any) {
   if (err.status === 429 || err.statusCode === 429) {
-    const rateLimitError = new RateLimitError("Too many requests. Please try again later.", {
+    const rateLimitError = new RateLimitError("Terlalu banyak permintaan. Silakan coba lagi nanti.", {
       retryAfter: err.retryAfter || 900,
       limit: err.limit,
       remaining: err.remaining,
@@ -126,13 +126,13 @@ export function databaseErrorHandler(err: any, req: any, res: any, next: any) {
 
 export function jwtErrorHandler(err: any, req: any, res: any, next: any) {
   if (err.name === "JsonWebTokenError") {
-    const authError = new AuthenticationError("Invalid authentication token", {
+    const authError = new AuthenticationError("Token autentikasi tidak valid", {
       reason: "malformed_token",
     });
     return next(authError);
   }
   if (err.name === "TokenExpiredError") {
-    const authError = new AuthenticationError("Authentication token has expired", {
+    const authError = new AuthenticationError("Token autentikasi telah kedaluwarsa", {
       reason: "expired_token",
       expiredAt: err.expiredAt,
     });
@@ -143,21 +143,21 @@ export function jwtErrorHandler(err: any, req: any, res: any, next: any) {
 
 export function fileUploadErrorHandler(err: any, req: any, res: any, next: any) {
   if (err.code === "LIMIT_FILE_SIZE") {
-    const uploadError = new FileUploadError("File size exceeds the maximum allowed limit", {
+    const uploadError = new FileUploadError("Ukuran file melebihi batas maksimum yang diizinkan", {
       maxSize: err.limit,
       field: err.field,
     });
     return next(uploadError);
   }
   if (err.code === "LIMIT_FILE_COUNT") {
-    const uploadError = new FileUploadError("Too many files uploaded", {
+    const uploadError = new FileUploadError("Terlalu banyak file yang diunggah", {
       maxCount: err.limit,
       field: err.field,
     });
     return next(uploadError);
   }
   if (err.code === "LIMIT_UNEXPECTED_FILE") {
-    const uploadError = new FileUploadError("Unexpected file field", { field: err.field });
+    const uploadError = new FileUploadError("Field file tidak terduga", { field: err.field });
     return next(uploadError);
   }
   next(err);
