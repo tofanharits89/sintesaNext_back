@@ -141,3 +141,9 @@ temp/
 
 # Ignore WhatsApp WebJS auth/cache
 .wwebjs_auth/
+
+#Database configuration - contains sensitive connection details
+src/config/sequelize.ts
+src/config/sequelizeDataAnalytics.ts
+src/config/sequelizeMonev2025.ts
+src/config/sequelizeTKD25.ts
