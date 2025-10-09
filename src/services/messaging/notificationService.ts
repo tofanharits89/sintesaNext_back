@@ -1,7 +1,7 @@
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import logger from '../../config/logger.js';
 import ErrorHandlingService from './errorHandlingService.js';
-import { SOCKET_EVENTS } from '../../shared/socket-events.js';
+import { SOCKET_EVENTS } from '../../types/socket-events.js';
 
 /**
  * Socket interface with user information

@@ -27,11 +27,12 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
     standardError.requestId = req.id;
   }
 
-  logError(standardError, req);
+  // Log error with security considerations
+  logErrorSecurely(standardError, req);
 
   const userFriendlyError = createUserFriendlyError(standardError.type, standardError.message, {
     field: standardError.field,
-    details: standardError.details,
+    // Don't pass raw details to user-friendly error
   });
 
   const friendlyMessage = (userFriendlyError as any)?.message ?? (userFriendlyError as any)?.error?.message ?? standardError.message;
@@ -41,10 +42,13 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
     {
       code: standardError.code,
       requestId: standardError.requestId,
-      ...(standardError.field && { field: standardError.field }),
-      ...(process.env.NODE_ENV !== "production" &&
-        standardError.details && { details: standardError.details }),
-      ...(process.env.NODE_ENV !== "production" && { stack: (standardError as any).stack }),
+      // Only include field info for validation errors
+      ...(standardError.field && standardError.type === 'validation' && { field: standardError.field }),
+      // Never expose raw stack traces or internal details in production
+      ...(process.env.NODE_ENV === "development" && {
+        details: sanitizeErrorDetails(standardError.details),
+        stack: (standardError as any).stack,
+      }),
     },
   );
 
@@ -53,11 +57,14 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
 
   const statusCode = (standardError as any).statusCode || 500;
 
-  logger.info(`[ERROR HANDLER] Sending error response:`, {
+  // Log response without sensitive information
+  logger.info(`[ERROR HANDLER] Response sent:`, {
     statusCode,
     errorType: standardError.type,
-    message: standardError.message,
-    path: req.originalUrl
+    requestId: standardError.requestId,
+    path: req.originalUrl,
+    // Don't log raw error messages in production
+    ...(process.env.NODE_ENV === "development" && { message: standardError.message })
   });
 
   const retryAfterVal =
@@ -70,7 +77,101 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
   }
 
   res.status(statusCode).json(errorResponse);
-  logger.info(`[ERROR HANDLER] Response sent with status ${statusCode}`);
+}
+
+/**
+ * Secure logging function that prevents information disclosure
+ */
+function logErrorSecurely(error: StandardError, req: any) {
+  const isDevelopment = process.env.NODE_ENV === "development";
+
+  const logData = {
+    requestId: error.requestId,
+    errorType: error.type,
+    statusCode: (error as any).statusCode,
+    path: req.originalUrl,
+    method: req.method,
+    userId: req.user?.id,
+    // Only include detailed error information in development
+    ...(isDevelopment && {
+      message: error.message,
+      details: error.details,
+      stack: (error as any).stack,
+    }),
+  };
+
+  // Use appropriate log level based on error type
+  if (isClientError(error.type)) {
+    logger.warn(`Client error: ${error.type}`, logData);
+  } else {
+    logger.error(`Server error: ${error.type}`, logData);
+  }
+}
+
+/**
+ * Check if error is a client error (4xx status codes)
+ */
+function isClientError(errorType: string): boolean {
+  const clientErrorTypes = [
+    'validation',
+    'authentication',
+    'authorization',
+    'not_found',
+    'conflict',
+    'rate_limit',
+    'csrf'
+  ];
+  return clientErrorTypes.includes(errorType);
+}
+
+/**
+ * Sanitize error details to prevent information disclosure
+ */
+function sanitizeErrorDetails(details: any): any {
+  if (!details) return null;
+
+  // Remove sensitive patterns from details
+  const sensitivePatterns = [
+    /password/i,
+    /token/i,
+    /secret/i,
+    /key/i,
+    /credential/i,
+    /auth/i,
+    /database/i,
+    /sql/i,
+    /internal/i,
+    /stack trace/i,
+  ];
+
+  const sanitizeString = (str: string): string => {
+    if (typeof str !== 'string') return str;
+    return str.replace(/\b\w*password\w*\b/gi, '[REDACTED]')
+             .replace(/\b\w*token\w*\b/gi, '[REDACTED]')
+             .replace(/\b\w*secret\w*\b/gi, '[REDACTED]')
+             .replace(/\b\w*key\w*\b/gi, '[REDACTED]');
+  };
+
+  const sanitizeObj = (obj: any): any => {
+    if (typeof obj !== 'object' || obj === null) return sanitizeString(obj);
+
+    const sanitized: any = {};
+    for (const [key, value] of Object.entries(obj)) {
+      // Skip sensitive keys entirely
+      if (sensitivePatterns.some(pattern => pattern.test(key))) {
+        sanitized[key] = '[REDACTED]';
+      } else if (typeof value === 'object') {
+        sanitized[key] = sanitizeObj(value);
+      } else if (typeof value === 'string') {
+        sanitized[key] = sanitizeString(value);
+      } else {
+        sanitized[key] = value;
+      }
+    }
+    return sanitized;
+  };
+
+  return sanitizeObj(details);
 }
 
 export function asyncHandler(fn: any) {

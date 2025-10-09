@@ -1,6 +1,6 @@
 import logger from '../../../config/logger.js';
 import ErrorHandlingService from './errorHandling.service.js';
-import { SOCKET_EVENTS } from '../../../shared/socket-events.js';
+import { SOCKET_EVENTS } from '../../../types/socket-events.js';
 
 /**
  * NotificationService - Handles message broadcasting and notifications (TypeScript port)

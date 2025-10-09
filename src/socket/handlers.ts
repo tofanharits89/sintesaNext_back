@@ -7,7 +7,7 @@
 
 import { Server, Socket } from "socket.io";
 import logger from "../config/logger.js";
-import { SOCKET_EVENTS } from "../shared/socket-events.js";
+import { SOCKET_EVENTS } from "../types/socket-events.js";
 import { SessionService } from "../services/sessionService.js";
 
 // Type definitions

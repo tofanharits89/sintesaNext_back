@@ -7,6 +7,7 @@ import {
   sendBufferAsMedia,
 } from "../services/whatsappService.js";
 import sequelize from "../config/sequelize.js";
+import { SecureQueryService } from "../services/SecureQueryService.js";
 import XLSX from "xlsx";
 
 const router = express.Router();
@@ -43,76 +44,77 @@ function toCsv(data: any[], columns: string[]) {
   return [header, ...body].join("\n");
 }
 
-// Very light SQL validation to only allow SELECT
-function validateQuery(query: string) {
-  const s = (query || "").toLowerCase().trim();
-  if (!s.startsWith("select"))
-    return { isValid: false, error: "Only SELECT queries are allowed" } as const;
-  const blocked = [
-    " drop ",
-    " delete ",
-    " insert ",
-    " update ",
-    " alter ",
-    " create ",
-    " truncate ",
-    " into outfile ",
-    " load_file ",
-    " information_schema ",
-    " performance_schema ",
-  ];
-  const padded = ` ${s} `;
-  for (const k of blocked)
-    if (padded.includes(k))
-      return { isValid: false, error: "Query contains disallowed keywords" } as const;
-  return { isValid: true } as const;
-}
-
-// Execute query with a server-side LIMIT cap
-async function runWithCap(rawSql: string, cap = 50000) {
-  const validation = validateQuery(rawSql);
-  if (!validation.isValid) {
-    const err: any = new Error(validation.error);
-    err.statusCode = 400;
-    throw err;
+// Secure query execution with comprehensive validation
+async function executeSecureQuery(rawSql: string, maxRows = 50000, userId?: string) {
+  try {
+    return await SecureQueryService.executeSecureQuery(sequelize, rawSql, {
+      limit: maxRows,
+      timeout: 30000 // 30 seconds
+    });
+  } catch (error) {
+    // Log security-relevant errors
+    console.error('Secure query execution failed:', {
+      query: rawSql.substring(0, 100) + '...', // Log only first 100 chars
+      error: error instanceof Error ? error.message : 'Unknown error',
+      userId,
+      timestamp: new Date().toISOString()
+    });
+    throw error;
   }
-  const finalSql = /\blimit\b/i.test(rawSql) ? rawSql : `${rawSql} LIMIT ${cap}`;
-  const [rows] = await (sequelize as any).query(finalSql, { raw: true });
-  const data: any[] = Array.isArray(rows) ? rows : [];
-  const columns: string[] = data.length ? Object.keys(data[0]) : [];
-  return { data, columns };
 }
 
 // Send result of an encrypted SQL as CSV or Excel to a phone via WhatsApp
 router.post("/send", async (req: any, res: any) => {
   try {
     const { encryptedQuery, fileType = "csv", phone, reportParams, caption } = req.body || {};
-    if (!encryptedQuery)
-      return res.status(400).json({ success: false, error: "encryptedQuery is required" });
-    if (!phone) return res.status(400).json({ success: false, error: "phone is required" });
 
-    // Decrypt query (base64 + decodeURIComponent)
+    // Input validation
+    if (!encryptedQuery) {
+      return res.status(400).json({ success: false, error: "encryptedQuery is required" });
+    }
+    if (!phone) {
+      return res.status(400).json({ success: false, error: "phone is required" });
+    }
+
+    // Decrypt and validate query
     let rawSql: string;
     try {
       const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
       rawSql = decodeURIComponent(decoded);
     } catch {
-      return res.status(400).json({ success: false, error: "Invalid encryptedQuery" });
+      return res.status(400).json({ success: false, error: "Invalid encryptedQuery format" });
     }
 
-    // Execute query (server-side cap)
-    const { data, columns } = await runWithCap(rawSql, 50000);
+    // Additional input validation
+    if (!rawSql || rawSql.trim().length === 0) {
+      return res.status(400).json({ success: false, error: "Query cannot be empty" });
+    }
+
+    if (rawSql.length > 10000) { // Reasonable limit for query length
+      return res.status(400).json({ success: false, error: "Query too long" });
+    }
+
+    // Execute query with secure validation
+    const { data, columns, rowCount } = await executeSecureQuery(rawSql, 50000, (req as any).user?.id);
+
+    // Validate results
+    if (!data || !Array.isArray(data)) {
+      return res.status(500).json({ success: false, error: "Invalid query result format" });
+    }
 
     // Build buffer based on fileType
     let buffer: Buffer, mime: string, filename: string;
     if (fileType === "csv") {
       const csv = toCsv(data, columns);
+      if (csv.length === 0) {
+        return res.status(400).json({ success: false, error: "No data to export" });
+      }
       buffer = Buffer.from(csv, "utf8");
       mime = "text/csv";
       filename = `inquiry_${reportParams?.tipeLaporan || "data"}_${reportParams?.tahun || ""}_${Date.now()}.csv`;
     } else if (fileType === "excel") {
       const wb = XLSX.utils.book_new();
-      const aoa = [columns, ...data.map((row) => columns.map((c) => row[c]))];
+      const aoa = [columns, ...data.map((row) => columns.map((c) => row[c] || ""))];
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       XLSX.utils.book_append_sheet(wb, ws, "Inquiry Data");
       const xlsxBuffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
@@ -120,12 +122,25 @@ router.post("/send", async (req: any, res: any) => {
       mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       filename = `inquiry_${reportParams?.tipeLaporan || "data"}_${reportParams?.tahun || ""}_${Date.now()}.xlsx`;
     } else {
-      return res.status(400).json({ success: false, error: "Unsupported fileType" });
+      return res.status(400).json({ success: false, error: "Unsupported fileType. Use 'csv' or 'excel'" });
     }
 
-    const capText =
-      caption ||
-      `Inquiry Data Belanja (${reportParams?.tahun || ""} • ${reportParams?.tipeLaporan || ""})`;
+    // Validate buffer size
+    if (buffer.length > 50 * 1024 * 1024) { // 50MB limit
+      return res.status(400).json({ success: false, error: "Result too large to send via WhatsApp" });
+    }
+
+    const capText = caption || `Inquiry Data Belanja (${reportParams?.tahun || ""} • ${reportParams?.tipeLaporan || ""})`;
+
+    // Log the operation for audit
+    console.log('WhatsApp query export initiated:', {
+      userId: (req as any).user?.id,
+      phone: phone.replace(/[\s-]/g, '').slice(-4), // Log last 4 digits only
+      rowCount,
+      fileType,
+      timestamp: new Date().toISOString()
+    });
+
     const sendResult = await sendBufferAsMedia({
       phone,
       buffer,
@@ -133,9 +148,66 @@ router.post("/send", async (req: any, res: any) => {
       filename,
       caption: capText,
     });
-    return res.json({ success: true, data: sendResult });
+
+    return res.json({
+      success: true,
+      data: {
+        ...sendResult,
+        rowCount,
+        columns: columns.length,
+        filename
+      }
+    });
+
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message || "Server error" });
+    // Log error with security context
+    console.error('WhatsApp send failed:', {
+      error: err.message,
+      userId: (req as any).user?.id,
+      timestamp: new Date().toISOString()
+    });
+
+    // Don't expose internal error details to client
+    if (err.message.includes('validation failed') || err.message.includes('not allowed')) {
+      return res.status(400).json({ success: false, error: "Invalid query" });
+    }
+
+    return res.status(500).json({ success: false, error: "Failed to process request" });
+  }
+});
+
+// Add a validation endpoint for dry-run query checking
+router.post("/validate", async (req: any, res: any) => {
+  try {
+    const { encryptedQuery } = req.body || {};
+
+    if (!encryptedQuery) {
+      return res.status(400).json({ success: false, error: "encryptedQuery is required" });
+    }
+
+    // Decrypt query
+    let rawSql: string;
+    try {
+      const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
+      rawSql = decodeURIComponent(decoded);
+    } catch {
+      return res.status(400).json({ success: false, error: "Invalid encryptedQuery format" });
+    }
+
+    // Validate without executing
+    const validation = SecureQueryService.validateQueryOnly(rawSql);
+
+    return res.json({
+      success: true,
+      data: {
+        isValid: validation.isValid,
+        error: validation.error,
+        warnings: validation.warnings || []
+      }
+    });
+
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: "Validation failed" });
   }
 });
 
