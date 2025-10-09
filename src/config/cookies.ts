@@ -18,13 +18,19 @@ export const COOKIE_NAMES = {
 export function getCookieConfig(): CookieOptions {
   const isProduction = process.env.NODE_ENV === "production";
   const isHTTPS = process.env.HTTPS === "true" || isProduction;
+  
+  // Use environment variables for cookie configuration
+  const cookieSecure = process.env.COOKIE_SECURE === "true" || isHTTPS;
+  const cookieSameSite = process.env.COOKIE_SAME_SITE === "none" ? "none" : 
+                        process.env.COOKIE_SAME_SITE === "lax" ? "lax" : 
+                        isProduction ? "strict" : "none"; // none in dev for cross-port
 
   return {
     httpOnly: true,        // Prevents JavaScript access (security)
-    secure: isHTTPS,       // HTTPS only in production
-    sameSite: "strict",    // CSRF protection
+    secure: cookieSecure,   // Use environment variable
+    sameSite: cookieSameSite, // Use environment variable
     path: "/",             // Available site-wide
-    domain: process.env.COOKIE_DOMAIN || undefined,
+    domain: undefined,    // No domain restriction for localhost dev
   };
 }
 
