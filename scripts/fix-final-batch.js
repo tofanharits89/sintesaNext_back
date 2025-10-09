@@ -112,11 +112,7 @@ const fixes = [
         from: /from ['"]\.\.\/\.\.\/middleware\/securityHeaders['"]/g,
         to: `from '../../middleware/securityHeaders.js'`,
       },
-      {
-        from: /from ['"]\.\.\/\.\.\/middleware\/sessionMiddleware['"]/g,
-        to: `from '../../middleware/sessionMiddleware.js'`,
-      },
-      {
+        {
         from: /from ['"]\.\.\/\.\.\/middleware\/validationErrorHandler['"]/g,
         to: `from '../../middleware/validationErrorHandler.js'`,
       },

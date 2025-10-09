@@ -18,5 +18,4 @@ export { default as notificationRoutes } from './routes/notification.routes.js';
 // Types
 export * from './types/index.js';
 
-// Socket handlers
-export * from './socket/index.js';
+// Socket handlers are now centralized in src/socket/handlers.ts

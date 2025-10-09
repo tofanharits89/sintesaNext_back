@@ -1,303 +1,409 @@
+/**
+ * Simplified Authentication Controller
+ * Uses new HTTP-only cookie system with clean architecture
+ * Essential auth endpoints with minimal complexity
+ */
+
 import type { Request, Response } from "express";
 import logger from "../../../config/logger.js";
-import {
-  ValidationError,
-  AuthenticationError,
-  NotFoundError,
-  RateLimitError,
-} from "../../../utils/standardErrors.js";
+import { AuthenticationError, ValidationError } from "../../../utils/standardErrors.js";
 import { sendSuccess, sendError } from "../../../utils/responseHelpers.js";
-import { createControllerError } from "../../../utils/controllerHelpers.js";
-import {
-  getAccessTokenCookieOptions,
-  getRefreshTokenCookieOptions,
-  clearAllAuthCookies,
-  AUTH_COOKIE_NAMES,
-  getCookieConfig,
-} from "../../../config/cookies.js";
-import {
-  LoginHandler,
-  LogoutHandler,
-  TokenRefreshHandler,
-  SessionValidationHandler,
-} from "../handlers/index.js";
-import { extractHttpToken } from "../../../utils/tokenExtractor.js";
+import { generateTokens, verifyRefreshToken, JWTError } from "../../../utils/jwt.js";
+import { CookieManager } from "../../../config/cookies.js";
+import { User } from "../../../models/index.js";
+import { comparePassword } from "../../../utils/password.js";
+import { SessionService } from "../services/session.service.js";
+import crypto from "crypto";
 
 /**
  * Login endpoint
+ * Sets HTTP-only cookies with access and refresh tokens
  */
 export const login = async (req: Request, res: Response) => {
   try {
-    const { username, password, captcha, expectedCaptcha, rememberMe } = (req as any).body || {};
+    const { username, password, rememberMe } = req.body || {};
 
-    const result = await LoginHandler.handle(
-      { username, password, captcha, expectedCaptcha, rememberMe },
-      req,
-    );
+    if (!username || !password) {
+      throw new ValidationError("Username and password are required");
+    }
 
-    // Set cookies
-    const accessCookieOptions = getAccessTokenCookieOptions();
-    const refreshCookieOptions = getRefreshTokenCookieOptions();
-
-    logger.info(`[Login] Cookie configuration:`, {
-      secure: accessCookieOptions.secure,
-      sameSite: accessCookieOptions.sameSite,
-      path: accessCookieOptions.path,
-      domain: accessCookieOptions.domain || "not set",
-      httpOnly: accessCookieOptions.httpOnly,
+    // Find user and verify password
+    const user = await User.findOne({ 
+      where: { username, status: "active" } 
     });
 
-    (res as any).cookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, result.accessToken, accessCookieOptions);
-    (res as any).cookie(
-      AUTH_COOKIE_NAMES.REFRESH_TOKEN,
-      result.refreshToken,
-      refreshCookieOptions,
-    );
+    if (!user) {
+      throw new AuthenticationError("Invalid credentials");
+    }
 
-    logger.info(`Cookies set for user: ${username}`);
+    // Verify password - CRITICAL SECURITY FIX
+    const isValidPassword = await comparePassword(password, user.password);
+    if (!isValidPassword) {
+      logger.warn(`Failed login attempt for user: ${username} from IP: ${req.ip}`);
+      throw new AuthenticationError("Invalid credentials");
+    }
 
-    return sendSuccess(
-      res,
-      {
-        user: result.user,
-        sessionId: result.sessionId,
+    // Generate tokens
+    const { accessToken, refreshToken } = await generateTokens({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+    });
+
+    // Store session in database - CRITICAL SECURITY FIX
+    const tokenHash = crypto.createHash("sha256").update(accessToken.token).digest("hex");
+    const refreshTokenHash = crypto.createHash("sha256").update(refreshToken.token).digest("hex");
+
+    try {
+      // Create session record in database for proper session management
+      const { Session } = await import("../../../models/index.js");
+      const { getSessionConfig } = await import("../../../config/sessionConfig.js");
+
+      const roleConfig = getSessionConfig(user.role);
+      const absoluteTimeout = rememberMe
+        ? roleConfig.absoluteSessionTimeout * 2  // Double timeout for remember me
+        : roleConfig.absoluteSessionTimeout;
+      const expiresAt = new Date(Date.now() + absoluteTimeout * 1000);
+
+      // Get client IP for session tracking
+      const xffHeader = req.headers["x-forwarded-for"] as string | string[] | undefined;
+      const sessionIp = Array.isArray(xffHeader)
+        ? xffHeader[0]
+        : typeof xffHeader === "string"
+          ? xffHeader.split(",")[0].trim()
+          : req.ip;
+
+      await Session.create({
+        user_id: user.id,
+        token_hash: tokenHash,
+        refresh_token_hash: refreshTokenHash,
+        user_agent: req.headers["user-agent"] as string,
+        ip_address: sessionIp || req.ip,
+        expires_at: expiresAt,
+        is_active: true,
+        device_fingerprint: null, // Simplified - no device fingerprinting
+        last_activity: new Date(),
+      });
+
+      logger.info(`Session created for user: ${user.id}, expires: ${expiresAt.toISOString()}`);
+    } catch (error: any) {
+      logger.error(`Failed to create session: ${error.message}`);
+      throw new AuthenticationError("Login failed due to session management error");
+    }
+
+    // Set HTTP-only cookies
+    CookieManager.setAuthCookies(res, accessToken.token, refreshToken.token);
+
+    // Generate and set CSRF token
+    const csrfToken = crypto.randomBytes(32).toString("hex");
+    CookieManager.setCSRFToken(res, csrfToken);
+
+    logger.info(`Login successful for user: ${username}`);
+
+    return sendSuccess(res, {
+      user: {
+        id: user.id,
+        username: user.username,
+        name: user.name,
+        email: user.email,
+        role: user.role,
       },
-      "Login successful",
-    );
+      csrfToken,
+    }, "Login successful");
   } catch (error: any) {
-    if (
-      error instanceof ValidationError ||
-      error instanceof AuthenticationError ||
-      error instanceof RateLimitError
-    ) {
+    if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;
     }
-    throw createControllerError(error, "Login failed");
+    logger.error("Login failed:", error);
+    throw new AuthenticationError("Login failed");
   }
 };
 
 /**
  * Logout endpoint
+ * Clears HTTP-only cookies
  */
 export const logout = async (req: Request, res: Response) => {
   try {
-    const { refreshToken, sessionId } = (req as any).body || {};
+    const userId = (req as any).user?.id;
+    const token = (req as any).tokenHash;
 
-    const input = {
-      refreshToken,
-      sessionId,
-      currentSessionId: (req as any).authSession?.id || sessionId,
-      tokenHash: (req as any).tokenHash,
-      userId: (req as any).user?.id,
-    };
+    // Invalidate session in database - CRITICAL SECURITY FIX
+    if (token) {
+      try {
+        const { Session } = await import("../../../models/index.js");
 
-    const result = await LogoutHandler.handle(input, req);
+        // Deactivate session by token hash
+        const deactivatedCount = await Session.update(
+          { is_active: false },
+          {
+            where: {
+              token_hash: token,
+              is_active: true
+            }
+          }
+        );
 
-    // Clear cookies
-    logger.debug(`[Logout Debug] Existing cookies before clearing:`, {
-      cookies: Object.keys((req as any).cookies || {}),
-    });
-
-    clearAllAuthCookies(res);
-    logger.info("Authentication cookies cleared");
-
-    // Clear and regenerate CSRF token
-    try {
-      const base = getCookieConfig();
-      const csrfHttpOnly = { ...base, httpOnly: true } as any;
-      const csrfReadable = { ...base, httpOnly: false } as any;
-
-      (res as any).clearCookie("_csrf", csrfHttpOnly);
-      (res as any).clearCookie("XSRF-TOKEN", csrfReadable);
-
-      const newCsrfToken = (req as any).csrfToken?.();
-      if (newCsrfToken) {
-        (res as any).cookie("XSRF-TOKEN", newCsrfToken, csrfReadable);
-        logger.info("CSRF token regenerated after logout");
+        if (deactivatedCount[0] > 0) {
+          logger.info(`Session invalidated for user: ${userId}, sessions deactivated: ${deactivatedCount[0]}`);
+        } else {
+          logger.warn(`No active session found for token during logout: ${token.substring(0, 12)}...`);
+        }
+      } catch (error: any) {
+        logger.error(`Failed to invalidate session: ${error.message}`);
+        // Continue with logout even if session invalidation fails
       }
-    } catch (csrfErr: any) {
-      logger.warn(`Failed to regenerate CSRF token: ${csrfErr?.message || csrfErr}`);
     }
+
+    // Clear HTTP-only cookies
+    CookieManager.clearAuthCookies(res);
 
     // Add cache-busting headers
     (res as any).set({
       "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
       Pragma: "no-cache",
       Expires: "0",
-      "Surrogate-Control": "no-store",
-      "X-Accel-Expires": "0",
-      "X-Cache-Control": "no-cache",
-      "Last-Modified": new Date().toUTCString(),
-      ETag: `"logout-${Date.now()}"`,
     });
 
-    return sendSuccess(res, result, "Logout successful");
+    logger.info(`Logout successful for user: ${userId || "unknown"}`);
+
+    return sendSuccess(res, {}, "Logout successful");
   } catch (error: any) {
-    logger.error(`Logout process failed: ${error.message}`);
-    throw createControllerError(error, "Logout failed");
+    logger.error("Logout failed:", error);
+    
+    // Still clear cookies even if logout fails
+    CookieManager.clearAuthCookies(res);
+    return sendSuccess(res, {}, "Logout completed");
   }
 };
 
 /**
  * Refresh token endpoint
+ * Issues new access token using valid refresh token
  */
 export const refreshToken = async (req: Request, res: Response) => {
   try {
-    const result = await TokenRefreshHandler.handle(req);
+    const refreshToken = req.cookies?.refresh_token;
+    
+    if (!refreshToken) {
+      throw new AuthenticationError("Refresh token is required");
+    }
 
-    // Set cookies
-    const accessCookieOptions = getAccessTokenCookieOptions();
-    const refreshCookieOptions = getRefreshTokenCookieOptions();
+    // Verify refresh token
+    const { payload } = await verifyRefreshToken(refreshToken);
+    
+    // Get user from database
+    const user = await User.findOne({ 
+      where: { id: payload.userId, status: "active" } 
+    });
 
-    (res as any).cookie(AUTH_COOKIE_NAMES.ACCESS_TOKEN, result.accessToken, accessCookieOptions);
-    (res as any).cookie(
-      AUTH_COOKIE_NAMES.REFRESH_TOKEN,
-      result.refreshToken,
-      refreshCookieOptions,
-    );
+    if (!user) {
+      throw new AuthenticationError("Invalid session");
+    }
+
+    // SECURITY: Validate refresh token against stored session
+    try {
+      const { Session } = await import("../../../models/index.js");
+      const { sha256Hex } = await import("../../../utils/tokenHash.js");
+
+      const refreshHash = sha256Hex(refreshToken);
+      const validSession = await Session.findOne({
+        where: {
+          refresh_token_hash: refreshHash,
+          user_id: user.id,
+          is_active: true,
+        },
+      });
+
+      if (!validSession) {
+        logger.warn(`Invalid refresh token used for user ${user.id}`);
+        throw new AuthenticationError("Invalid session");
+      }
+
+      // Update last activity
+      await Session.update(
+        { last_activity: new Date() },
+        { where: { id: validSession.id } }
+      );
+    } catch (sessionError: any) {
+      logger.error(`Session validation failed during refresh: ${sessionError.message}`);
+      throw new AuthenticationError("Session validation failed");
+    }
+
+    // Generate new access token
+    const { accessToken } = await generateTokens({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+    });
+
+    // Set new access token cookie
+    (res as any).cookie("access_token", accessToken.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/",
+      maxAge: 30 * 60 * 1000, // 30 minutes
+    });
+
+    logger.info(`Token refreshed for user: ${user.username}`);
 
     return sendSuccess(res, {}, "Token refreshed successfully");
   } catch (error: any) {
-    if (error instanceof ValidationError || error instanceof AuthenticationError) {
+    if (error instanceof AuthenticationError || error instanceof JWTError) {
       throw error;
     }
-    throw createControllerError(error, "Token refresh failed");
+    logger.error("Token refresh failed:", error);
+    throw new AuthenticationError("Token refresh failed");
   }
 };
 
 /**
  * Get current user info
+ * Returns user data from valid access token
  */
 export const getMe = async (req: Request, res: Response) => {
   try {
-    const userData = await SessionValidationHandler.getCurrentUser(req);
-    return sendSuccess(res, userData);
-  } catch (error: any) {
-    if (error instanceof AuthenticationError || error instanceof NotFoundError) {
-      throw error;
-    }
-    throw createControllerError(error, "Failed to get user information");
-  }
-};
-
-/**
- * Verify token endpoint
- */
-export const verifyToken = async (req: Request, res: Response) => {
-  try {
-    return sendSuccess(res, { user: (req as any).user }, "Token is valid");
-  } catch (error) {
-    throw error;
-  }
-};
-
-/**
- * Fast auth verification with cache
- */
-export const verifyAuthFast = async (req: Request, res: Response) => {
-  try {
-    const extracted = extractHttpToken(req as any);
-    const token = extracted.token;
-
-    if (!token) {
-      return sendError(res, "No token provided", 200);
+    const user = (req as any).user;
+    
+    if (!user) {
+      throw new AuthenticationError("User not found");
     }
 
-    const result = await SessionValidationHandler.verifyAuthFast(token, req);
-
-    if (!result.valid) {
-      return sendError(res, "Invalid or expired token", 200);
-    }
-
-    return sendSuccess(
-      res,
-      {
-        userId: result.userId,
-        role: result.role,
-      },
-      "Token is valid",
-    );
-  } catch (error: any) {
-    logger.error(`Fast auth verification error: ${error.message}`);
-    return sendError(res, "Verification failed", 200);
-  }
-};
-
-/**
- * Session validation for middleware
- */
-export const validateSessionLight = async (req: Request, res: Response) => {
-  try {
-    const extracted = extractHttpToken(req as any);
-    const token = extracted.token;
-
-    if (!token) {
-      return (res as any).status(200).json({ success: false });
-    }
-
-    const result = await SessionValidationHandler.validateSessionLight(token, req);
-    return (res as any).status(200).json(result);
-  } catch (error) {
-    return (res as any).status(200).json({ success: false });
-  }
-};
-
-/**
- * Invalidate all sessions for a specific user
- */
-export const invalidateUserSessions = async (req: Request, res: Response) => {
-  try {
-    const { userId } = (req as any).params;
-
-    if (!userId) {
-      throw new ValidationError("User ID is required");
-    }
-
-    // Import Session model and SessionService
-    const { Session } = await import("../../../models/index.js");
-    const { SessionService } = await import("../services/session/index.js");
-
-    // Find all active sessions for the user
-    const sessions = await Session.findAll({
-      where: {
-        user_id: userId,
-        is_active: true,
-      },
-      attributes: ["id", "token_hash", "user_id"],
+    // Get fresh user data from database
+    const userData = await User.findByPk(user.id, {
+      attributes: { exclude: ["password"] },
     });
 
-    if (sessions.length === 0) {
-      return sendSuccess(res, { invalidatedCount: 0 }, "No active sessions found for user");
+    if (!userData || userData.status !== "active") {
+      throw new AuthenticationError("User not found or inactive");
     }
 
-    // Deactivate all sessions
-    let invalidatedCount = 0;
-    for (const session of sessions) {
+    // Return user data wrapped in 'user' property to match login endpoint format
+    return sendSuccess(res, { user: userData });
+  } catch (error: any) {
+    if (error instanceof AuthenticationError) {
+      throw error;
+    }
+    logger.error("Get user failed:", error);
+    throw new AuthenticationError("Failed to get user information");
+  }
+};
+
+/**
+ * Session validation endpoint
+ * Validates current session and returns session status
+ */
+export const validateSession = async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const tokenHash = (req as any).tokenHash;
+    
+    if (!user) {
+      return sendSuccess(res, { 
+        valid: false, 
+        user: null,
+        reason: "No valid session" 
+      });
+    }
+
+    // CRITICAL: Check if session is still active in database
+    if (tokenHash) {
       try {
-        await SessionService.deactivateSession(session.id);
-        invalidatedCount++;
-      } catch (err: any) {
-        logger.error(`Failed to deactivate session ${session.id}: ${err.message}`);
+        const { Session } = await import("../../../models/index.js");
+        
+        const activeSession = await Session.findOne({
+          where: {
+            token_hash: tokenHash,
+            user_id: user.id,
+            is_active: true,
+          },
+        });
+
+        if (!activeSession) {
+          logger.warn(`Session validation failed: No active session found for user ${user.id}`);
+          return sendSuccess(res, { 
+            valid: false, 
+            user: null,
+            reason: "Session has been invalidated" 
+          });
+        }
+
+        // Update last activity timestamp
+        await Session.update(
+          { last_activity: new Date() },
+          { where: { id: activeSession.id } }
+        );
+      } catch (error: any) {
+        logger.error(`Session check failed: ${error.message}`);
+        return sendSuccess(res, { 
+          valid: false, 
+          user: null,
+          reason: "Session validation error" 
+        });
       }
     }
 
-    // Invalidate all user caches
-    await SessionService.invalidateUserCaches(userId);
+    // Get fresh user data from database to include all fields
+    const userData = await User.findByPk(user.id, {
+      attributes: { exclude: ["password"] },
+    });
 
-    // Disconnect all user sockets
-    await SessionService.disconnectUserSockets(userId, "ALL_SESSIONS_INVALIDATED");
-
-    logger.info(`Invalidated ${invalidatedCount} sessions for user ${userId}`);
-
-    return sendSuccess(
-      res,
-      { invalidatedCount, totalSessions: sessions.length },
-      "User sessions invalidated successfully",
-    );
-  } catch (error: any) {
-    if (error instanceof ValidationError) {
-      throw error;
+    if (!userData || userData.status !== "active") {
+      return sendSuccess(res, { 
+        valid: false, 
+        user: null,
+        reason: "User not found or inactive" 
+      });
     }
-    throw createControllerError(error, "Failed to invalidate user sessions");
+
+    return sendSuccess(res, { 
+      valid: true, 
+      user: {
+        id: userData.id,
+        username: userData.username,
+        name: userData.name,
+        email: userData.email,
+        role: userData.role,
+        limitKodeBA: userData.limit_kode_ba,
+        kdkanwil: userData.kd_kanwil,
+        kdkppn: userData.kd_kppn,
+        nmkanwil: userData.nm_kanwil,
+        nmkppn: userData.nm_kppn,
+        status: userData.status,
+        createdAt: (userData as any).created_at,
+      }
+    });
+  } catch (error: any) {
+    logger.error("Session validation failed:", error);
+    return sendSuccess(res, { 
+      valid: false, 
+      user: null,
+      reason: "Validation error" 
+    });
+  }
+};
+
+/**
+ * Get CSRF token
+ * Returns new CSRF token for forms
+ */
+export const getCSRFToken = async (req: Request, res: Response) => {
+  try {
+    const csrfToken = crypto.randomBytes(32).toString("hex");
+    
+    // Set CSRF token in non-HTTP-only cookie
+    (res as any).cookie("csrf_token", csrfToken, {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/",
+      maxAge: 30 * 60 * 1000, // 30 minutes
+    });
+
+    return sendSuccess(res, { csrfToken });
+  } catch (error: any) {
+    logger.error("CSRF token generation failed:", error);
+    throw new AuthenticationError("Failed to generate CSRF token");
   }
 };

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { authenticate } from './auth.middleware.js';
-import logger from '../../../config/logger.js';
+import { authenticate } from "../../../middleware/auth.js";
+import logger from "../../../config/logger.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 // Extend Express Request interface to include savedQuery
@@ -43,7 +43,11 @@ export const savedQueryRateLimit = rateLimit({
  * Middleware to verify user ownership of a saved query
  * Should be used after authentication middleware
  */
-export const verifyQueryOwnership = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const verifyQueryOwnership = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
     const queryId = req.params?.id;
 
@@ -113,7 +117,11 @@ export const verifyQueryOwnership = async (req: Request, res: Response, next: Ne
  * Middleware to verify admin access for saved query management
  * Allows admins to access any user's saved queries
  */
-export const verifyQueryAccessOrAdmin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const verifyQueryAccessOrAdmin = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
   try {
     const queryId = req.params.id;
     const userId = req.user.id;

@@ -2,7 +2,6 @@ import { DauTransaksiService } from "../../domains/transfer-daerah/services/DauT
 import { DauTransaksiRepository } from "../../domains/transfer-daerah/repositories/DauTransaksiRepository.js";
 import { ConversationService } from "../../domains/messaging/services/ConversationService.js";
 import { ConversationRepository } from "../../domains/messaging/repositories/ConversationRepository.js";
-import { SocketAuthService } from "../../domains/socket/services/SocketAuthService.js";
 
 export class ServiceFactory {
   private static instances: Map<string, any> = new Map();
@@ -23,13 +22,7 @@ export class ServiceFactory {
     return this.instances.get('ConversationService');
   }
 
-  static getSocketAuthService(): SocketAuthService {
-    if (!this.instances.has('SocketAuthService')) {
-      this.instances.set('SocketAuthService', new SocketAuthService());
-    }
-    return this.instances.get('SocketAuthService');
-  }
-
+  
   static clearInstances(): void {
     this.instances.clear();
   }
