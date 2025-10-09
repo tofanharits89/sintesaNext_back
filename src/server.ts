@@ -114,7 +114,7 @@ const allowedOrigins = Array.from(
   ]),
 );
 
-// Initialize Socket.IO (use explicit allowlist because Socket.IO doesn't accept a function origin)
+// Initialize Socket.IO with simplified handlers (use explicit allowlist because Socket.IO doesn't accept a function origin)
 const io: any = initializeSocket(server, allowedOrigins);
 
 // Make io available to routes
