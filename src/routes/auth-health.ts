@@ -110,9 +110,9 @@ router.get("/status", authenticate, async (req: any, res: any) => {
     const statusData = {
       authenticated: true,
       user: {
-        id: authResult.userId,
+        id: payload.userId,
         username: payload.username,
-        role: authResult.role,
+        role: payload.role,
       },
       token: {
         type: "Bearer",

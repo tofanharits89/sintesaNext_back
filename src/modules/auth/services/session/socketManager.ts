@@ -2,7 +2,7 @@
  * Socket Management Module
  */
 
-import { getSocketInstance } from '../../../../socket/socket.handlers.js';
+import { getSocketInstance } from '../../../../socket/index.js';
 import logger from '../../../../config/logger.js';
 
 export class SocketManager {

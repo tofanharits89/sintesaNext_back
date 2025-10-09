@@ -1,313 +1,126 @@
 /**
- * Session Management Module
+ * Simplified Session Management Module
+ *
+ * This is a refactored version of the complex SessionManager that:
+ * - Removes complex bypass flag logic
+ * - Eliminates device fingerprinting remnants
+ * - Simplifies cache management
+ * - Reduces complexity in session validation
  */
 
-import { Session, User } from '../../../../models/index.js';
-import { sha256Hex } from '../../../../utils/tokenHash.js';
+import { Session, User } from "../../../../models/index.js";
+import { sha256Hex } from "../../../../utils/tokenHash.js";
 import { Op } from "sequelize";
-import logger from '../../../../config/logger.js';
-import { sessionCache, authCache, SESSION_CLEANUP_CONFIG } from './config.js';
-import { CacheManager } from './cacheManager.js';
-import { CacheInvalidator } from './cacheInvalidator.js';
-import { SocketManager } from './socketManager.js';
-import { SessionStats, CleanupResult, DeleteResult } from './types.js';
-import { 
-  getSecurityOptimizedTTL,
-  calculateCacheExpiration,
-  isSecurityExpired
-} from '../../../../config/cacheConfig.js';
+import logger from "../../../../config/logger.js";
+import { sessionCache } from "./config.js";
+import { getSecurityOptimizedTTL } from "../../../../config/cacheConfig.js";
 
-export class SessionManager {
-  static async getSessionByToken(token: string, options?: { deviceFingerprint?: string }): Promise<any> {
-    const startTime = Date.now();
+export interface SessionStats {
+  database: {
+    total: string;
+    active: string;
+    valid: string;
+  };
+  cache: {
+    keys: number;
+  };
+}
+
+export interface CleanupResult {
+  cleaned: number;
+}
+
+export interface DeleteResult {
+  deleted: number;
+}
+
+/**
+ * Simplified Session Manager - focuses on core functionality
+ */
+export class SimplifiedSessionManager {
+  /**
+   * Get session by token with simplified caching
+   */
+  static async getSessionByToken(token: string): Promise<any> {
     const tokenHash = sha256Hex(token);
-    // Device fingerprint options ignored for backward compatibility
-    const keys = CacheManager.generateCacheKeys(tokenHash);
-    let session: any = null;
-    
-    // Bypass check: honor logout bypass flags before consulting cache/DB
-    // BUT: Only check bypass if the token is still valid (not expired)
-    // This prevents blocking new logins when old tokens have expired
-    try {
-      const tokenBypass = sessionCache.get<any>(`bypass:token:${tokenHash}`);
-      if (tokenBypass?.bypassed) {
-        // Check if bypass has expired
-        if (tokenBypass.exp && tokenBypass.exp < Date.now()) {
-          logger.debug(`[Cache Debug] Bypass flag expired, removing it`, {
-            tokenHash: tokenHash.substring(0, 8) + '...',
-            expiredAt: new Date(tokenBypass.exp).toISOString(),
-          });
-          sessionCache.del(`bypass:token:${tokenHash}`);
-        } else {
-          logger.info(`[Cache Debug] Session bypass active for token; skipping cache/DB lookup`, {
-            tokenHash: tokenHash.substring(0, 8) + '...',
-            expires: tokenBypass?.exp ? new Date(tokenBypass.exp).toISOString() : 'never',
-            reason: tokenBypass?.reason,
-          });
-          CacheManager.addAuditEntry({
-            operation: 'invalidate',
-            cacheType: 'both',
-            key: keys.sessionKey,
-            success: true,
-            metadata: { reason: 'logout_bypass', bypass: true }
-          });
-          CacheManager.trackPerformance('get', startTime, true);
-          return null;
-        }
-      }
-    } catch (error: any) {
-      logger.warn(`[Cache Debug] Token bypass check error: ${error.message}`);
-    }
+    const cacheKey = `session:${tokenHash}`;
 
     try {
-      // Try cache first with security expiration check
-      session = sessionCache.get<any>(keys.sessionKey);
+      // Try cache first
+      let session = sessionCache.get<any>(cacheKey);
 
-      // Device fingerprint fallback logic removed
-
-      if (session) {
-        logger.info(`[SessionManager] ========== CACHED SESSION FOUND ==========`, {
-          sessionKey: keys.sessionKey,
-          sessionId: session?.id,
-          isActive: session?.is_active,
-          isActiveType: typeof session?.is_active,
-          tokenHash: tokenHash.substring(0, 12) + '...',
-          userId: session?.user?.id,
-          createdAt: session?.created_at,
-          lastActivity: session?.last_activity,
-        });
-        
-        // OPTIMIZED: Only verify in database if cache entry is old or suspicious
-        // This reduces DB load while maintaining security
-        const cacheAge = session.created ? Date.now() - session.created : Infinity;
-        const shouldVerifyInDb = cacheAge > 60000; // Only verify if cache is older than 1 minute
-        
-        if (shouldVerifyInDb) {
-          logger.info(`[SessionManager] 🔍 PERIODIC CHECK: Verifying session ${session.id} in database (cache age: ${Math.round(cacheAge / 1000)}s)...`, {
-            tokenHash: tokenHash.substring(0, 12) + '...',
-            sessionId: session.id,
-          });
-          
-          try {
-            const dbSession = await Session.findOne({
-              where: {
-                token_hash: tokenHash,
-                id: session.id
+      if (session && session.is_active) {
+        // Cache hit - ALWAYS verify in DB to prevent user mixup
+        try {
+          const dbSession = await Session.findOne({
+            where: {
+              token_hash: tokenHash,
+              is_active: true,
+              expires_at: { [Op.gt]: new Date() },
+            },
+            include: [
+              {
+                model: User,
+                as: "user",
+                attributes: [
+                  "id",
+                  "username",
+                  "name",
+                  "email",
+                  "role",
+                  "status",
+                  "kd_kanwil",
+                  "nm_kanwil",
+                  "kd_kppn",
+                  "nm_kppn",
+                  "limit_kode_ba",
+                ],
               },
-              attributes: ['id', 'is_active', 'user_id', 'created_at', 'expires_at']
-            });
-            
-            logger.info(`[SessionManager] 🔍 PERIODIC CHECK Result:`, {
-              sessionId: session.id,
-              dbExists: !!dbSession,
-              dbIsActive: dbSession?.is_active,
-              cachedIsActive: session?.is_active,
-            });
-            
-            if (!dbSession) {
-              logger.warn(`[SessionManager] ❌ REJECT: Session NOT FOUND in database`, {
-                sessionId: session?.id,
-                tokenHash: tokenHash.substring(0, 12) + '...',
-                reason: 'DB_SESSION_NOT_FOUND',
-              });
-              sessionCache.del(keys.sessionKey);
-              authCache.del(keys.authKey);
-              session = null;
-            } else if (dbSession.is_active !== true) {
-              logger.warn(`[SessionManager] ❌ REJECT: Session is INACTIVE in database`, {
-                sessionId: session?.id,
-                dbIsActive: dbSession?.is_active,
-                tokenHash: tokenHash.substring(0, 12) + '...',
-                reason: 'DB_SESSION_INACTIVE',
-              });
-              sessionCache.del(keys.sessionKey);
-              authCache.del(keys.authKey);
-              session = null;
-            } else {
-              logger.info(`[SessionManager] ✅ ACCEPT: Database confirmed session is ACTIVE`, {
-                sessionId: session.id,
-                userId: dbSession.user_id,
-                isActive: dbSession.is_active,
-              });
-              // Refresh cache timestamp to avoid immediate re-verification
-              session.created = Date.now();
-              const sessionTTL = getSecurityOptimizedTTL('session');
-              sessionCache.set(keys.sessionKey, session, sessionTTL);
-            }
-          } catch (error: any) {
-            logger.error(`[SessionManager] ❌ ERROR: Database check failed`, {
-              error: error.message,
-              sessionId: session?.id,
-              tokenHash: tokenHash.substring(0, 12) + '...',
-            });
-            // On error, invalidate cache and force full DB check
-            sessionCache.del(keys.sessionKey);
-            session = null;
-          }
-        } else {
-          logger.debug(`[SessionManager] ⚡ FAST PATH: Using cached session without DB check (cache age: ${Math.round(cacheAge / 1000)}s)`, {
-            sessionId: session.id,
-            tokenHash: tokenHash.substring(0, 12) + '...',
+            ],
           });
-        }
 
-        // Add concurrency check for token refresh operations
-        if (session && session.is_active) {
-          const now = Date.now();
-          const lastActivity = new Date(session.last_activity || session.created_at).getTime();
-          const timeSinceActivity = now - lastActivity;
-
-          // If session was updated very recently (within last 5 seconds),
-          // there might be a concurrent refresh operation
-          if (timeSinceActivity < 5000) {
-            logger.debug(`[Concurrency Check] Session recently updated, possible concurrent operation`, {
-              sessionId: session.id,
-              timeSinceActivity: `${timeSinceActivity}ms`,
-              lastActivity: new Date(lastActivity).toISOString()
-            });
-
-            // Add a small delay to allow concurrent operations to complete
-            await new Promise(resolve => setTimeout(resolve, 50));
-
-            // Quick re-check of session status
-            try {
-              const freshSession = await Session.findOne({
-                where: {
-                  token_hash: tokenHash,
-                  id: session.id
-                },
-                attributes: ['id', 'is_active', 'last_activity']
-              });
-
-              if (!freshSession || freshSession.is_active !== true) {
-                logger.warn(`[Concurrency Rejection] Session became inactive during concurrency check`, {
-                  sessionId: session.id,
-                  freshActive: freshSession?.is_active
-                });
-                sessionCache.del(keys.sessionKey);
-                authCache.del(keys.authKey);
-                session = null;
-              }
-            } catch (retryError: any) {
-              logger.warn(`[Concurrency Check] Error during re-check: ${retryError.message}`);
-              // Continue with the original session if re-check fails
-            }
-          }
-        }
-      }
-      
-      // Continue with cached session validation if no bypass
-      if (session) {
-        // Device fingerprint validation removed
-        // Additional security expiration check for session operations
-        if (!isSecurityExpired(session, 'session')) {
-          // CRITICAL: Check if session is still active (cached value might be stale)
-          // If session was deactivated from another device, cached is_active might still be true
-          if (session?.is_active !== true) {
-            logger.warn(`[Cache Debug] Cached session is not active, invalidating cache`, {
-              sessionId: session?.id,
-              isActive: session?.is_active,
-              tokenHash: tokenHash.substring(0, 8) + '...'
-            });
-            sessionCache.del(keys.sessionKey);
-            CacheManager.addAuditEntry({
-              operation: 'invalidate',
-              cacheType: 'session',
-              key: keys.sessionKey,
-              userId: session?.user?.id,
-              sessionId: session?.id,
-              success: true,
-              metadata: { reason: 'cached_session_inactive' }
-            });
-            CacheManager.trackPerformance('get', startTime, true);
+          if (!dbSession) {
+            // Session no longer exists in DB, remove from cache immediately
+            sessionCache.del(cacheKey);
+            logger.warn(
+              `[SessionManager] Cache miss: session ${cacheKey.substring(0, 20)}... not found in DB`,
+            );
             return null;
           }
-          
-          // User-level bypass check (logout without tokenHash)
-          try {
-            const uid = session?.user?.id;
-            if (uid) {
-              const userBypass = sessionCache.get<any>(`bypass:user:${uid}`);
-              if (userBypass?.bypassed) {
-                // Evict cached session and treat as invalid
-                sessionCache.del(keys.sessionKey);
-                CacheManager.addAuditEntry({
-                  operation: 'invalidate',
-                  cacheType: 'session',
-                  key: keys.sessionKey,
-                  userId: uid,
-                  sessionId: session?.id,
-                  success: true,
-                  metadata: { reason: 'logout_user_bypass' }
-                });
-                CacheManager.trackPerformance('get', startTime, true);
-                return null;
-              }
-            }
-          } catch {}
-          CacheManager.updateStats('hits');
-          
-          // Log cache hit
-          CacheManager.addAuditEntry({
-            operation: 'get',
-            cacheType: 'session',
-            key: keys.sessionKey,
-            userId: session?.user?.id,
-            sessionId: session?.id,
-            success: true,
-            duration: Date.now() - startTime,
-            metadata: { hit: true, hasUser: !!session?.user, securityChecked: true, isActive: session?.is_active }
-          });
-          
-          CacheManager.trackPerformance('get', startTime, true);
-          logger.debug(`Session cache hit for token hash lookup`);
-          return session;
-        } else {
-          // Cache entry expired due to security rules, remove it
-          sessionCache.del(keys.sessionKey);
-          logger.debug('Session cache entry expired due to security rules', {
-            key: keys.sessionKey,
-            sessionId: session?.id
-          });
+
+          // CRITICAL: Verify cached session matches DB session (prevent user mixup)
+          const cachedUserId = (session as any).user?.id || session.user_id;
+          const dbUserId = (dbSession as any).user?.id || dbSession.user_id;
+
+          if (cachedUserId !== dbUserId) {
+            logger.error(
+              `[SessionManager] USER MISMATCH detected! Cache user: ${cachedUserId}, DB user: ${dbUserId}. Clearing cache.`,
+            );
+            sessionCache.del(cacheKey);
+            return null;
+          }
+
+          // Update cache with fresh DB data
+          const sessionTTL = getSecurityOptimizedTTL("session");
+          const freshSession = {
+            ...dbSession.toJSON(),
+            created: Date.now(),
+          };
+
+          sessionCache.set(cacheKey, freshSession, sessionTTL);
+          return freshSession;
+        } catch (error) {
+          logger.error("Failed to verify session in DB, clearing cache:", error);
+          sessionCache.del(cacheKey);
         }
-      } else {
-        logger.info(`[SessionManager] ========== CACHE MISS - QUERYING DATABASE ==========`, {
-          sessionKey: keys.sessionKey,
-          tokenHash: tokenHash.substring(0, 12) + '...',
-          deviceFingerprint: 'disabled',
-        });
       }
 
-      CacheManager.updateStats('misses');
-
-      // Log cache miss
-      CacheManager.addAuditEntry({
-        operation: 'get',
-        cacheType: 'session',
-        key: keys.sessionKey,
-        success: true,
-        duration: Date.now() - startTime,
-        metadata: { hit: false }
-      });
-
-      // Fetch from database by token hash if column exists; fallback to raw token
-      logger.info(`[SessionManager] 🔍 Executing database query...`, {
-        tokenHash: tokenHash.substring(0, 12) + '...',
-        conditions: {
-          token_hash: tokenHash.substring(0, 12) + '...',
-          is_active: true,
-          expires_at_gt: new Date().toISOString(),
-        }
-      });
-      
+      // Cache miss - fetch from database
       session = await Session.findOne({
         where: {
-          [Op.and]: [
-            // Query by token hash only (raw token column may be dropped post-migration)
-            { token_hash: tokenHash },
-            { is_active: true },
-            { expires_at: { [Op.gt]: new Date() } },
-          ],
+          token_hash: tokenHash,
+          is_active: true,
+          expires_at: { [Op.gt]: new Date() },
         },
         include: [
           {
@@ -320,7 +133,6 @@ export class SessionManager {
               "email",
               "role",
               "status",
-              // common location/limits used in UI mapping
               "kd_kanwil",
               "nm_kanwil",
               "kd_kppn",
@@ -330,196 +142,47 @@ export class SessionManager {
           },
         ],
       });
-      
-      logger.info(`[SessionManager] 🔍 Database query completed:`, {
-        found: !!session,
-        sessionId: session?.id,
-        isActive: session?.is_active,
-        isActiveType: typeof session?.is_active,
-        userId: session?.user_id,
-        username: session?.user?.username,
-        tokenHash: tokenHash.substring(0, 12) + '...',
-        createdAt: session?.created_at,
-        expiresAt: session?.expires_at,
-        lastActivity: session?.last_activity,
-      });
-      
-      if (!session) {
-        logger.warn(`[SessionManager] ❌ DATABASE LOOKUP FAILED: No active session found`, {
-          tokenHash: tokenHash.substring(0, 12) + '...',
-          reason: 'NO_ACTIVE_SESSION_IN_DB',
-        });
-      }
 
       if (session) {
-        // Device fingerprint validation removed
-        // User-level bypass check after DB fetch
-        try {
-          const uid = (session as any)?.user?.id;
-          if (uid) {
-            const userBypass = sessionCache.get<any>(`bypass:user:${uid}`);
-            if (userBypass?.bypassed) {
-              CacheManager.addAuditEntry({
-                operation: 'invalidate',
-                cacheType: 'session',
-                key: keys.sessionKey,
-                userId: uid,
-                sessionId: (session as any)?.id,
-                success: true,
-                metadata: { reason: 'logout_user_bypass_db' }
-              });
-              CacheManager.trackPerformance('set', startTime, true);
-              return null;
-            }
-          }
-        } catch {}
-        // Cache the session with security-optimized TTL
-        const sessionTTL = getSecurityOptimizedTTL('session');
+        // Cache the session with TTL
+        const sessionTTL = getSecurityOptimizedTTL("session");
         const enhancedSession = {
           ...session.toJSON(),
           created: Date.now(),
-          exp: calculateCacheExpiration('session')
         };
 
-        const storageKeys = CacheManager.generateCacheKeys(
-          tokenHash,
-          undefined,
-          (session as any)?.user_id
-        );
-
-        sessionCache.set(storageKeys.sessionKey, enhancedSession, sessionTTL);
-        CacheManager.updateStats('sets');
-        
-        // Log cache set operation
-        CacheManager.addAuditEntry({
-          operation: 'set',
-          cacheType: 'session',
-          key: storageKeys.sessionKey,
-          userId: session?.user?.id,
-          sessionId: session?.id,
-          success: true,
-          duration: Date.now() - startTime,
-          metadata: { ttl: sessionTTL, fromDatabase: true, securityOptimized: true }
-        });
-        
-        CacheManager.trackPerformance('set', startTime, true);
-        logger.info(`[Cache Debug] Session re-cached from database: sessionId=${session?.id}, isActive=${session?.is_active}, TTL=${sessionTTL}s`);
-      } else {
-        logger.info(`[Cache Debug] No session found in database for token ${tokenHash.substring(0, 8)}...`);
+        sessionCache.set(cacheKey, enhancedSession, sessionTTL);
       }
 
       return session;
-    } catch (error: any) {
-      // Log cache operation error
-      CacheManager.addAuditEntry({
-        operation: 'get',
-        cacheType: 'session',
-        key: keys.sessionKey,
-        success: false,
-        duration: Date.now() - startTime,
-        metadata: { error: error.message }
-      });
-      
-      CacheManager.trackPerformance('get', startTime, false);
-      logger.error(`Error getting session by token: ${error.message}`, {
-        tokenHash: tokenHash.substring(0, 8) + '...',
-        duration: Date.now() - startTime
-      });
+    } catch (error) {
+      logger.error(
+        `Error getting session by token: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw error;
     }
   }
 
-  static async getSessionByRefreshToken(refreshToken: string, options?: { deviceFingerprint?: string }): Promise<any> {
+  /**
+   * Get session by refresh token
+   */
+  static async getSessionByRefreshToken(refreshToken: string): Promise<any> {
+    const refreshHash = sha256Hex(refreshToken);
+    const cacheKey = `refresh:${refreshHash}`;
+
     try {
-      const refreshHash = sha256Hex(refreshToken);
-      // Device fingerprint options ignored for backward compatibility
-      const keys = CacheManager.generateCacheKeys(undefined, refreshHash);
+      // Try cache first
+      let session = sessionCache.get<any>(cacheKey);
 
-      // Try cache first with logout bypass and fingerprint checks
-      let session = sessionCache.get<any>(keys.refreshKey);
-      if (session) {
-        logger.info(`[REFRESH CACHE] Session found in cache for refresh token`);
-        
-        // OPTIMIZED: Only verify in database if cache entry is old
-        // Refresh tokens are used less frequently, so we can be more conservative
-        const cacheAge = session.created ? Date.now() - session.created : Infinity;
-        const shouldVerifyInDb = cacheAge > 120000; // Only verify if cache is older than 2 minutes
-        
-        if (shouldVerifyInDb) {
-          logger.info(`[REFRESH CHECK] Verifying refresh session ${session.id} in database (cache age: ${Math.round(cacheAge / 1000)}s)...`);
-          
-          try {
-            const dbSession = await Session.findOne({
-              where: {
-                refresh_token_hash: refreshHash,
-                id: session.id
-              },
-              attributes: ['id', 'is_active']
-            });
-            
-            logger.info(`[REFRESH CHECK] DB result for session ${session.id}: exists=${!!dbSession}, is_active=${dbSession?.is_active}`);
-            
-            if (!dbSession || dbSession.is_active !== true) {
-              logger.warn(`[REFRESH REJECT] Cached refresh session is inactive in database`, {
-                sessionId: session?.id,
-                dbActive: dbSession?.is_active,
-                cachedActive: session?.is_active
-              });
-              sessionCache.del(keys.refreshKey);
-              return null;
-            } else {
-              logger.info(`[REFRESH ACCEPT] Database confirmed refresh session ${session.id} is active`);
-              // Refresh cache timestamp
-              session.created = Date.now();
-              const ttl = getSecurityOptimizedTTL('refresh');
-              sessionCache.set(keys.refreshKey, session, ttl);
-            }
-          } catch (error: any) {
-            logger.error(`[REFRESH ERROR] Error checking refresh session: ${error.message}`);
-            sessionCache.del(keys.refreshKey);
-            return null;
-          }
-        } else {
-          logger.debug(`[REFRESH FAST PATH] Using cached refresh session without DB check (cache age: ${Math.round(cacheAge / 1000)}s)`, {
-            sessionId: session.id
-          });
-        }
-        
-        try {
-          const uid = (session as any)?.user?.id;
-          if (uid) {
-            const userBypass = sessionCache.get<any>(`bypass:user:${uid}`);
-            if (userBypass?.bypassed) {
-              sessionCache.del(keys.refreshKey);
-              CacheManager.addAuditEntry({
-                operation: 'invalidate',
-                cacheType: 'session',
-                key: keys.refreshKey,
-                userId: uid,
-                success: true,
-                metadata: { reason: 'logout_user_bypass_refresh' }
-              });
-              return null;
-            }
-          }
-        } catch {}
-
-        // Device fingerprint validation removed
-
-        CacheManager.updateStats('hits');
-        logger.debug(`Session cache hit for refresh token`);
+      if (session && session.is_active) {
         return session;
       }
 
-      CacheManager.updateStats('misses');
-
-      // Fetch from database
+      // Cache miss - fetch from database
       session = await Session.findOne({
         where: {
-          [Op.and]: [
-            { refresh_token_hash: refreshHash },
-            { is_active: true },
-          ],
+          refresh_token_hash: refreshHash,
+          is_active: true,
         },
         include: [
           {
@@ -531,76 +194,28 @@ export class SessionManager {
       });
 
       if (session) {
-        // Do not proceed if logout bypass active
-        try {
-          const uid = (session as any)?.user?.id;
-          if (uid) {
-            const userBypass = sessionCache.get<any>(`bypass:user:${uid}`);
-            if (userBypass?.bypassed) {
-              CacheManager.addAuditEntry({
-                operation: 'invalidate',
-                cacheType: 'session',
-                key: keys.refreshKey,
-                userId: uid,
-                success: true,
-                metadata: { reason: 'logout_user_bypass_refresh_db' }
-              });
-              return null;
-            }
-          }
-        } catch {}
-
-        // Device fingerprint validation removed
-
-        // Adaptive TTL based on security context
-        const ttl = getSecurityOptimizedTTL('refresh');
-        const enhanced = {
-          ...((session as any).toJSON ? (session as any).toJSON() : session),
+        // Cache the session with TTL
+        const refreshTTL = getSecurityOptimizedTTL("refresh");
+        const enhancedSession = {
+          ...session.toJSON(),
           created: Date.now(),
-          exp: calculateCacheExpiration('refresh')
         };
 
-        sessionCache.set(keys.refreshKey, enhanced, ttl);
-        CacheManager.updateStats('sets');
-        CacheManager.addAuditEntry({
-          operation: 'set',
-          cacheType: 'session',
-          key: keys.refreshKey,
-          userId: (session as any)?.user?.id,
-          sessionId: (session as any)?.id,
-          success: true,
-          metadata: { ttl, fromDatabase: true, securityOptimized: true }
-        });
+        sessionCache.set(cacheKey, enhancedSession, refreshTTL);
       }
 
       return session;
-    } catch (error: any) {
-      logger.error(`Error getting session by refresh token: ${error.message}`);
+    } catch (error) {
+      logger.error(
+        `Error getting session by refresh token: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw error;
     }
   }
 
-  static async updateSession(sessionId: string, updates: any): Promise<any> {
-    try {
-      const session = await Session.findByPk(sessionId);
-      if (!session) {
-        throw new Error("Session not found");
-      }
-
-      // Update session
-      await session.update(updates);
-
-      // Use comprehensive session cache invalidation
-      await CacheInvalidator.invalidateSessionCaches(sessionId);
-
-      logger.debug(`Session updated and cache invalidated: ${sessionId}`);
-      return session;
-    } catch (error: any) {
-      logger.error(`Error updating session: ${error.message}`);
-      throw error;
-    }
-  }
-
+  /**
+   * Update session activity
+   */
   static async updateSessionActivity(tokenOrHash: string): Promise<boolean> {
     try {
       const isHex64 = (s: string): boolean =>
@@ -621,19 +236,24 @@ export class SessionManager {
       );
 
       if (updatedCount > 0) {
-        // Invalidate cache to ensure fresh data on next lookup using standardized method
-        CacheInvalidator.invalidateSessionCache(tokenHash);
-        logger.debug(`Session activity updated for token hash`);
+        // Invalidate cache to ensure fresh data
+        const cacheKey = `session:${tokenHash}`;
+        sessionCache.del(cacheKey);
         return true;
       }
 
       return false;
-    } catch (error: any) {
-      logger.error(`Error updating session activity: ${error.message}`);
+    } catch (error) {
+      logger.error(
+        `Error updating session activity: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
     }
   }
 
+  /**
+   * Deactivate session
+   */
   static async deactivateSession(sessionId: string): Promise<boolean> {
     try {
       const session = await Session.findByPk(sessionId);
@@ -644,313 +264,73 @@ export class SessionManager {
       // Deactivate session
       await session.update({ is_active: false });
 
-      // Use comprehensive session cache invalidation
-      await CacheInvalidator.invalidateSessionCaches(sessionId);
-
-      // CRITICAL: Set bypass flag to prevent stale cache from being served
-      // This ensures immediate invalidation even if cache deletion doesn't propagate instantly
+      // Clear from cache
       if (session.token_hash) {
-        await CacheInvalidator.setCacheBypassForLogout(session.user_id, session.token_hash);
-        logger.debug(`Set bypass flag for deactivated session: ${sessionId}`);
-      }
-
-      // Proactively disconnect any active sockets for this user
-      try {
-        await SocketManager.disconnectUserSockets(session.user_id, "SESSION_REVOKED");
-      } catch (e: any) {
-        logger.warn(`Failed to disconnect sockets for user ${session.user_id}: ${e.message}`);
+        const cacheKey = `session:${session.token_hash}`;
+        sessionCache.del(cacheKey);
       }
 
       logger.info(`Session deactivated: ${sessionId}`);
       return true;
-    } catch (error: any) {
-      logger.error(`Error deactivating session: ${error.message}`);
+    } catch (error) {
+      logger.error(
+        `Error deactivating session: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw error;
     }
   }
 
-  static async trackSocketConnection(tokenOrHash: string, socketId: string): Promise<boolean> {
-    try {
-      const isHex64 = (s: string): boolean =>
-        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
-
-      const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
-      const now = new Date();
-
-      // Update session with socket connection info
-      const [updatedCount] = await Session.update(
-        {
-          last_activity: now,
-          ...(Session.rawAttributes.socket_connected && { socket_connected: true }),
-          ...(Session.rawAttributes.socket_id && { socket_id: socketId }),
-        },
-        {
-          where: {
-            token_hash: tokenHash,
-            is_active: true,
-          },
-        },
-      );
-
-      if (updatedCount > 0) {
-        // Invalidate cache to ensure fresh data using standardized method
-        CacheInvalidator.invalidateSessionCache(tokenHash);
-        logger.debug(`Socket connection tracked for session with token hash`);
-        return true;
-      }
-
-      return false;
-    } catch (error: any) {
-      logger.error(`Error tracking socket connection: ${error.message}`);
-      return false;
-    }
-  }
-
-  static async trackSocketDisconnection(tokenOrHash: string): Promise<boolean> {
-    try {
-      const isHex64 = (s: string): boolean =>
-        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
-
-      const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
-      const now = new Date();
-
-      // Update session to mark socket as disconnected
-      const [updatedCount] = await Session.update(
-        {
-          last_activity: now,
-          ...(Session.rawAttributes.socket_connected && { socket_connected: false }),
-          ...(Session.rawAttributes.socket_id && { socket_id: null }),
-        },
-        {
-          where: {
-            token_hash: tokenHash,
-            is_active: true,
-          },
-        },
-      );
-
-      if (updatedCount > 0) {
-        // Invalidate cache to ensure fresh data using standardized method
-        CacheInvalidator.invalidateSessionCache(tokenHash);
-        logger.debug(`Socket disconnection tracked for session with token hash`);
-        return true;
-      }
-
-      return false;
-    } catch (error: any) {
-      logger.error(`Error tracking socket disconnection: ${error.message}`);
-      return false;
-    }
-  }
-
-  static async getActiveSocketSessions(): Promise<any[]> {
-    try {
-      const whereClause: any = {
-        is_active: true,
-      };
-
-      // Only add socket conditions if columns exist
-      if (Session.rawAttributes.socket_connected) {
-        whereClause.socket_connected = true;
-      }
-      if (Session.rawAttributes.socket_id) {
-        whereClause.socket_id = { [Op.ne]: null };
-      }
-
-      const sessions = await Session.findAll({
-        where: whereClause,
-        include: [
-          {
-            model: User,
-            as: "user",
-            attributes: ["id", "username", "name", "email", "role"],
-          },
-        ],
-      });
-
-      return sessions;
-    } catch (error: any) {
-      logger.error(`Error getting active socket sessions: ${error.message}`);
-      throw error;
-    }
-  }
-
+  /**
+   * Clean up expired sessions
+   */
   static async cleanupExpiredSessions(): Promise<CleanupResult> {
     try {
       const now = new Date();
 
-      // Find potentially expired sessions
-      const potentiallyExpiredSessions = await Session.findAll({
-        where: {
-          [Op.or]: [
-            {
-              expires_at: {
-                [Op.lt]: new Date(
-                  now.getTime() -
-                    SESSION_CLEANUP_CONFIG.EXPIRED_SESSION_GRACE_PERIOD_MINUTES * 60 * 1000,
-                ),
-              },
-            },
-            {
-              is_active: true,
-              last_activity: {
-                [Op.lt]: new Date(
-                  now.getTime() -
-                    SESSION_CLEANUP_CONFIG.INACTIVE_SESSION_THRESHOLD_HOURS * 60 * 60 * 1000,
-                ),
-              },
-            },
-          ],
-        },
-        attributes: ["id", "user_id", "token_hash", "refresh_token_hash"],
-      });
-
-      if (potentiallyExpiredSessions.length === 0) {
-        logger.debug("No potentially expired sessions found");
-        return { cleaned: 0 };
-      }
-
-      // Get SocketCore instance to check active connections
-      let socketCore: any = null;
-      try {
-        const socketCoreMod: any = await import("../../../../socket/core/SocketCore.js");
-        socketCore = socketCoreMod?.socketCore || null;
-        if (socketCore && socketCore.getIO()) {
-          logger.debug("SocketCore loaded successfully for session cleanup");
-        } else {
-          logger.warn("SocketCore loaded but Socket.IO instance not available");
-          socketCore = null;
-        }
-      } catch (e: any) {
-        logger.warn(`SocketCore not available for connection checking: ${e.message}`);
-      }
-
-      // Filter out sessions with active socket connections
-      const expiredSessions: any[] = [];
-      const protectedSessions: any[] = [];
-
-      for (const session of potentiallyExpiredSessions) {
-        // Check if user has active socket connections
-        const hasActiveConnection = socketCore && socketCore.isUserConnected(session.user_id);
-
-        if (hasActiveConnection) {
-          // User has active socket connection, protect this session
-          protectedSessions.push(session);
-          logger.info(
-            `Protecting active session for user ${session.user_id} - socket connection detected`,
-          );
-        } else {
-          // No active connection, mark for cleanup
-          expiredSessions.push(session);
-          logger.debug(
-            `Marking session for cleanup - user ${session.user_id} has no active socket connection`,
-          );
-        }
-      }
-
-      // Update last_activity for protected sessions to prevent future cleanup
-      if (protectedSessions.length > 0) {
-        const protectedIds = protectedSessions.map((s) => s.id);
-        await Session.update(
-          { last_activity: now },
-          {
-            where: {
-              id: { [Op.in]: protectedIds },
-            },
-          },
-        );
-        logger.info(
-          `Protected ${protectedSessions.length} sessions with active socket connections`,
-        );
-      }
-
-      if (expiredSessions.length === 0) {
-        logger.debug("No expired sessions found");
-        return { cleaned: 0 };
-      }
-
-      // Clean up cache for expired sessions
-      expiredSessions.forEach((session) => {
-        CacheInvalidator.invalidateSessionCache(session.token_hash, session.refresh_token_hash);
-      });
-
-      // Deactivate expired sessions
-      const cleanedCount = await Session.update(
+      // Find and deactivate expired sessions
+      const deactivatedCount = await Session.update(
         { is_active: false },
         {
           where: {
-            id: {
-              [Op.in]: expiredSessions.map((s) => s.id),
-            },
+            [Op.or]: [
+              {
+                expires_at: {
+                  [Op.lt]: now,
+                },
+              },
+              {
+                is_active: true,
+                last_activity: {
+                  [Op.lt]: new Date(now.getTime() - 2 * 60 * 60 * 1000), // 2 hours
+                },
+              },
+            ],
           },
         },
       );
 
-      // Proactively disconnect sockets for users with expired sessions
-      try {
-        const userIds = Array.from(new Set(expiredSessions.map((s) => s.user_id).filter(Boolean)));
-        for (const uid of userIds) {
-          await SocketManager.disconnectUserSockets(uid, "SESSION_EXPIRED");
-        }
-      } catch (e: any) {
-        logger.warn(`Failed to disconnect sockets for expired sessions: ${e.message}`);
-      }
-
-      logger.info(`Cleaned up ${cleanedCount[0]} expired sessions`);
-      return { cleaned: cleanedCount[0] };
-    } catch (error: any) {
-      logger.error(`Error cleaning up expired sessions: ${error.message}`);
+      logger.info(`Cleaned up ${deactivatedCount[0]} expired sessions`);
+      return { cleaned: deactivatedCount[0] };
+    } catch (error) {
+      logger.error(
+        `Error cleaning up expired sessions: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw error;
     }
   }
 
-  static async cleanupOldSessions(daysOld: number = 30): Promise<DeleteResult> {
-    try {
-      const cutoffDate = new Date();
-      cutoffDate.setDate(cutoffDate.getDate() - daysOld);
-
-      const whereClause: any = {
-        is_active: false,
-      };
-
-      // Use updated_at if available, otherwise use createdAt
-      if (Session.rawAttributes.updated_at) {
-        whereClause.updated_at = { [Op.lt]: cutoffDate };
-      } else if (Session.rawAttributes.updatedAt) {
-        whereClause.updatedAt = { [Op.lt]: cutoffDate };
-      } else {
-        whereClause.created_at = { [Op.lt]: cutoffDate };
-      }
-
-      const deletedCount = await Session.destroy({
-        where: whereClause,
-      });
-
-      logger.info(`Permanently deleted ${deletedCount} old inactive sessions`);
-      return { deleted: deletedCount };
-    } catch (error: any) {
-      logger.error(`Error cleaning up old sessions: ${error.message}`);
-      throw error;
-    }
-  }
-
+  /**
+   * Get session statistics
+   */
   static async getSessionStats(): Promise<SessionStats> {
     try {
       const now = new Date();
 
-      // Get total count
+      // Get counts from database
       const totalCount = await Session.count();
-
-      // Get active count
-      const activeCount = await Session.count({
-        where: { is_active: true },
-      });
-
-      // Get valid (non-expired) count
+      const activeCount = await Session.count({ where: { is_active: true } });
       const validCount = await Session.count({
-        where: {
-          expires_at: { [Op.gt]: now },
-        },
+        where: { expires_at: { [Op.gt]: now } },
       });
 
       return {
@@ -961,18 +341,47 @@ export class SessionManager {
         },
         cache: {
           keys: sessionCache.keys().length,
-          stats: CacheManager.getCacheStats().stats,
         },
       };
-    } catch (error: any) {
-      logger.error(`Error getting session stats: ${error.message}`);
+    } catch (error) {
+      logger.error(
+        `Error getting session stats: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw error;
     }
   }
 
   /**
-   * Update session activity by user ID (simplified method for socket auth)
-   * This is used when we don't have direct access to the token
+   * Update session data
+   */
+  static async updateSession(sessionId: string, updates: any): Promise<any> {
+    try {
+      const session = await Session.findByPk(sessionId);
+      if (!session) {
+        throw new Error("Session not found");
+      }
+
+      // Update session
+      await session.update(updates);
+
+      // Clear from cache
+      if (session.token_hash) {
+        const cacheKey = `session:${session.token_hash}`;
+        sessionCache.del(cacheKey);
+      }
+
+      logger.debug(`Session updated and cache invalidated: ${sessionId}`);
+      return session;
+    } catch (error) {
+      logger.error(
+        `Error updating session: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Update session activity by user ID
    */
   static async updateSessionActivityByUser(userId: string): Promise<boolean> {
     try {
@@ -995,15 +404,57 @@ export class SessionManager {
       }
 
       return false;
-    } catch (error: any) {
-      logger.error(`Error updating session activity by user: ${error.message}`);
+    } catch (error) {
+      logger.error(
+        `Error updating session activity by user: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
     }
   }
 
   /**
-   * Track socket connection by user ID (simplified method for socket auth)
-   * This is used when we don't have direct access to the token
+   * Track socket connection by token
+   */
+  static async trackSocketConnection(tokenOrHash: string, socketId: string): Promise<boolean> {
+    try {
+      const isHex64 = (s: string): boolean =>
+        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+
+      const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
+      const now = new Date();
+
+      // Update session with socket connection info
+      const [updatedCount] = await Session.update(
+        {
+          last_activity: now,
+        },
+        {
+          where: {
+            token_hash: tokenHash,
+            is_active: true,
+          },
+        },
+      );
+
+      if (updatedCount > 0) {
+        // Invalidate cache to ensure fresh data
+        const cacheKey = `session:${tokenHash}`;
+        sessionCache.del(cacheKey);
+        logger.debug(`Socket connection tracked for session with token hash`);
+        return true;
+      }
+
+      return false;
+    } catch (error) {
+      logger.error(
+        `Error tracking socket connection: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Track socket connection by user ID
    */
   static async trackSocketConnectionByUser(userId: string, socketId: string): Promise<boolean> {
     try {
@@ -1013,8 +464,6 @@ export class SessionManager {
       const [updatedCount] = await Session.update(
         {
           last_activity: now,
-          ...(Session.rawAttributes.socket_connected && { socket_connected: true }),
-          ...(Session.rawAttributes.socket_id && { socket_id: socketId }),
         },
         {
           where: {
@@ -1030,15 +479,57 @@ export class SessionManager {
       }
 
       return false;
-    } catch (error: any) {
-      logger.error(`Error tracking socket connection by user: ${error.message}`);
+    } catch (error) {
+      logger.error(
+        `Error tracking socket connection by user: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
     }
   }
 
   /**
-   * Track socket disconnection by user ID (simplified method for socket auth)
-   * This is used when we don't have direct access to the token
+   * Track socket disconnection by token
+   */
+  static async trackSocketDisconnection(tokenOrHash: string): Promise<boolean> {
+    try {
+      const isHex64 = (s: string): boolean =>
+        typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
+
+      const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
+      const now = new Date();
+
+      // Update session to mark socket as disconnected
+      const [updatedCount] = await Session.update(
+        {
+          last_activity: now,
+        },
+        {
+          where: {
+            token_hash: tokenHash,
+            is_active: true,
+          },
+        },
+      );
+
+      if (updatedCount > 0) {
+        // Invalidate cache to ensure fresh data
+        const cacheKey = `session:${tokenHash}`;
+        sessionCache.del(cacheKey);
+        logger.debug(`Socket disconnection tracked for session with token hash`);
+        return true;
+      }
+
+      return false;
+    } catch (error) {
+      logger.error(
+        `Error tracking socket disconnection: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Track socket disconnection by user ID
    */
   static async trackSocketDisconnectionByUser(userId: string): Promise<boolean> {
     try {
@@ -1048,8 +539,6 @@ export class SessionManager {
       const [updatedCount] = await Session.update(
         {
           last_activity: now,
-          ...(Session.rawAttributes.socket_connected && { socket_connected: false }),
-          ...(Session.rawAttributes.socket_id && { socket_id: null }),
         },
         {
           where: {
@@ -1065,9 +554,73 @@ export class SessionManager {
       }
 
       return false;
-    } catch (error: any) {
-      logger.error(`Error tracking socket disconnection by user: ${error.message}`);
+    } catch (error) {
+      logger.error(
+        `Error tracking socket disconnection by user: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
+    }
+  }
+
+  /**
+   * Get active socket sessions
+   */
+  static async getActiveSocketSessions(): Promise<any[]> {
+    try {
+      const sessions = await Session.findAll({
+        where: {
+          is_active: true,
+        },
+        include: [
+          {
+            model: User,
+            as: "user",
+            attributes: ["id", "username", "name", "email", "role"],
+          },
+        ],
+      });
+
+      return sessions;
+    } catch (error) {
+      logger.error(
+        `Error getting active socket sessions: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Clean up old sessions
+   */
+  static async cleanupOldSessions(daysOld: number = 30): Promise<DeleteResult> {
+    try {
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - daysOld);
+
+      const whereClause: any = {
+        is_active: false,
+      };
+
+      // Use updated_at if available, otherwise use created_at
+      if (Session.rawAttributes.updated_at) {
+        whereClause.updated_at = { [Op.lt]: cutoffDate };
+      } else if (Session.rawAttributes.updatedAt) {
+        whereClause.updatedAt = { [Op.lt]: cutoffDate };
+      } else {
+        whereClause.created_at = { [Op.lt]: cutoffDate };
+      }
+
+      const deletedCount = await Session.destroy({
+        where: whereClause,
+      });
+
+      logger.info(`Permanently deleted ${deletedCount} old inactive sessions`);
+      return { deleted: deletedCount };
+    } catch (error) {
+      logger.error(
+        `Error cleaning up old sessions: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw error;
     }
   }
 }

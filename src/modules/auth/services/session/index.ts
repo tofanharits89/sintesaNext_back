@@ -1,20 +1,22 @@
 /**
  * Modular Session Service
- * 
+ *
  * Refactored for better maintainability and scalability while preserving all existing behavior.
  */
 
-import { AuthService } from './authService.js';
-import { SessionManager } from './sessionManager.js';
-import { CacheManager } from './cacheManager.js';
-import { CacheInvalidator } from './cacheInvalidator.js';
-import { LoginManager } from './loginManager.js';
-import { SocketManager } from './socketManager.js';
-import { cacheCleanupService } from '../../../../services/cacheCleanupService.js';
-import { 
-  getSecurityOptimizedTTL
-} from '../../../../config/cacheConfig.js';
-import logger from '../../../../config/logger.js';
+import {
+  SimplifiedSessionManager,
+  SessionStats,
+  CleanupResult,
+  DeleteResult,
+} from "./sessionManager.js";
+import { CacheManager } from "./cacheManager.js";
+import { CacheInvalidator } from "./cacheInvalidator.js";
+import { LoginManager } from "./loginManager.js";
+import { SocketManager } from "./socketManager.js";
+import { cacheCleanupService } from "../../../../services/cacheCleanupService.js";
+import { getSecurityOptimizedTTL } from "../../../../config/cacheConfig.js";
+import logger from "../../../../config/logger.js";
 
 /**
  * Main Session Service Class
@@ -23,64 +25,69 @@ import logger from '../../../../config/logger.js';
 export class SessionService {
   // Authentication methods
   static async verifyAuthToken(token: string, options?: { deviceFingerprint?: string }) {
-    return AuthService.verifyAuthToken(token, options);
+    // Direct JWT verification instead of using AuthService
+    const { verifyAccessToken } = await import("../../../../utils/jwt.js");
+    return verifyAccessToken(token);
   }
 
   // Session management methods
   static async getSessionByToken(token: string, options?: { deviceFingerprint?: string }) {
-    return SessionManager.getSessionByToken(token, options);
+    return SimplifiedSessionManager.getSessionByToken(token);
   }
 
-  static async getSessionByRefreshToken(refreshToken: string, options?: { deviceFingerprint?: string }) {
-    return SessionManager.getSessionByRefreshToken(refreshToken, options);
+  static async getSessionByRefreshToken(
+    refreshToken: string,
+    options?: { deviceFingerprint?: string },
+  ) {
+    return SimplifiedSessionManager.getSessionByRefreshToken(refreshToken);
   }
 
   static async updateSession(sessionId: string, updates: any) {
-    return SessionManager.updateSession(sessionId, updates);
+    return SimplifiedSessionManager.updateSession(sessionId, updates);
   }
 
   static async updateSessionActivity(tokenOrHash: string) {
-    return SessionManager.updateSessionActivity(tokenOrHash);
+    return SimplifiedSessionManager.updateSessionActivity(tokenOrHash);
   }
 
   static async updateSessionActivityByUser(userId: string) {
-    return SessionManager.updateSessionActivityByUser(userId);
+    return SimplifiedSessionManager.updateSessionActivityByUser(userId);
   }
 
   static async deactivateSession(sessionId: string) {
-    return SessionManager.deactivateSession(sessionId);
+    return SimplifiedSessionManager.deactivateSession(sessionId);
   }
 
   static async trackSocketConnection(tokenOrHash: string, socketId: string) {
-    return SessionManager.trackSocketConnection(tokenOrHash, socketId);
+    return SimplifiedSessionManager.trackSocketConnection(tokenOrHash, socketId);
   }
 
   static async trackSocketConnectionByUser(userId: string, socketId: string) {
-    return SessionManager.trackSocketConnectionByUser(userId, socketId);
+    return SimplifiedSessionManager.trackSocketConnectionByUser(userId, socketId);
   }
 
   static async trackSocketDisconnection(tokenOrHash: string) {
-    return SessionManager.trackSocketDisconnection(tokenOrHash);
+    return SimplifiedSessionManager.trackSocketDisconnection(tokenOrHash);
   }
 
   static async trackSocketDisconnectionByUser(userId: string) {
-    return SessionManager.trackSocketDisconnectionByUser(userId);
+    return SimplifiedSessionManager.trackSocketDisconnectionByUser(userId);
   }
 
   static async getActiveSocketSessions() {
-    return SessionManager.getActiveSocketSessions();
+    return SimplifiedSessionManager.getActiveSocketSessions();
   }
 
   static async cleanupExpiredSessions() {
-    return SessionManager.cleanupExpiredSessions();
+    return SimplifiedSessionManager.cleanupExpiredSessions();
   }
 
   static async cleanupOldSessions(daysOld?: number) {
-    return SessionManager.cleanupOldSessions(daysOld);
+    return SimplifiedSessionManager.cleanupOldSessions(daysOld);
   }
 
   static async getSessionStats() {
-    return SessionManager.getSessionStats();
+    return SimplifiedSessionManager.getSessionStats();
   }
 
   // Cache management methods
@@ -108,12 +115,21 @@ export class SessionService {
     return CacheManager.clearCache();
   }
 
-  static generateCacheKeys(tokenHash?: string, refreshHash?: string, userId?: string, deviceFingerprint?: string) {
+  static generateCacheKeys(
+    tokenHash?: string,
+    refreshHash?: string,
+    userId?: string,
+    deviceFingerprint?: string,
+  ) {
     return CacheManager.generateCacheKeys(tokenHash, refreshHash, userId, deviceFingerprint);
   }
 
   // Cache invalidation methods
-  static async invalidateCacheOnLogoutEvent(userId: string, sessionId?: string, tokenHash?: string) {
+  static async invalidateCacheOnLogoutEvent(
+    userId: string,
+    sessionId?: string,
+    tokenHash?: string,
+  ) {
     return CacheInvalidator.invalidateCacheOnLogoutEvent(userId, sessionId, tokenHash);
   }
 
@@ -159,18 +175,22 @@ export class SessionService {
     return SocketManager.disconnectUserSockets(userId, reason);
   }
 
-  static async notifyFrontendCacheInvalidation(sessionKey: string, userId?: string, type?: 'logout' | 'session_expired' | 'user_disabled') {
+  static async notifyFrontendCacheInvalidation(
+    sessionKey: string,
+    userId?: string,
+    type?: "logout" | "session_expired" | "user_disabled",
+  ) {
     return SocketManager.notifyFrontendCacheInvalidation(sessionKey, userId, type);
   }
 
   // Security and optimization methods
   static optimizeCacheTTLForSecurity(
-    operationType: 'auth' | 'session' | 'refresh' | 'health' | 'critical',
+    operationType: "auth" | "session" | "refresh" | "health" | "critical",
     securityContext?: {
       isLogoutEvent?: boolean;
       isSuspiciousActivity?: boolean;
       isAccountSwitch?: boolean;
-    }
+    },
   ) {
     return getSecurityOptimizedTTL(operationType, securityContext);
   }
@@ -215,7 +235,7 @@ export const initSessionCleanup = (): void => {
   setInterval(
     async () => {
       try {
-        await SessionService.cleanupExpiredSessions();
+        await SimplifiedSessionManager.cleanupExpiredSessions();
       } catch (error: any) {
         logger.error(`Scheduled session cleanup failed: ${error.message}`);
       }
@@ -234,7 +254,7 @@ export const initSessionCleanup = (): void => {
 
     setTimeout(async () => {
       try {
-        await SessionService.cleanupOldSessions();
+        await SimplifiedSessionManager.cleanupOldSessions();
       } catch (error: any) {
         logger.error(`Scheduled old session cleanup failed: ${error.message}`);
       }
@@ -243,7 +263,7 @@ export const initSessionCleanup = (): void => {
       setInterval(
         async () => {
           try {
-            await SessionService.cleanupOldSessions();
+            await SimplifiedSessionManager.cleanupOldSessions();
           } catch (error: any) {
             logger.error(`Scheduled old session cleanup failed: ${error.message}`);
           }

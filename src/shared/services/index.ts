@@ -3,7 +3,6 @@
 
 // Re-export shared services
 export * from '../../services/rateLimitService.js';
-export * from '../../services/distributedLock.js';
 export * from '../../services/secretRotation.js';
 export * from '../../services/whatsappService.js';
 

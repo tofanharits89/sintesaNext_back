@@ -35,18 +35,27 @@ import { initializeBackendCacheWarming } from "./services/cacheWarmingService.js
 
 // Import middleware
 import { healthCache, staticCache } from "./middleware/cacheMiddleware.js";
-import { sessionMiddleware } from "./middleware/sessionMiddleware.js";
 
 // Import Socket.IO handlers
-import { initializeSocket } from "./socket/socket.handlers.js";
+import { initializeSocket } from "./socket/index.js";
 import { sessionCache } from "./services/redisCache.js";
 
 // Build Express app via app builder, injecting server-specific middleware and routes
 const app = createApp(
   // prepend: trust proxy and server-specific early routes (health with cache)
   (app) => {
-    if (process.env.TRUST_PROXY === "true" || process.env.NODE_ENV === "production") {
-      app.set("trust proxy", true);
+    // Configure trust proxy more securely
+    // TRUST_PROXY=1 trusts only the first proxy (recommended for rate limiting)
+    // TRUST_PROXY=true trusts all proxies (permissive, not secure for rate limiting)
+    const trustProxyValue = process.env.TRUST_PROXY;
+    if (trustProxyValue) {
+      if (trustProxyValue === "true") {
+        // In production, use subnet-based trust for better security
+        app.set("trust proxy", process.env.NODE_ENV === "production" ? "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1" : true);
+      } else {
+        // Use numeric value to trust specific number of proxies
+        app.set("trust proxy", parseInt(trustProxyValue, 10) || 1);
+      }
     }
     // Health check endpoint with caching (server-specific)
     app.get("/health", healthCache(), (req, res) => {
@@ -73,9 +82,9 @@ const app = createApp(
       res.status(200).json(staticData);
     });
   },
-  // beforeSecurity: inject session middleware before CSRF/routes
+  // beforeSecurity: No session middleware needed - using database-only sessions
   (app) => {
-    app.use(sessionMiddleware);
+    // Session validation is now handled by JWT middleware and database checks
   },
   // append: apply CSP
   (app) => {
@@ -162,12 +171,12 @@ const initializeApp = async () => {
     await cacheInitService.initialize();
     logger.info("Cache services initialized with security-optimized configuration");
 
-    // Initialize security services (distributed locks, token versioning)
+    // Initialize security services (token versioning)
     try {
       const { initializeServices } = await import("./services/initServices.js");
       const { redis } = await import("./services/redisCache.js");
       await initializeServices(redis);
-      logger.info("✅ Security services initialized (distributed locks, token versioning)");
+      logger.info("✅ Security services initialized (token versioning)");
     } catch (securityError: any) {
       logger.error(`❌ Failed to initialize security services: ${securityError.message}`);
       throw securityError;

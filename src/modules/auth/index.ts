@@ -9,7 +9,6 @@ export * from './services/session.service.js';
 export * from './services/login-history.service.js';
 export * from './services/device-trust.service.js';
 export * from './services/token-versioning.service.js';
-export * from './services/session-validation.service.js';
 
 // Routes
 export { default as authRoutes } from './routes/auth.routes.js';

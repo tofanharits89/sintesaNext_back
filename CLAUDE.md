@@ -117,8 +117,8 @@ The codebase uses domain-driven design with three main domains:
 - **Security-focused testing** for authentication and authorization
 
 ### Session Management
-- **Redis-based session storage** with cache invalidation
-- **Device fingerprinting** for session security
+- **Database session tracking** with JWT tokens
+- **Redis caching** for performance optimization (not for session storage)
 - **Automatic session cleanup** and timeout management
 - **Session monitoring** and analytics
 
@@ -129,7 +129,7 @@ The codebase uses domain-driven design with three main domains:
 - `src/config/` - All configuration files (auth, database, security, logging)
 - `src/domains/` - Domain-driven design modules (messaging, socket, transfer-daerah)
 - `src/socket/socket.handlers.ts` - Socket.IO initialization and event handling
-- `src/middleware/sessionMiddleware.ts` - Session management middleware
+- `src/models/Session.ts` - Database session model
 - `src/utils/jwt.ts` - JWT token management utilities
 
 ## Environment Configuration

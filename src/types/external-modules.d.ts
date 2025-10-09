@@ -78,11 +78,6 @@ declare module "../services/savedQueryService.js" {
   export const SavedQueryService: any;
 }
 
-// Middleware helpers
-declare module "../middleware/sessionMiddleware.js" {
-  export const getSessionStats: any;
-  export const cleanupExpiredSessions: any;
-}
 
 // Response/Controller helpers
 declare module "../utils/controllerHelpers.js" {

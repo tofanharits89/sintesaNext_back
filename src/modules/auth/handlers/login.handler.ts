@@ -2,7 +2,7 @@ import type { Request } from "express";
 import { SessionService } from "../services/session.service.js";
 import { sessionCache, authCache } from "../../../services/redisCache.js";
 import { generateAccessToken, generateRefreshToken } from "../../../utils/jwt.js";
-import { getSessionConfigForRole, sessionConfig } from "../../../config/sessionConfig.js";
+import { getSessionConfig, SessionConfig } from "../../../config/sessionConfig.js";
 import bcrypt from "bcryptjs";
 import logger from "../../../config/logger.js";
 import crypto from "crypto";
@@ -13,10 +13,9 @@ import {
   RateLimitError,
 } from "../../../utils/standardErrors.js";
 import { LoginHistoryService } from "../services/login-history.service.js";
-import { getSocketInstance } from "../../../socket/socket.handlers.js";
+import { getSocketInstance } from "../../../socket/index.js";
 import { comparePassword } from "../../../utils/password.js";
 import { mapUserFieldsToFrontend } from "../../../utils/fieldMapper.js";
-import { SessionLockManager } from "../../../services/sessionLock.js";
 // Device fingerprint functionality has been removed
 
 interface LoginInput {
@@ -135,31 +134,27 @@ export class LoginHandler {
     req: Request,
     rememberMe: boolean,
   ): Promise<{ session: any; accessToken: string; refreshToken: string }> {
-    // Create a user-specific lock to prevent race conditions with session validation
-    const userLock = SessionLockManager.createUserLock(user.id, 30000); // 30 second lock
-    
-    return SessionLockManager.withLockTimeout(userLock, async () => {
-      const sequelize = await import("../../../config/sequelize.js");
-      const transaction = await sequelize.default.transaction();
+    const sequelize = await import("../../../config/sequelize.js");
+    const transaction = await sequelize.default.transaction();
 
-      try {
-        logger.info(`[Login] Starting ATOMIC session transaction for user: ${user.username} (with lock)`);
+    try {
+      logger.info(`[Login] Starting ATOMIC session transaction for user: ${user.username}`);
 
-        // Invalidate existing sessions
-        const existingSessions = await (Session as any).findAll({
-          where: { user_id: user.id, is_active: true },
-          attributes: ["id", "token_hash", "refresh_token_hash", "user_agent", "ip_address"],
-          transaction,
-          lock: transaction.LOCK.UPDATE,
-        });
+      // Invalidate existing sessions
+      const existingSessions = await (Session as any).findAll({
+        where: { user_id: user.id, is_active: true },
+        attributes: ["id", "token_hash", "refresh_token_hash", "user_agent", "ip_address"],
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
 
-        if (existingSessions.length > 0) {
-          await (Session as any).update(
-            { is_active: false },
-            { where: { id: existingSessions.map((s: any) => s.id) }, transaction },
-          );
-          logger.info(`[Login] Invalidated ${existingSessions.length} existing sessions atomically`);
-        }
+      if (existingSessions.length > 0) {
+        await (Session as any).update(
+          { is_active: false },
+          { where: { id: existingSessions.map((s: any) => s.id) }, transaction },
+        );
+        logger.info(`[Login] Invalidated ${existingSessions.length} existing sessions atomically`);
+      }
 
       // Generate tokens
       const tokenPayload = {
@@ -170,15 +165,14 @@ export class LoginHandler {
       };
 
       const tokenOptions = { rememberMe };
-      const accessTokenResult = await generateAccessToken(tokenPayload as any, tokenOptions);
-      const refreshTokenResult = await generateRefreshToken(tokenPayload as any, tokenOptions);
+      const accessTokenResult = await generateAccessToken(tokenPayload as any);
+      const refreshTokenResult = await generateRefreshToken(tokenPayload as any);
 
       // Create new session
-      const roleConfig = getSessionConfigForRole(user.role);
-      const absoluteTimeout =
-        rememberMe && sessionConfig.rememberMe.enabled
-          ? sessionConfig.rememberMe.absoluteSessionTimeout
-          : roleConfig.absoluteSessionTimeout;
+      const roleConfig = getSessionConfig(user.role);
+      const absoluteTimeout = rememberMe
+        ? roleConfig.absoluteSessionTimeout * 2  // Double timeout for remember me
+        : roleConfig.absoluteSessionTimeout;
       const expiresAt = new Date(Date.now() + absoluteTimeout * 1000);
 
       const xffHeader = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
@@ -208,9 +202,9 @@ export class LoginHandler {
       );
 
       await transaction.commit();
-      
+
       const tokenHash = crypto.createHash("sha256").update(accessTokenResult.token).digest("hex");
-      
+
       logger.info(
         `[Login] ========== SESSION CREATED SUCCESSFULLY ==========`,
         {
@@ -229,7 +223,7 @@ export class LoginHandler {
       const verifySession = await (Session as any).findByPk(newSession.id, {
         attributes: ["id", "is_active", "user_id", "token_hash"],
       });
-      
+
       logger.info(`[Login] Session verification in DB:`, {
         found: !!verifySession,
         sessionId: verifySession?.id,
@@ -253,7 +247,6 @@ export class LoginHandler {
       logger.error(`[Login] Transaction failed, rolled back: ${error.message}`);
       throw new AuthenticationError("Login failed due to session management error");
     }
-    }, 10000); // 10 second timeout for lock acquisition
   }
 
   /**
