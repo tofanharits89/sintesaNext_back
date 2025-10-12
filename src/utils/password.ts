@@ -70,23 +70,8 @@ export const validatePasswordStrength = (
     strength += 10;
   }
 
-  // Check for common patterns
-  const commonPatterns = [
-    /(.)\1{2,}/, // Repeated characters (aaa, 111)
-    /^[a-z]+$/i, // Only letters
-    /^[0-9]+$/, // Only numbers
-    /123|234|345|456|567|678|789|890/, // Sequential numbers
-    /abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|jkl|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz/i, // Sequential letters
-    /password|admin|user|login|welcome|qwerty|letmein/i, // Common words
-  ];
-
-  for (const pattern of commonPatterns) {
-    if (pattern.test(password)) {
-      errors.push("Password contains common patterns or words");
-      strength = Math.max(0, strength - 20);
-      break;
-    }
-  }
+  // Pattern rejection removed for easier password usage
+  // Users can now use common patterns and repeated characters
 
   return {
     isValid: errors.length === 0,
@@ -140,82 +125,8 @@ export const checkPasswordBreach = async (
   }
 };
 
-/**
- * Check if password was used recently by the user
- */
-export const checkPasswordHistory = async (
-  userId: string | number, // Accept both UUID string and number for compatibility
-  newPassword: string,
-  historyLimit: number = 5
-): Promise<{ isReused: boolean; message?: string }> => {
-  try {
-    // Dynamically import to avoid circular dependencies
-    const { default: PasswordHistory } = await import("../models/PasswordHistory.js");
-
-    // Get last N password hashes for this user
-    const passwordHistory = await PasswordHistory.findAll({
-      where: { user_id: userId },
-      order: [["created_at", "DESC"]],
-      limit: historyLimit,
-      attributes: ["password_hash"],
-    });
-
-    // Check if new password matches any previous passwords
-    for (const record of passwordHistory) {
-      const isMatch = await comparePassword(newPassword, record.password_hash);
-      if (isMatch) {
-        return {
-          isReused: true,
-          message: `Password was used recently. Please choose a different password (last ${historyLimit} passwords cannot be reused)`,
-        };
-      }
-    }
-
-    return { isReused: false };
-  } catch (error: any) {
-    logger.error(`Password history check failed: ${error.message}`);
-    return { isReused: false }; // Fail open - don't block user
-  }
-};
-
-/**
- * Save password to history
- */
-export const savePasswordHistory = async (
-  userId: string | number, // Accept both UUID string and number for compatibility
-  passwordHash: string,
-  historyLimit: number = 5
-): Promise<void> => {
-  try {
-    // Dynamically import to avoid circular dependencies
-    const { default: PasswordHistory } = await import("../models/PasswordHistory.js");
-
-    // Add new password to history
-    await PasswordHistory.create({
-      user_id: userId,
-      password_hash: passwordHash,
-      created_at: new Date(),
-    });
-
-    // Clean up old history entries (keep only last N)
-    const allHistory = await PasswordHistory.findAll({
-      where: { user_id: userId },
-      order: [["created_at", "DESC"]],
-      attributes: ["id"],
-    });
-
-    if (allHistory.length > historyLimit) {
-      const idsToDelete = allHistory.slice(historyLimit).map((record: any) => record.id);
-      await PasswordHistory.destroy({
-        where: { id: idsToDelete },
-      });
-      logger.debug(`Cleaned up ${idsToDelete.length} old password history entries for user ${userId}`);
-    }
-  } catch (error: any) {
-    logger.error(`Failed to save password history: ${error.message}`);
-    // Don't throw - this is non-critical
-  }
-};
+// Password history functions removed - users can now reuse passwords
+// checkPasswordHistory and savePasswordHistory functions have been removed
 
 /**
  * Comprehensive password validation with all security checks
@@ -250,13 +161,7 @@ export const validatePasswordComprehensive = async (
     }
   }
 
-  // 3. Check password history (if userId provided)
-  if (userId) {
-    const historyCheck = await checkPasswordHistory(userId, password);
-    if (historyCheck.isReused) {
-      errors.push(historyCheck.message || "Password was used recently");
-    }
-  }
+  // 3. Password history check removed - users can now reuse passwords
 
   return {
     isValid: errors.length === 0,
