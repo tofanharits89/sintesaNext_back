@@ -39,6 +39,15 @@ export const authenticate = async (
   try {
     // Extract token (priority: Authorization header > HTTP-only cookie)
     const token = extractToken(req);
+    
+    // Debug logging
+    logger.debug("[Auth Debug] Token extraction:", {
+      hasAuthHeader: !!req.headers?.authorization,
+      hasCookie: !!req.cookies?.access_token,
+      cookieKeys: Object.keys(req.cookies || {}),
+      path: req.path,
+      method: req.method
+    });
 
     if (!token) {
       return next(new AuthenticationError("Authentication required"));

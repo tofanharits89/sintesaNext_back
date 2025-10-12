@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { validatePasswordComprehensive, savePasswordHistory, hashPassword } from '../../../utils/password.js';
+import { validatePasswordComprehensive, hashPassword } from '../../../utils/password.js';
 import { User } from '../../../models/index.js';
 import logger from '../../../config/logger.js';
 import { Op } from "sequelize";
@@ -175,21 +175,15 @@ export const createUser = async (req: Request, res: Response) => {
     // Create user
     const newUser = await (User as any).create(userData);
 
-    // Save initial password to history
-    try {
-      await savePasswordHistory(newUser.id, newUser.password);
-      logger.debug(`Initial password saved to history for user: ${username}`);
-    } catch (error: any) {
-      logger.warn(`Failed to save initial password history: ${error.message}`);
-    }
+    // Password history saving removed - users can now reuse passwords
 
     // Get user data without password and map fields to frontend format
     const userWithoutPassword = mapUserFieldsToFrontend(newUser.toJSON());
 
     logger.info(`New user created: ${username} by ${(req as any).user.username}`);
 
-    // Invalidate user cache to ensure fresh list
-    try { invalidateCache('user'); } catch {}
+    // Invalidate user list cache to ensure fresh list (more specific pattern)
+    try { invalidateCache('users'); } catch {}
 
     return sendCreated(res, userWithoutPassword, "User created successfully");
   } catch (error: any) {
@@ -275,25 +269,15 @@ export const updateUser = async (req: Request, res: Response) => {
     // Update user (password will be hashed by model hook if provided)
     await (existingUser as any).update(dbUpdates);
 
-    // Save password to history if it was updated
-    if ((dbUpdates as any).password !== undefined) {
-      try {
-        // Get the updated user to get the hashed password
-        await existingUser.reload();
-        await savePasswordHistory(existingUser.id, existingUser.password);
-        logger.debug(`Password history updated for user: ${existingUser.username}`);
-      } catch (error: any) {
-        logger.warn(`Failed to save password history: ${error.message}`);
-      }
-    }
+    // Password history saving removed - users can now reuse passwords
 
     // Get updated user data without password
     const userWithoutPassword = mapUserFieldsToFrontend((existingUser as any).toJSON());
 
     logger.info(`User updated: ${(existingUser as any).username} by ${(req as any).user.username}`);
 
-    // Invalidate user cache to ensure fresh list
-    try { invalidateCache('user'); } catch {}
+    // Invalidate user list cache to ensure fresh list (more specific pattern)
+    try { invalidateCache('users'); } catch {}
 
     return sendSuccess(res, userWithoutPassword, "User updated successfully");
   } catch (error: any) {
@@ -332,8 +316,8 @@ export const deleteUser = async (req: Request, res: Response) => {
 
     logger.info(`User deleted: ${(user as any).username} by ${(req as any).user.username}`);
 
-    // Invalidate user cache to ensure fresh list
-    try { invalidateCache('user'); } catch {}
+    // Invalidate user list cache to ensure fresh list (more specific pattern)
+    try { invalidateCache('users'); } catch {}
 
     return sendNoContent(res);
   } catch (error: any) {
@@ -419,17 +403,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     // Update user (password will be hashed by model hook if provided)
     await (user as any).update(dbUpdates);
 
-    // Save password to history if it was updated
-    if ((dbUpdates as any).password !== undefined) {
-      try {
-        // Get the updated user to get the hashed password
-        await user.reload();
-        await savePasswordHistory(user.id, user.password);
-        logger.debug(`Password history updated for user: ${user.username}`);
-      } catch (error: any) {
-        logger.warn(`Failed to save password history: ${error.message}`);
-      }
-    }
+    // Password history saving removed - users can now reuse passwords
 
     // Get updated user data without password
     const userWithoutPassword = mapUserFieldsToFrontend((user as any).toJSON());
