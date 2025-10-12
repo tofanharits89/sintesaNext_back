@@ -7,7 +7,7 @@
 
 import crypto from "crypto";
 import logger from "../config/logger.js";
-import { sessionCache } from "./redisCache.js";
+import { cache } from "./cache.js";
 
 interface SecretVersion {
   version: number;
@@ -63,7 +63,7 @@ export class SecretRotationService {
    */
   private static async getSecrets(): Promise<SecretVersion[]> {
     try {
-      const cached = (await sessionCache.get(this.CACHE_KEY)) as SecretVersion[] | null;
+      const cached = (await cache.get(this.CACHE_KEY)) as SecretVersion[] | null;
       if (cached) return cached;
 
       // In production, this would fetch from vault
@@ -86,7 +86,7 @@ export class SecretRotationService {
       ];
 
       // Cache for 1 hour
-      await sessionCache.set(this.CACHE_KEY, secrets, 3600);
+      await cache.set(this.CACHE_KEY, secrets, { ttl: 3600 });
       return secrets;
     } catch (error: any) {
       logger.error(`Failed to get secrets: ${error.message}`);
@@ -135,7 +135,7 @@ export class SecretRotationService {
     };
 
     const secrets = [secretVersion];
-    await sessionCache.set(this.CACHE_KEY, secrets, 3600);
+    await cache.set(this.CACHE_KEY, secrets, { ttl: 3600 });
 
     logger.info("Created initial secret version 1");
   }
@@ -178,8 +178,8 @@ export class SecretRotationService {
       const trimmedSecrets = sortedSecrets.slice(0, this.config.maxVersions);
 
       // Update cache
-      await sessionCache.set(this.CACHE_KEY, trimmedSecrets, 3600);
-      await sessionCache.set(this.LAST_ROTATION_KEY, new Date().toISOString(), 86400);
+      await cache.set(this.CACHE_KEY, trimmedSecrets, { ttl: 3600 });
+      await cache.set(this.LAST_ROTATION_KEY, new Date().toISOString(), { ttl: 86400 });
 
       logger.info(`Secret rotated to version ${newVersion}`, {
         previousVersion: currentVersion,
@@ -206,11 +206,11 @@ export class SecretRotationService {
    */
   static async checkAndRotate(): Promise<boolean> {
     try {
-      const lastRotation = (await sessionCache.get(this.LAST_ROTATION_KEY)) as string | null;
+      const lastRotation = (await cache.get(this.LAST_ROTATION_KEY)) as string | null;
       
       if (!lastRotation) {
         // No rotation record, set it now
-        await sessionCache.set(this.LAST_ROTATION_KEY, new Date().toISOString(), 86400);
+        await cache.set(this.LAST_ROTATION_KEY, new Date().toISOString(), { ttl: 86400 });
         return false;
       }
 
@@ -271,7 +271,7 @@ export class SecretRotationService {
       const removedCount = secrets.length - validSecrets.length;
       
       if (removedCount > 0) {
-        await sessionCache.set(this.CACHE_KEY, validSecrets, 3600);
+        await cache.set(this.CACHE_KEY, validSecrets, { ttl: 3600 });
         logger.info(`Cleaned up ${removedCount} expired secret versions`);
       }
 
@@ -294,7 +294,7 @@ export class SecretRotationService {
   }> {
     const secrets = await this.getSecrets();
     const currentSecret = secrets.find((s) => s.isActive);
-    const lastRotation = (await sessionCache.get(this.LAST_ROTATION_KEY)) as string | null;
+    const lastRotation = (await cache.get(this.LAST_ROTATION_KEY)) as string | null;
 
     let nextRotation: string | null = null;
     if (lastRotation) {
@@ -330,7 +330,7 @@ export class SecretRotationService {
         timestamp: new Date().toISOString(),
       };
 
-      await sessionCache.set(eventKey, eventData, 86400); // 24 hours
+      await cache.set(eventKey, eventData, { ttl: 86400 }); // 24 hours
       logger.info(`Security event logged: ${event}`, metadata);
     } catch (error: any) {
       logger.error(`Failed to log security event: ${error.message}`);

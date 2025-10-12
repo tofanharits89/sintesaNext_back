@@ -5,7 +5,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { sessionCache } from '../services/redisCache.js';
+import { cache, getTTLSeconds } from '../services/cache.js';
 import logger from '../config/logger.js';
 
 const BLOCK_DURATION = 60 * 60 * 1000; // 1 hour in milliseconds
@@ -17,6 +17,12 @@ interface BlockInfo {
   reason?: string;
   expiresAt?: number;
   violations?: number;
+}
+
+interface BlockRecord {
+  reason: string;
+  blockedAt: number; // epoch ms
+  blockedUntil: number; // epoch ms
 }
 
 /**
@@ -39,33 +45,58 @@ export async function checkIPBlock(req: Request, res: Response, next: NextFuncti
     const blockKey = `ip:block:${ip}`;
     
     // Check if IP is blocked
-    const blocked = await sessionCache.get(blockKey);
-    if (blocked) {
-      // Get TTL from Redis client
-      const client = sessionCache.getClient();
-      let ttl = 3600; // Default 1 hour
-      if (client) {
-        try {
-          ttl = await client.ttl(blockKey);
-        } catch (e) {
-          logger.debug('[IP Blocker] Could not get TTL, using default');
+    const record = await cache.get(blockKey) as BlockRecord | string | null;
+    if (record) {
+      let reason: string | undefined;
+      let blockedAt: number;
+      let blockedUntil: number;
+
+      if (typeof record === 'object' && record.blockedUntil) {
+        reason = record.reason;
+        blockedAt = record.blockedAt;
+        blockedUntil = record.blockedUntil;
+      } else {
+        // Backward compatibility for older values stored as a string
+        reason = typeof record === 'string' ? record : 'IP blocked';
+        // Try to read real TTL from Redis for legacy string values
+        const ttl = await getTTLSeconds(blockKey);
+        if (typeof ttl === 'number' && ttl >= 0) {
+          const nowMs = Date.now();
+          blockedUntil = nowMs + ttl * 1000;
+          blockedAt = blockedUntil - BLOCK_DURATION;
+        } else {
+          blockedUntil = Date.now() + BLOCK_DURATION;
+          blockedAt = blockedUntil - BLOCK_DURATION;
         }
       }
-      const expiresAt = Date.now() + (ttl * 1000);
-      
+
+      const now = Date.now();
+      const expiresIn = Math.max(0, Math.ceil((blockedUntil - now) / 1000));
+
       logger.warn(`[IP Blocker] Blocked IP attempted access: ${ip}`, {
         path: req.path,
         method: req.method,
-        expiresIn: ttl
+        expiresIn
       });
-      
-      return res.status(403).json({
-        success: false,
-        error: 'Access temporarily blocked due to suspicious activity',
-        code: 'IP_BLOCKED',
-        expiresAt,
-        expiresIn: ttl
-      });
+
+      // Opportunistically disconnect any lingering sockets from this IP
+      try {
+        const { disconnectSocketsByIP } = await import('../socket/index.js');
+        disconnectSocketsByIP(ip).catch(() => {});
+      } catch {}
+
+      return res
+        .status(403)
+        .set('Retry-After', String(expiresIn))
+        .json({
+          success: false,
+          error: 'Access temporarily blocked due to suspicious activity',
+          code: 'IP_BLOCKED',
+          expiresAt: blockedUntil,
+          expiresIn,
+          blockedAt,
+          blockReason: reason,
+        });
     }
     
     next();
@@ -83,20 +114,13 @@ export async function recordViolation(ip: string, reason: string = 'rate_limit')
   try {
     const violationKey = `ip:violations:${ip}`;
     const blockKey = `ip:block:${ip}`;
-    const client = sessionCache.getClient();
-    
-    if (!client) {
-      logger.warn('[IP Blocker] Redis client not available, skipping violation recording');
-      return;
-    }
-    
-    // Increment violation count using Redis client
-    const violations = await client.incr(violationKey);
-    
-    // Set expiry on first violation
-    if (violations === 1) {
-      await client.expire(violationKey, VIOLATION_WINDOW);
-    }
+
+    // Get current violations
+    const currentViolations = await cache.get(violationKey) || 0;
+    const violations = currentViolations + 1;
+
+    // Update violation count with expiry
+    await cache.set(violationKey, violations, { ttl: VIOLATION_WINDOW });
     
     logger.warn(`[IP Blocker] Violation recorded for ${ip}`, {
       violations,
@@ -106,16 +130,33 @@ export async function recordViolation(ip: string, reason: string = 'rate_limit')
     
     // Block IP if threshold exceeded
     if (violations >= MAX_VIOLATIONS) {
-      await sessionCache.set(blockKey, reason, BLOCK_DURATION / 1000);
-      
+      const blockedAt = Date.now();
+      const blockedUntil = blockedAt + BLOCK_DURATION;
+      const blockRecord: BlockRecord = {
+        reason,
+        blockedAt,
+        blockedUntil,
+      };
+
+      await cache.set(blockKey, blockRecord, { ttl: Math.ceil(BLOCK_DURATION / 1000) });
+
       logger.error(`[IP Blocker] IP blocked: ${ip}`, {
         violations,
         reason,
-        duration: BLOCK_DURATION / 1000
+        duration: Math.ceil(BLOCK_DURATION / 1000)
       });
-      
+
+      // Proactively disconnect existing WebSocket connections from this IP
+      try {
+        const { disconnectSocketsByIP } = await import('../socket/index.js');
+        const disconnected = await disconnectSocketsByIP(ip);
+        logger.warn(`[IP Blocker] Disconnected ${disconnected} active sockets for ${ip}`);
+      } catch (e) {
+        logger.warn(`[IP Blocker] Failed to disconnect sockets for ${ip}:`, e);
+      }
+
       // Reset violation counter after blocking
-      await sessionCache.del(violationKey);
+      await cache.del(violationKey);
     }
   } catch (error) {
     logger.error('[IP Blocker] Error recording violation:', error);
@@ -129,28 +170,38 @@ export async function getBlockStatus(ip: string): Promise<BlockInfo> {
   try {
     const blockKey = `ip:block:${ip}`;
     const violationKey = `ip:violations:${ip}`;
-    const client = sessionCache.getClient();
-    
-    const [blocked, violations] = await Promise.all([
-      sessionCache.get(blockKey),
-      sessionCache.get(violationKey)
+
+    const [record, violations] = await Promise.all([
+      cache.get(blockKey),
+      cache.get(violationKey)
     ]);
-    
-    if (blocked && client) {
-      let ttl = 3600; // Default 1 hour
-      try {
-        ttl = await client.ttl(blockKey);
-      } catch (e) {
-        logger.debug('[IP Blocker] Could not get TTL, using default');
+
+    if (record) {
+      let expiresAt: number;
+      let reason: string | undefined;
+
+      if (typeof record === 'object' && (record as BlockRecord).blockedUntil) {
+        expiresAt = (record as BlockRecord).blockedUntil;
+        reason = (record as BlockRecord).reason;
+      } else {
+        // Fallback for legacy string values: try to read TTL
+        const ttl = await getTTLSeconds(blockKey);
+        if (typeof ttl === 'number' && ttl >= 0) {
+          expiresAt = Date.now() + ttl * 1000;
+        } else {
+          expiresAt = Date.now() + BLOCK_DURATION;
+        }
+        reason = typeof record === 'string' ? record : undefined;
       }
+
       return {
         blocked: true,
-        reason: blocked,
-        expiresAt: Date.now() + (ttl * 1000),
+        reason,
+        expiresAt,
         violations: parseInt(violations || '0')
       };
     }
-    
+
     return {
       blocked: false,
       violations: parseInt(violations || '0')
@@ -168,12 +219,12 @@ export async function unblockIP(ip: string): Promise<boolean> {
   try {
     const blockKey = `ip:block:${ip}`;
     const violationKey = `ip:violations:${ip}`;
-    
+
     await Promise.all([
-      sessionCache.del(blockKey),
-      sessionCache.del(violationKey)
+      cache.del(blockKey),
+      cache.del(violationKey)
     ]);
-    
+
     logger.info(`[IP Blocker] IP unblocked: ${ip}`);
     return true;
   } catch (error) {

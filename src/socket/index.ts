@@ -54,3 +54,28 @@ export function getSocketInstance(): Server | null {
  * Export messaging system utilities for external modules
  */
 export { getConnectionStats, isUserConnected } from "./handlers.js";
+
+/**
+ * Disconnect all sockets originating from a given IP
+ */
+export async function disconnectSocketsByIP(ip: string): Promise<number> {
+  const io = socketServerInstance;
+  if (!io) return 0;
+
+  try {
+    const sockets = await io.fetchSockets();
+    let count = 0;
+    for (const s of sockets) {
+      const ipHeader = (s.handshake.headers['x-forwarded-for'] as string) || '';
+      const forwardedIp = typeof ipHeader === 'string' ? ipHeader.split(',')[0].trim() : '';
+      const socketIp = forwardedIp || (s.handshake.address as any) || (s as any).request?.socket?.remoteAddress || '';
+      if (socketIp === ip) {
+        try { s.disconnect(true); } catch {}
+        count++;
+      }
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}

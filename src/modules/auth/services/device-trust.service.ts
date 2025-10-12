@@ -12,7 +12,7 @@
 import crypto from "crypto";
 import { Request } from "express";
 import logger from '../../../config/logger.js';
-import { sessionCache } from '../../../services/redisCache.js';
+import { sessionCache } from '../../../services/session/config.js';
 
 export interface EnhancedDeviceInfo {
   fingerprint: string;

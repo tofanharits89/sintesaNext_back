@@ -1,8 +1,14 @@
 import type { Request, Response } from "express";
-import { SavedQueryService } from '../services/saved-query.service.js';
-import logger from '../../../config/logger.js';
-import { handleControllerError } from '../../../utils/controllerHelpers.js';
-import { sendSuccess, sendCreated, sendNoContent, sendError, sendNotFound } from '../../../utils/responseHelpers.js';
+import { SavedQueryService } from "../services/saved-query.service.js";
+import logger from "../../../config/logger.js";
+import { handleControllerError } from "../../../utils/controllerHelpers.js";
+import {
+  sendSuccess,
+  sendCreated,
+  sendNoContent,
+  sendError,
+  sendNotFound,
+} from "../../../utils/responseHelpers.js";
 
 /**
  * Controller for saved query operations (TypeScript counterpart)
@@ -14,7 +20,8 @@ export class SavedQueryController {
    */
   static async createQuery(req: Request, res: Response) {
     try {
-      const { name, description, reportParams, activeFilters, filterValues, scope } = (req as any).body;
+      const { name, description, reportParams, activeFilters, filterValues, scope } = (req as any)
+        .body;
       const userId = (req as any).user.id;
 
       // Prepare query data
@@ -33,9 +40,32 @@ export class SavedQueryController {
 
       logger.info(`Saved query created successfully: ${(savedQuery as any).id} by user: ${userId}`);
 
+      // CRITICAL FIX: Invalidate cache for saved queries after creation
+      // Ensure we target the same cache key format used by cacheMiddleware
+      try {
+        // Import cache invalidation from middleware
+        const { cacheInvalidation } = await import("../../../middleware/cacheMiddleware.js");
+        const userId = (req as any).user.id;
+        const scopeKey = scope || "general";
+        // Keys look like: cache:GET:/api/saved-queries?...scope=XYZ...:USER_ID
+        const pattern = `cache:*saved-queries*scope=${scopeKey}*:${userId}`;
+        const invalidatedCount = await cacheInvalidation.invalidateByPattern(pattern, "all");
+        // Also clear any user-scoped cached responses as a safety net
+        await cacheInvalidation.invalidateUserCache(userId);
+        logger.info(`Invalidated ${invalidatedCount} saved-queries entries after creating query (scope=${scopeKey})`);
+      } catch (error: any) {
+        // Log the error but don't fail the operation
+        logger.error("Failed to invalidate cache after query creation:", error);
+      }
+
       return sendCreated(res, savedQuery, "Query saved successfully");
     } catch (error: any) {
-      return handleControllerError(res, error, "SavedQueryController.createQuery", "Failed to save query");
+      return handleControllerError(
+        res,
+        error,
+        "SavedQueryController.createQuery",
+        "Failed to save query",
+      );
     }
   }
 
@@ -98,7 +128,8 @@ export class SavedQueryController {
       // Prepare update data
       const updateData: any = {};
       if (name !== undefined) updateData.name = (name as string).trim();
-      if (description !== undefined) updateData.description = (description as string | undefined)?.trim();
+      if (description !== undefined)
+        updateData.description = (description as string | undefined)?.trim();
 
       const updatedQuery = await SavedQueryService.updateQuery(queryId, userId, updateData);
 
@@ -106,9 +137,31 @@ export class SavedQueryController {
         return sendNotFound(res, "Saved query not found or access denied");
       }
 
+      // CRITICAL FIX: Invalidate cache after update
+      try {
+        const { cacheInvalidation } = await import("../../../middleware/cacheMiddleware.js");
+        const scope = (updatedQuery as any)?.scope || "general";
+        const invalidatedCount = await cacheInvalidation.invalidateByPattern(
+          `cache:*saved-queries*scope=${scope}*:${userId}`,
+          "all",
+        );
+        // Also invalidate user-specific response cache (avoid session keys)
+        const userInvalidated = await cacheInvalidation.invalidateUserCache(userId);
+        logger.info(
+          `Invalidated ${invalidatedCount} saved-queries entries and ${userInvalidated} user cache entries after updating query ${queryId}`,
+        );
+      } catch (error: any) {
+        logger.error("Failed to invalidate cache after query update:", error);
+      }
+
       return sendSuccess(res, updatedQuery, "Query updated successfully");
     } catch (error: any) {
-      return handleControllerError(res, error, "SavedQueryController.updateQuery", "Failed to update query");
+      return handleControllerError(
+        res,
+        error,
+        "SavedQueryController.updateQuery",
+        "Failed to update query",
+      );
     }
   }
 
@@ -120,15 +173,44 @@ export class SavedQueryController {
       const queryId = (req as any).params.id;
       const userId = (req as any).user.id;
 
+      // Get the query first to retrieve its scope for cache invalidation
+      const queryToDelete = await SavedQueryService.getQueryById(queryId, userId);
+
+      if (!queryToDelete) {
+        return sendNotFound(res, "Saved query not found or access denied");
+      }
+
       const deleted = await SavedQueryService.deleteQuery(queryId, userId);
 
       if (!deleted) {
         return sendNotFound(res, "Saved query not found or access denied");
       }
 
+      // CRITICAL FIX: Invalidate cache after delete using the query's scope
+      try {
+        const { cacheInvalidation } = await import("../../../middleware/cacheMiddleware.js");
+        const scope = queryToDelete.scope || "general";
+        const invalidatedCount = await cacheInvalidation.invalidateByPattern(
+          `cache:*saved-queries*scope=${scope}*:${userId}`,
+          "all",
+        );
+        // Also invalidate user-specific response cache (avoid session keys)
+        const userInvalidated = await cacheInvalidation.invalidateUserCache(userId);
+        logger.info(
+          `Invalidated ${invalidatedCount} saved-queries entries and ${userInvalidated} user cache entries after deleting query ${queryId} with scope ${scope}`,
+        );
+      } catch (error: any) {
+        logger.error("Failed to invalidate cache after query delete:", error);
+      }
+
       return sendNoContent(res);
     } catch (error: any) {
-      return handleControllerError(res, error, "SavedQueryController.deleteQuery", "Failed to delete query");
+      return handleControllerError(
+        res,
+        error,
+        "SavedQueryController.deleteQuery",
+        "Failed to delete query",
+      );
     }
   }
 

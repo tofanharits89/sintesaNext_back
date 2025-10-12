@@ -23,9 +23,10 @@ import errorHandler, {
 } from "./middleware/errorHandler.js";
 
 // Import cache middleware
-import { staticCache, noCache, apiCache } from "./middleware/cacheMiddleware.js";
+import { staticCache, noCache } from "./middleware/cacheMiddleware.js";
+import { redisRequestCache } from "./middleware/redisRequestCache.js";
 import { generalRateLimit } from "./middleware/rateLimitMiddleware.js";
-import { sessionCache } from "./services/redisCache.js";
+import { cache } from "./services/cache.js";
 import { checkIPBlock } from "./middleware/ipBlocker.js";
 import {
   securityHeadersMiddleware,
@@ -184,7 +185,7 @@ function createApp(
   const SHOULD_USE_CSRF = NODE_ENV !== "test" && process.env.CSRF_ENABLED !== "false";
 
   // Expose a route to fetch CSRF token for the frontend (no cache for security)
-  app.get(`${API_PREFIX}/csrf-token`, noCache(), async (req: Request, res: Response) => {
+  app.get(`${API_PREFIX}/csrf-token`, noCache, async (req: Request, res: Response) => {
     try {
       if (SHOULD_USE_CSRF) {
         // Use unified CSRF implementation
@@ -239,13 +240,9 @@ function createApp(
       checks.dbError = e?.message || String(e);
     }
     try {
-      const client = (sessionCache as any).getClient?.();
-      if (client) {
-        await client.ping();
-        redisOk = true;
-      } else {
-        redisOk = false;
-      }
+      // Test Redis connection via simplified cache
+      await cache.get('health-check-test');
+      redisOk = true;
     } catch (e: any) {
       checks.redisError = e?.message || String(e);
     }
@@ -337,7 +334,7 @@ function createApp(
   }
 
   if (NODE_ENV !== "test") {
-    app.use(API_PREFIX, apiCache());
+    app.use(API_PREFIX, redisRequestCache());
   }
 
   // API Routes

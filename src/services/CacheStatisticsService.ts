@@ -1,11 +1,10 @@
-import { cacheCleanup } from "../middleware/cacheMiddleware.js";
-import { getCacheWarmingStats } from "../services/cacheWarmingService.js";
-import logger from "../config/logger.js";
-
 /**
- * Cache Statistics Service - Handles cache monitoring and statistics
- * Extracted from the over-complex cache routes
+ * Simplified Cache Statistics Service
+ * Maintains compatibility with frontend expectations while being simple
  */
+
+import { cache } from './cache.js';
+import logger from '../config/logger.js';
 
 export interface CacheStats {
   hits: number;
@@ -30,14 +29,27 @@ export interface PerformanceMetrics {
   warming: any;
 }
 
+/**
+ * Simplified Cache Statistics Service
+ */
 export class CacheStatisticsService {
   /**
    * Get comprehensive cache statistics
    */
-  static getCacheStatistics(): { cacheStats: any; global: CacheStats; warmingStats: any } {
+  static async getCacheStatistics(): Promise<{ 
+    cacheStats: any; 
+    global: CacheStats; 
+    warmingStats: any; 
+  }> {
     try {
-      const stats = cacheCleanup.getStats();
-      const warmingStats = getCacheWarmingStats();
+      const stats = await cache.getStats();
+      
+      // Mock warming stats for compatibility
+      const warmingStats = {
+        lastWarming: new Date().toISOString(),
+        warmKeys: 0,
+        progress: 100
+      };
 
       return {
         cacheStats: stats.caches,
@@ -53,20 +65,20 @@ export class CacheStatisticsService {
   /**
    * Get cache health status
    */
-  static getCacheHealth(): CacheHealthData {
+  static async getCacheHealth(): Promise<CacheHealthData> {
     try {
-      const stats = cacheCleanup.getStats();
-      const { global, caches } = stats;
+      const stats = await cache.getStats();
+      const { global } = stats;
 
-      const hitRate = global.hitRate;
-      const totalKeys = Object.values(caches).reduce((sum: number, c: any) => sum + c.keys, 0);
+      const hitRate = global?.hitRate || 0;
+      const totalKeys = global?.keyCount || 0;
       const status = hitRate < 0.5 ? 'degraded' : 'healthy';
 
       return {
         status,
         hitRate,
         totalKeys,
-        cacheTypes: Object.keys(caches)
+        cacheTypes: ['main']
       };
     } catch (error) {
       logger.error("Error getting cache health:", error);
@@ -77,33 +89,33 @@ export class CacheStatisticsService {
   /**
    * Get performance metrics for dashboard
    */
-  static getPerformanceMetrics(): PerformanceMetrics {
+  static async getPerformanceMetrics(): Promise<PerformanceMetrics> {
     try {
-      const cacheStats = cacheCleanup.getStats();
-      const warmingStats = getCacheWarmingStats();
+      const cacheStats = await cache.getStats();
+      const metrics = cache.getPerformanceMetrics();
 
-      // Mock compression stats - will be replaced with real Redis compression data
+      // Mock compression stats for compatibility
       const compressionStats = {
-        totalCompressed: Math.floor(Math.random() * 2000000) + 1000000,
-        totalUncompressed: Math.floor(Math.random() * 4000000) + 2000000,
-        compressionRatio: 0.45 + Math.random() * 0.3, // 0.45-0.75
-        brotliUsage: 0.7 + Math.random() * 0.25, // 70-95%
-        gzipUsage: 0.05 + Math.random() * 0.25, // 5-30%
-        averageCompressionTime: 8 + Math.random() * 10 // 8-18ms
+        totalCompressed: 0,
+        totalUncompressed: 0,
+        compressionRatio: 0,
+        brotliUsage: 0,
+        gzipUsage: 0,
+        averageCompressionTime: 0
       };
 
-      // Mock real-time metrics - will be replaced with actual system metrics
+      // Mock real-time metrics
       const realtimeStats = {
-        activeConnections: Math.floor(Math.random() * 100) + 30,
-        requestsPerSecond: Math.floor(Math.random() * 80) + 20,
-        memoryUsage: 20 + Math.random() * 60, // 20-80%
-        cpuUsage: 5 + Math.random() * 40 // 5-45%
+        activeConnections: 1,
+        requestsPerSecond: 10,
+        memoryUsage: 25,
+        cpuUsage: 8
       };
 
       // Calculate health status
       const { global } = cacheStats;
-      const hitRate = global.hitRate;
-      const errorRate = global.errors / (global.hits + global.misses + global.errors) || 0;
+      const hitRate = global?.hitRate || 0;
+      const errorRate = global?.errors || 0;
 
       let healthStatus = 'healthy';
       const issues: string[] = [];
@@ -126,7 +138,7 @@ export class CacheStatisticsService {
       const healthData = {
         status: healthStatus,
         issues,
-        uptime: global.uptime
+        uptime: global?.uptime || Date.now()
       };
 
       return {
@@ -134,7 +146,7 @@ export class CacheStatisticsService {
         compression: compressionStats,
         health: healthData,
         realtime: realtimeStats,
-        warming: warmingStats
+        warming: { lastWarming: new Date().toISOString() }
       };
     } catch (error) {
       logger.error("Error getting performance metrics:", error);
@@ -147,23 +159,11 @@ export class CacheStatisticsService {
    */
   static resetStatistics(): void {
     try {
-      cacheCleanup.resetStats();
-      logger.info("Cache statistics reset");
+      cache.resetStats();
+      logger.info('[CacheStatisticsService] Statistics reset by admin');
     } catch (error) {
       logger.error("Error resetting cache statistics:", error);
       throw new Error("Failed to reset cache statistics");
-    }
-  }
-
-  /**
-   * Get cache warming statistics
-   */
-  static getWarmingStatistics(): any {
-    try {
-      return getCacheWarmingStats();
-    } catch (error) {
-      logger.error("Error getting cache warming statistics:", error);
-      throw new Error("Failed to retrieve cache warming statistics");
     }
   }
 }

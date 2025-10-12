@@ -5,9 +5,9 @@
 
 import express, { Request, Response } from 'express';
 import { cacheInvalidation, cacheCleanup } from '../middleware/cacheMiddleware.js';
-import { getCacheWarmingStats, triggerCacheWarming } from '../services/cacheWarmingService.js';
 import { authenticate } from '../middleware/auth.js';
 import logger from '../config/logger.js';
+import { cache } from '../services/cache.js';
 
 // Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {
@@ -16,14 +16,24 @@ interface AuthenticatedRequest extends Request {
 
 const router = express.Router();
 
+async function invalidateRequestCacheByPattern(pattern?: string): Promise<number> {
+  try {
+    const match = pattern ? `reqcache:*${pattern}*` : 'reqcache:*';
+    return await cache.clearPattern(match);
+  } catch (e: any) {
+    logger.error('Error invalidating Redis request cache:', e.message);
+    return 0;
+  }
+}
+
 /**
  * Get cache statistics
  * GET /api/v1/cache/stats
  */
-router.get('/stats', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.get('/stats', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const stats = cacheCleanup.getStats();
-    const warmingStats = getCacheWarmingStats();
+    const stats = await cacheCleanup.getStats();
+    const warmingStats = { active: false, lastWarming: null, warmedKeys: 0 }; // Simplified
 
     return res.json({
       success: true,
@@ -49,33 +59,36 @@ router.get('/stats', authenticate, (req: AuthenticatedRequest, res: Response) =>
  * POST /api/v1/cache/invalidate
  * Body: { pattern: string, cacheType?: string }
  */
-router.post('/invalidate', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.post('/invalidate', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { pattern, cacheType = 'all' } = req.body;
-    
+
     if (!pattern) {
       return res.status(400).json({
         success: false,
         message: 'Pattern is required for cache invalidation'
       });
     }
-    
-    const invalidatedCount = cacheInvalidation.invalidateByPattern(pattern, cacheType);
+
+    const invalidatedCount = await cacheInvalidation.invalidateByPattern(pattern);
+    const reqCacheInvalidated = await invalidateRequestCacheByPattern(pattern);
 
     logger.info(`Cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       pattern,
       cacheType,
       invalidatedCount,
+      reqCacheInvalidated,
       userId: req.user?.id ?? 'unknown'
     });
     
     res.json({
       success: true,
-      message: `Invalidated ${invalidatedCount} cache entries`,
+      message: `Invalidated ${invalidatedCount} memory cache entries and ${reqCacheInvalidated} request cache entries`,
       data: {
         pattern,
         cacheType,
-        invalidatedCount
+        invalidatedCount,
+        requestCacheInvalidated: reqCacheInvalidated
       }
     });
   } catch (error: any) {
@@ -89,13 +102,13 @@ router.post('/invalidate', authenticate, (req: AuthenticatedRequest, res: Respon
 });
 
 // Pattern-specific invalidation path expected by tests
-router.post('/invalidate/pattern', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.post('/invalidate/pattern', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { pattern } = req.body;
     if (!pattern) {
       return res.status(400).json({ success: false, message: 'Pattern is required' });
     }
-    const invalidatedCount = cacheInvalidation.invalidateByPattern(pattern, 'all');
+    const invalidatedCount = await cacheInvalidation.invalidateByPattern(pattern);
     return res.json({
       success: true,
       data: { invalidatedCount, pattern },
@@ -111,13 +124,13 @@ router.post('/invalidate/pattern', authenticate, (req: AuthenticatedRequest, res
  * Invalidate user-specific cache
  * POST /api/v1/cache/invalidate/user/:userId
  */
-router.post('/invalidate/user/:userId', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.post('/invalidate/user/:userId', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { userId } = req.params;
     if (!req.user) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
-    
+
     // Only allow users to invalidate their own cache, or admins to invalidate any
     if (req.user.id !== userId && req.user.role !== 'admin') {
       return res.status(403).json({
@@ -125,8 +138,8 @@ router.post('/invalidate/user/:userId', authenticate, (req: AuthenticatedRequest
         message: 'Insufficient permissions to invalidate user cache'
       });
     }
-    
-    const invalidatedCount = cacheInvalidation.invalidateUserCache(userId);
+
+    const invalidatedCount = await cacheInvalidation.invalidateUserCache(userId);
     
     logger.info(`User cache invalidation requested`, {
       targetUserId: userId,
@@ -153,13 +166,13 @@ router.post('/invalidate/user/:userId', authenticate, (req: AuthenticatedRequest
 });
 
 // Body-based variant expected by tests
-router.post('/invalidate/user', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.post('/invalidate/user', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { userId } = req.body;
     if (!userId) {
       return res.status(400).json({ success: false, message: 'User ID is required' });
     }
-    const invalidatedCount = cacheInvalidation.invalidateUserCache(userId);
+    const invalidatedCount = await cacheInvalidation.invalidateUserCache(userId);
     return res.json({ success: true, data: { userId, invalidatedCount } });
   } catch (error: any) {
     logger.error('Error invalidating user cache:', error);
@@ -171,9 +184,9 @@ router.post('/invalidate/user', authenticate, (req: AuthenticatedRequest, res: R
  * Invalidate dashboard cache
  * POST /api/v1/cache/invalidate/dashboard
  */
-router.post('/invalidate/dashboard', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.post('/invalidate/dashboard', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const invalidatedCount = cacheInvalidation.invalidateDashboardCache();
+    const invalidatedCount = await cacheInvalidation.invalidateDashboardCache();
     
     logger.info(`Dashboard cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       invalidatedCount,
@@ -202,9 +215,9 @@ router.post('/invalidate/dashboard', authenticate, (req: AuthenticatedRequest, r
  * Invalidate financial cache
  * POST /api/v1/cache/invalidate/financial
  */
-router.post('/invalidate/financial', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.post('/invalidate/financial', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const invalidatedCount = cacheInvalidation.invalidateFinancialCache();
+    const invalidatedCount = await cacheInvalidation.invalidateFinancialCache();
     
     logger.info(`Financial cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       invalidatedCount,
@@ -234,11 +247,11 @@ router.post('/invalidate/financial', authenticate, (req: AuthenticatedRequest, r
  * POST /api/v1/cache/invalidate/messaging
  * Body: { conversationId?: string }
  */
-router.post('/invalidate/messaging', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.post('/invalidate/messaging', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { conversationId } = req.body;
-    
-    const invalidatedCount = cacheInvalidation.invalidateMessagingCache(conversationId);
+
+    const invalidatedCount = await cacheInvalidation.invalidateMessagingCache(conversationId);
     
     logger.info(`Messaging cache invalidation requested by user ${req.user?.id ?? 'unknown'}`, {
       conversationId,
@@ -334,21 +347,19 @@ router.post('/reset-stats', authenticate, (req: AuthenticatedRequest, res: Respo
 });
 
 /**
- * Manual cache warming trigger
+ * Manual cache warming trigger (simplified)
  * POST /api/v1/cache/warm
  */
 router.post('/warm', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const result = await triggerCacheWarming();
-    
     logger.info(`Manual cache warming triggered by user ${req.user?.id ?? 'unknown'}`, {
       userId: req.user?.id ?? 'unknown'
     });
     res.json({
       success: true,
       data: {
-        message: result?.message || 'Cache warming completed',
-        stats: getCacheWarmingStats()
+        message: 'Cache warming is handled automatically by Redis TTL',
+        active: false
       }
     });
   } catch (error: any) {
@@ -362,16 +373,19 @@ router.post('/warm', authenticate, async (req: AuthenticatedRequest, res: Respon
 });
 
 /**
- * Get cache warming statistics
+ * Get cache warming statistics (simplified)
  * GET /api/v1/cache/warming-stats
  */
-router.get('/warming-stats', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.get('/warming-stats', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const warmingStats = getCacheWarmingStats();
-    
     res.json({
       success: true,
-      data: warmingStats
+      data: {
+        active: false,
+        message: 'Cache warming is handled automatically by Redis TTL',
+        lastWarming: null,
+        warmedKeys: 0
+      }
     });
   } catch (error: any) {
     logger.error('Failed to get cache warming stats:', error);
@@ -387,10 +401,10 @@ router.get('/warming-stats', authenticate, (req: AuthenticatedRequest, res: Resp
  * Get performance metrics for dashboard
  * GET /api/v1/cache/performance-metrics
  */
-router.get('/performance-metrics', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.get('/performance-metrics', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const cacheStats = cacheCleanup.getStats();
-    const warmingStats = getCacheWarmingStats();
+    const cacheStats = await cacheCleanup.getStats();
+    const warmingStats = { active: false, lastWarming: null, warmedKeys: 0 }; // Simplified
     
     // Mock compression stats - will be replaced with real Redis compression data
     const compressionStats = {
@@ -464,9 +478,9 @@ router.get('/performance-metrics', authenticate, (req: AuthenticatedRequest, res
  * Get cache health status
  * GET /api/v1/cache/health
  */
-router.get('/health', authenticate, (req: AuthenticatedRequest, res: Response) => {
+router.get('/health', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const stats = cacheCleanup.getStats();
+    const stats = await cacheCleanup.getStats();
     const { global, caches } = stats;
 
     const hitRate = global.hitRate;
