@@ -19,38 +19,10 @@ interface AuthenticatedRequest extends Request {
 const router = express.Router();
 
 /**
- * Basic health check endpoint
- * GET /api/v1/health
- */
-router.get('/', (req: Request, res: Response) => {
-  try {
-    const healthData = {
-      status: 'healthy',
-      timestamp: new Date().toISOString(),
-      uptime: process.uptime(),
-      version: process.env.npm_package_version || '1.0.0',
-      environment: process.env.NODE_ENV || 'development'
-    };
-
-    res.json({
-      success: true,
-      data: healthData
-    });
-  } catch (error: any) {
-    logger.error('Health check failed:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Health check failed',
-      error: error.message
-    });
-  }
-});
-
-/**
  * Detailed health check with authentication
- * GET /api/v1/health/detailed
+ * GET /api/v1/admin/diagnostics/detailed
  */
-router.get('/detailed', authenticate, (req: Request, res: Response) => {
+router.get('/detailed', (req: Request, res: Response) => {
   try {
     const user = (req as any as AuthenticatedRequest).user;
     if (!user) {
@@ -100,9 +72,9 @@ router.get('/detailed', authenticate, (req: Request, res: Response) => {
 
 /**
  * Database health check
- * GET /api/v1/health/database
+ * GET /api/v1/admin/diagnostics/database
  */
-router.get('/database', authenticate, async (req: Request, res: Response) => {
+router.get('/database', async (req: Request, res: Response) => {
   try {
     const user = (req as any as AuthenticatedRequest).user;
     if (!user) {
@@ -141,10 +113,12 @@ router.get('/database', authenticate, async (req: Request, res: Response) => {
     const allHealthy = dbHealth.every(db => db.status === 'connected');
     const overallStatus = allHealthy ? 'healthy' : 'degraded';
 
-    logger.info(`Database health check requested by user ${user.id}`, {
-      overallStatus,
-      databases: dbHealth.map(db => ({ name: db.name, status: db.status }))
-    });
+    logger.info(`Database health check requested by user ${user.id}`,
+      {
+        overallStatus,
+        databases: dbHealth.map(db => ({ name: db.name, status: db.status }))
+      }
+    );
 
     res.json({
       success: true,
@@ -166,9 +140,9 @@ router.get('/database', authenticate, async (req: Request, res: Response) => {
 
 /**
  * Redis health check
- * GET /api/v1/health/redis
+ * GET /api/v1/admin/diagnostics/redis
  */
-router.get('/redis', authenticate, async (req: Request, res: Response) => {
+router.get('/redis', async (req: Request, res: Response) => {
   let redisClient;
   
   try {
@@ -227,9 +201,9 @@ router.get('/redis', authenticate, async (req: Request, res: Response) => {
 
 /**
  * Comprehensive system health check
- * GET /api/v1/health/system
+ * GET /api/v1/admin/diagnostics/system
  */
-router.get('/system', authenticate, async (req: Request, res: Response) => {
+router.get('/system', async (req: Request, res: Response) => {
   try {
     const user = (req as any as AuthenticatedRequest).user;
     if (!user) {

@@ -2,7 +2,7 @@
  * Lightweight Health Check Endpoint
  *
  * Provides basic health status without authentication or database dependencies
- * Optimized for frontend monitoring (CheckBackend component)
+ * Optimized for frontend monitoring (CheckBackend component) and external uptime checks.
  */
 
 import express from "express";
@@ -44,6 +44,7 @@ router.get("/", async (req: any, res: any) => {
 
     healthData.memory = memoryUsageMB;
 
+    // This is a high-frequency endpoint, so we use debug level logging
     (logger as any).debug("Health check completed", {
       status: healthData.status,
       uptime: healthData.uptime,
@@ -60,73 +61,6 @@ router.get("/", async (req: any, res: any) => {
     res.status(503).json({
       success: false,
       error: "Service temporarily unavailable",
-      data: {
-        status: "unhealthy",
-        timestamp: new Date().toISOString(),
-        error: error.message,
-      },
-    });
-  }
-});
-
-/**
- * Detailed health check with optional database connectivity
- * GET /api/v1/health/detailed
- *
- * This endpoint provides more comprehensive health information
- * but may take longer to respond due to database checks.
- */
-router.get("/detailed", async (req: any, res: any) => {
-  try {
-    const healthData: any = {
-      status: "healthy",
-      timestamp: new Date().toISOString(),
-      uptime: process.uptime(),
-      version: process.env.API_VERSION || "1.0.0",
-      environment: process.env.NODE_ENV || "development",
-      services: {
-        api: "operational",
-        database: "checking...",
-      },
-    };
-
-    // Test database connection if available
-    try {
-      const sequelize = (await import("../config/sequelize.js")).default as any;
-      await sequelize.authenticate();
-      healthData.services.database = "operational";
-      (logger as any).debug("Database health check passed");
-    } catch (dbError: any) {
-      (logger as any).warn("Database health check failed:", dbError.message);
-      healthData.services.database = "degraded";
-      healthData.status = "degraded";
-      healthData.warnings = healthData.warnings || [];
-      healthData.warnings.push("Database connectivity issues");
-    }
-
-    // Memory and performance metrics
-    const memoryUsage = process.memoryUsage();
-    healthData.metrics = {
-      memory: {
-        rss: Math.round(memoryUsage.rss / 1024 / 1024),
-        heapTotal: Math.round(memoryUsage.heapTotal / 1024 / 1024),
-        heapUsed: Math.round(memoryUsage.heapUsed / 1024 / 1024),
-        external: Math.round(memoryUsage.external / 1024 / 1024),
-      },
-      uptime: process.uptime(),
-      timestamp: Date.now(),
-    };
-
-    res.status(healthData.status === "healthy" ? 200 : 503).json({
-      success: true,
-      data: healthData,
-    });
-  } catch (error: any) {
-    (logger as any).error("Detailed health check failed:", error);
-
-    res.status(503).json({
-      success: false,
-      error: "Service unavailable",
       data: {
         status: "unhealthy",
         timestamp: new Date().toISOString(),

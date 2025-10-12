@@ -21,7 +21,7 @@ router.use(authenticate);
 
 // User management routes (requires user management permissions)
 router.get("/", authorize("users", "view"), getAllUsers);
-router.get("/admins", getAdminUsers); // Get admin users for messaging
+router.get("/admins", authorize("users", "view"), getAdminUsers); // Get admin users for messaging
 router.get("/:id", authorize("users", "view"), getUserById);
 router.post("/", authorize("users", "create"), createUser);
 router.put("/:id", authorize("users", "edit"), updateUser);
