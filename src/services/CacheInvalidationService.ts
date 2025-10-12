@@ -1,10 +1,10 @@
-import { cacheInvalidation } from "../middleware/cacheMiddleware.js";
-import logger from "../config/logger.js";
-
 /**
- * Cache Invalidation Service - Handles cache invalidation operations
- * Extracted from the over-complex cache routes
+ * Simplified Cache Invalidation Service
+ * Maintains compatibility with frontend expectations while being simple
  */
+
+import { cache } from './cache.js';
+import logger from '../config/logger.js';
 
 export interface InvalidationResult {
   pattern: string;
@@ -22,13 +22,51 @@ export interface CacheTypeInvalidationResult {
   invalidatedCount: number;
 }
 
+/**
+ * Simplified Cache Invalidation Service
+ */
 export class CacheInvalidationService {
+  /**
+   * Validate invalidation pattern for security
+   */
+  static validateInvalidationPattern(pattern: string): { isValid: boolean; error?: string } {
+    try {
+      // Basic validation - prevent dangerous patterns
+      if (!pattern || pattern.length < 2) {
+        return { isValid: false, error: 'Pattern must be at least 2 characters long' };
+      }
+
+      // Prevent patterns that could clear everything accidentally
+      if (pattern === '*' || pattern === '**') {
+        return { isValid: false, error: 'Pattern too broad - use more specific pattern' };
+      }
+
+      // Check for malicious patterns
+      const dangerousPatterns = ['../', './', '\\', '|', ';', '$'];
+      for (const dangerous of dangerousPatterns) {
+        if (pattern.includes(dangerous)) {
+          return { isValid: false, error: 'Pattern contains invalid characters' };
+        }
+      }
+
+      return { isValid: true };
+    } catch (error) {
+      logger.error('Error validating invalidation pattern:', error);
+      return { isValid: false, error: 'Pattern validation failed' };
+    }
+  }
+
   /**
    * Invalidate cache by pattern
    */
-  static invalidateByPattern(pattern: string, cacheType: string = 'all'): InvalidationResult {
+  static async invalidateByPattern(pattern: string, cacheType: string = 'all'): Promise<InvalidationResult> {
     try {
-      const invalidatedCount = cacheInvalidation.invalidateByPattern(pattern, cacheType as any);
+      const validation = this.validateInvalidationPattern(pattern);
+      if (!validation.isValid) {
+        throw new Error(validation.error);
+      }
+
+      const invalidatedCount = await cache.clearPattern(pattern);
 
       logger.info("Cache invalidation performed", {
         pattern,
@@ -41,18 +79,24 @@ export class CacheInvalidationService {
         cacheType,
         invalidatedCount
       };
-    } catch (error) {
+    } catch (error: any) {
       logger.error("Error invalidating cache by pattern:", error);
-      throw new Error(`Failed to invalidate cache: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new Error(`Failed to invalidate cache: ${error.message}`);
     }
   }
 
   /**
    * Invalidate user-specific cache
    */
-  static invalidateUserCache(userId: string): UserInvalidationResult {
+  static async invalidateUserCache(userId: string): Promise<UserInvalidationResult> {
     try {
-      const invalidatedCount = cacheInvalidation.invalidateUserCache(userId);
+      if (!userId || typeof userId !== 'string') {
+        throw new Error('Valid user ID required');
+      }
+
+      // User-specific pattern
+      const userPattern = `*user*${userId}*`;
+      const invalidatedCount = await cache.clearPattern(userPattern);
 
       logger.info("User cache invalidation performed", {
         targetUserId: userId,
@@ -63,60 +107,87 @@ export class CacheInvalidationService {
         userId,
         invalidatedCount
       };
-    } catch (error) {
+    } catch (error: any) {
       logger.error("Error invalidating user cache:", error);
-      throw new Error(`Failed to invalidate user cache: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new Error(`Failed to invalidate user cache: ${error.message}`);
     }
   }
 
   /**
    * Invalidate dashboard cache
    */
-  static invalidateDashboardCache(): CacheTypeInvalidationResult {
+  static async invalidateDashboardCache(): Promise<CacheTypeInvalidationResult> {
     try {
-      const invalidatedCount = cacheInvalidation.invalidateDashboardCache();
+      const dashboardPatterns = [
+        'dashboard*',
+        'stats*',
+        'metrics*',
+        'analytics*'
+      ];
+
+      let totalInvalidated = 0;
+      for (const pattern of dashboardPatterns) {
+        totalInvalidated += await cache.clearPattern(pattern);
+      }
 
       logger.info("Dashboard cache invalidation performed", {
-        invalidatedCount
+        invalidatedCount: totalInvalidated
       });
 
       return {
         cacheType: 'dashboard',
-        invalidatedCount
+        invalidatedCount: totalInvalidated
       };
-    } catch (error) {
+    } catch (error: any) {
       logger.error("Error invalidating dashboard cache:", error);
-      throw new Error(`Failed to invalidate dashboard cache: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new Error(`Failed to invalidate dashboard cache: ${error.message}`);
     }
   }
 
   /**
    * Invalidate financial cache
    */
-  static invalidateFinancialCache(): CacheTypeInvalidationResult {
+  static async invalidateFinancialCache(): Promise<CacheTypeInvalidationResult> {
     try {
-      const invalidatedCount = cacheInvalidation.invalidateFinancialCache();
+      const financialPatterns = [
+        'financial*',
+        'dana*',
+        'transfer*',
+        'daerah*'
+      ];
+
+      let totalInvalidated = 0;
+      for (const pattern of financialPatterns) {
+        totalInvalidated += await cache.clearPattern(pattern);
+      }
 
       logger.info("Financial cache invalidation performed", {
-        invalidatedCount
+        invalidatedCount: totalInvalidated
       });
 
       return {
         cacheType: 'financial',
-        invalidatedCount
+        invalidatedCount: totalInvalidated
       };
-    } catch (error) {
+    } catch (error: any) {
       logger.error("Error invalidating financial cache:", error);
-      throw new Error(`Failed to invalidate financial cache: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new Error(`Failed to invalidate financial cache: ${error.message}`);
     }
   }
 
   /**
    * Invalidate messaging cache
    */
-  static invalidateMessagingCache(conversationId?: string): InvalidationResult & { conversationId?: string } {
+  static async invalidateMessagingCache(conversationId?: string): Promise<InvalidationResult & { conversationId?: string }> {
     try {
-      const invalidatedCount = cacheInvalidation.invalidateMessagingCache(conversationId);
+      let pattern: string;
+      if (conversationId) {
+        pattern = `conversation:${conversationId}*`;
+      } else {
+        pattern = 'conversation*';
+      }
+
+      const invalidatedCount = await cache.clearPattern(pattern);
 
       logger.info("Messaging cache invalidation performed", {
         conversationId,
@@ -124,40 +195,41 @@ export class CacheInvalidationService {
       });
 
       return {
-        pattern: conversationId ? `conversation:${conversationId}` : 'messaging:*',
+        pattern: conversationId ? `conversation:${conversationId}*` : 'conversation*',
         cacheType: 'messaging',
         invalidatedCount,
         conversationId
       };
-    } catch (error) {
+    } catch (error: any) {
       logger.error("Error invalidating messaging cache:", error);
-      throw new Error(`Failed to invalidate messaging cache: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new Error(`Failed to invalidate messaging cache: ${error.message}`);
     }
   }
 
   /**
    * Invalidate multiple cache types
    */
-  static invalidateMultipleTypes(cacheTypes: string[]): CacheTypeInvalidationResult[] {
+  static async invalidateMultipleTypes(cacheTypes: string[]): Promise<CacheTypeInvalidationResult[]> {
     const results: CacheTypeInvalidationResult[] = [];
 
     for (const cacheType of cacheTypes) {
       try {
         switch (cacheType) {
           case 'dashboard':
-            results.push(this.invalidateDashboardCache());
+            results.push(await this.invalidateDashboardCache());
             break;
           case 'financial':
-            results.push(this.invalidateFinancialCache());
+            results.push(await this.invalidateFinancialCache());
             break;
           case 'messaging':
-            results.push(this.invalidateMessagingCache());
+            const result = await this.invalidateMessagingCache();
+            results.push({ cacheType: result.cacheType, invalidatedCount: result.invalidatedCount });
             break;
           default:
             logger.warn(`Unknown cache type: ${cacheType}`);
         }
       } catch (error) {
-        logger.error(`Failed to invalidate ${cacheType} cache:`, error);
+        logger.error(`Error invalidating cache type ${cacheType}:`, error);
         results.push({
           cacheType,
           invalidatedCount: 0
@@ -166,57 +238,5 @@ export class CacheInvalidationService {
     }
 
     return results;
-  }
-
-  /**
-   * Bulk invalidate user caches
-   */
-  static bulkInvalidateUserCaches(userIds: string[]): UserInvalidationResult[] {
-    const results: UserInvalidationResult[] = [];
-
-    for (const userId of userIds) {
-      try {
-        results.push(this.invalidateUserCache(userId));
-      } catch (error) {
-        logger.error(`Failed to invalidate cache for user ${userId}:`, error);
-        results.push({
-          userId,
-          invalidatedCount: 0
-        });
-      }
-    }
-
-    return results;
-  }
-
-  /**
-   * Validate invalidation pattern
-   */
-  static validateInvalidationPattern(pattern: string): { isValid: boolean; error?: string } {
-    if (!pattern || typeof pattern !== 'string') {
-      return { isValid: false, error: 'Pattern must be a non-empty string' };
-    }
-
-    if (pattern.length > 1000) {
-      return { isValid: false, error: 'Pattern too long (max 1000 characters)' };
-    }
-
-    // Check for potentially dangerous patterns
-    const dangerousPatterns = [
-      '.*', // Too broad wildcard
-      '\\*', // Escaped wildcard
-      '\\?', // Escaped single character wildcard
-    ];
-
-    for (const dangerousPattern of dangerousPatterns) {
-      if (pattern.includes(dangerousPattern)) {
-        return {
-          isValid: false,
-          error: `Pattern contains potentially dangerous sequence: ${dangerousPattern}`
-        };
-      }
-    }
-
-    return { isValid: true };
   }
 }

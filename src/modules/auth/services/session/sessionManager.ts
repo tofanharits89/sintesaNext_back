@@ -47,7 +47,7 @@ export class SimplifiedSessionManager {
 
     try {
       // Try cache first
-      let session = sessionCache.get<any>(cacheKey);
+      let session = await sessionCache.get(cacheKey);
 
       if (session && session.is_active) {
         // Cache hit - ALWAYS verify in DB to prevent user mixup
@@ -81,7 +81,7 @@ export class SimplifiedSessionManager {
 
           if (!dbSession) {
             // Session no longer exists in DB, remove from cache immediately
-            sessionCache.del(cacheKey);
+            await sessionCache.del(cacheKey);
             logger.warn(
               `[SessionManager] Cache miss: session ${cacheKey.substring(0, 20)}... not found in DB`,
             );
@@ -96,7 +96,7 @@ export class SimplifiedSessionManager {
             logger.error(
               `[SessionManager] USER MISMATCH detected! Cache user: ${cachedUserId}, DB user: ${dbUserId}. Clearing cache.`,
             );
-            sessionCache.del(cacheKey);
+            await sessionCache.del(cacheKey);
             return null;
           }
 
@@ -107,11 +107,11 @@ export class SimplifiedSessionManager {
             created: Date.now(),
           };
 
-          sessionCache.set(cacheKey, freshSession, sessionTTL);
+          await sessionCache.set(cacheKey, freshSession, sessionTTL);
           return freshSession;
         } catch (error) {
           logger.error("Failed to verify session in DB, clearing cache:", error);
-          sessionCache.del(cacheKey);
+          await sessionCache.del(cacheKey);
         }
       }
 
@@ -172,7 +172,7 @@ export class SimplifiedSessionManager {
 
     try {
       // Try cache first
-      let session = sessionCache.get<any>(cacheKey);
+      let session = await sessionCache.get(cacheKey);
 
       if (session && session.is_active) {
         return session;
@@ -201,7 +201,7 @@ export class SimplifiedSessionManager {
           created: Date.now(),
         };
 
-        sessionCache.set(cacheKey, enhancedSession, refreshTTL);
+        await sessionCache.set(cacheKey, enhancedSession, refreshTTL);
       }
 
       return session;
@@ -238,7 +238,7 @@ export class SimplifiedSessionManager {
       if (updatedCount > 0) {
         // Invalidate cache to ensure fresh data
         const cacheKey = `session:${tokenHash}`;
-        sessionCache.del(cacheKey);
+        await sessionCache.del(cacheKey);
         return true;
       }
 
@@ -267,7 +267,7 @@ export class SimplifiedSessionManager {
       // Clear from cache
       if (session.token_hash) {
         const cacheKey = `session:${session.token_hash}`;
-        sessionCache.del(cacheKey);
+        await sessionCache.del(cacheKey);
       }
 
       logger.info(`Session deactivated: ${sessionId}`);
@@ -340,7 +340,7 @@ export class SimplifiedSessionManager {
           valid: validCount.toString(),
         },
         cache: {
-          keys: sessionCache.keys().length,
+          keys: 0, // Simplified cache doesn't expose keys count
         },
       };
     } catch (error) {
@@ -367,7 +367,7 @@ export class SimplifiedSessionManager {
       // Clear from cache
       if (session.token_hash) {
         const cacheKey = `session:${session.token_hash}`;
-        sessionCache.del(cacheKey);
+        await sessionCache.del(cacheKey);
       }
 
       logger.debug(`Session updated and cache invalidated: ${sessionId}`);
@@ -439,7 +439,7 @@ export class SimplifiedSessionManager {
       if (updatedCount > 0) {
         // Invalidate cache to ensure fresh data
         const cacheKey = `session:${tokenHash}`;
-        sessionCache.del(cacheKey);
+        await sessionCache.del(cacheKey);
         logger.debug(`Socket connection tracked for session with token hash`);
         return true;
       }
@@ -514,7 +514,7 @@ export class SimplifiedSessionManager {
       if (updatedCount > 0) {
         // Invalidate cache to ensure fresh data
         const cacheKey = `session:${tokenHash}`;
-        sessionCache.del(cacheKey);
+        await sessionCache.del(cacheKey);
         logger.debug(`Socket disconnection tracked for session with token hash`);
         return true;
       }

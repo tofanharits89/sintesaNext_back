@@ -10,6 +10,7 @@ import { verifyAccessToken, extractToken, JWTError } from "../utils/jwt.js";
 import { User } from "../models/index.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import logger from "../config/logger.js";
+import { sessionCache } from "../modules/auth/services/session/config.js";
 
 // Extend Express Request interface
 declare global {
@@ -56,15 +57,30 @@ export const authenticate = async (
       return next(new AuthenticationError("User not found or inactive"));
     }
 
+    // Enforce single-session via cache mapping (no DB session read)
+    try {
+      const current = await sessionCache.get(`user_session:${payload.userId}`);
+      if (!current || current !== tokenHash) {
+        logger.warn(
+          `[Auth] Session mapping mismatch for user ${payload.userId}: expected=${current?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
+        );
+        return next(new AuthenticationError("Session invalidated"));
+      }
+
+      const activeUserId = await sessionCache.get(`token_active:${tokenHash}`);
+      if (!activeUserId || activeUserId !== String(user.id)) {
+        logger.warn(
+          `[Auth] Token not active for user ${payload.userId}: tokenActive=${activeUserId}, user=${user.id}`,
+        );
+        return next(new AuthenticationError("Session invalidated"));
+      }
+    } catch (e: any) {
+      logger.warn(`Session mapping check failed: ${e.message}`);
+      return next(new AuthenticationError("Authentication failed"));
+    }
+
     // Attach user to request
-    req.user = {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      status: user.status,
-    };
+    req.user = mapUserForRequest(user);
 
     next();
   } catch (error: any) {
@@ -98,14 +114,7 @@ export const optionalAuthenticate = async (
       const user = await User.findByPk(payload.userId);
 
       if (user && user.status === "active") {
-        req.user = {
-          id: user.id,
-          username: user.username,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          status: user.status,
-        };
+        req.user = mapUserForRequest(user);
       } else {
         req.user = null;
       }
@@ -142,14 +151,7 @@ export const logoutAuthenticate = async (
         const user = await User.findByPk(payload.userId);
 
         if (user && user.status === "active") {
-          req.user = {
-            id: user.id,
-            username: user.username,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            status: user.status,
-          };
+          req.user = mapUserForRequest(user);
         }
       } catch (error) {
         // JWT invalid but continue with cleanup
@@ -213,3 +215,32 @@ export default {
   requireAdmin,
   requireSuperAdmin,
 };
+
+function mapUserForRequest(user: any) {
+  const kdKanwil =
+    user?.kd_kanwil ??
+    user?.kdKanwil ??
+    user?.kdkanwil ??
+    null;
+
+  const kdKppn =
+    user?.kd_kppn ??
+    user?.kdKppn ??
+    user?.kdkppn ??
+    null;
+
+  return {
+    id: user.id,
+    username: user.username,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    kd_kanwil: kdKanwil,
+    kdKanwil: kdKanwil,
+    kdkanwil: kdKanwil,
+    kd_kppn: kdKppn,
+    kdKppn: kdKppn,
+    kdkppn: kdKppn,
+  };
+}

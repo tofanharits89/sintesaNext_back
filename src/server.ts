@@ -31,14 +31,15 @@ import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
 import { initSessionCleanup } from "./services/sessionService.js";
-import { initializeBackendCacheWarming } from "./services/cacheWarmingService.js";
+
+// Import cache (single import to avoid multiple instances)
+import { cache } from "./services/cache.js";
 
 // Import middleware
 import { healthCache, staticCache } from "./middleware/cacheMiddleware.js";
 
 // Import Socket.IO handlers
 import { initializeSocket } from "./socket/index.js";
-import { sessionCache } from "./services/redisCache.js";
 
 // Build Express app via app builder, injecting server-specific middleware and routes
 const app = createApp(
@@ -162,20 +163,10 @@ const initializeApp = async () => {
     initSessionCleanup();
     logger.info("Session cleanup scheduler initialized");
 
-    // Initialize backend cache warming
-    await initializeBackendCacheWarming();
-    logger.info("Backend cache warming initialized");
-
-    // Initialize cache services with security-optimized TTL configuration
-    const { cacheInitService } = await import("./services/cacheInitService.js");
-    await cacheInitService.initialize();
-    logger.info("Cache services initialized with security-optimized configuration");
-
     // Initialize security services (token versioning)
     try {
       const { initializeServices } = await import("./services/initServices.js");
-      const { redis } = await import("./services/redisCache.js");
-      await initializeServices(redis);
+      await initializeServices(cache.getClient());
       logger.info("✅ Security services initialized (token versioning)");
     } catch (securityError: any) {
       logger.error(`❌ Failed to initialize security services: ${securityError.message}`);
@@ -252,17 +243,8 @@ server.on("error", (error: any) => {
 process.on("SIGTERM", () => {
   logger.info("SIGTERM signal received: closing HTTP server");
   server.close(async () => {
-    // Shutdown cache services
-    try {
-      const { cacheInitService } = await import("./services/cacheInitService.js");
-      await cacheInitService.shutdown();
-    } catch (error: any) {
-      logger.warn(`Cache shutdown error: ${error.message}`);
-    }
-    
     await sequelize.close();
     try { io?.close?.(); } catch {}
-    try { await (sessionCache as any)?.close?.(); } catch {}
     logger.info("HTTP server and database connection closed");
     process.exit(0);
   });
@@ -271,17 +253,8 @@ process.on("SIGTERM", () => {
 process.on("SIGINT", () => {
   logger.info("SIGINT signal received: closing HTTP server");
   server.close(async () => {
-    // Shutdown cache services
-    try {
-      const { cacheInitService } = await import("./services/cacheInitService.js");
-      await cacheInitService.shutdown();
-    } catch (error: any) {
-      logger.warn(`Cache shutdown error: ${error.message}`);
-    }
-    
     await sequelize.close();
     try { io?.close?.(); } catch {}
-    try { await (sessionCache as any)?.close?.(); } catch {}
     logger.info("HTTP server and database connection closed");
     process.exit(0);
   });

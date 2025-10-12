@@ -6,7 +6,7 @@ import logger from "../config/logger.js";
 
 /**
  * Simplified Cache Controller - Uses extracted services
- * Reduced from 495 lines to ~200 lines by extracting business logic
+ * Updated to work with async services
  */
 
 // Extend Request interface to include user property
@@ -18,9 +18,9 @@ interface AuthenticatedRequest extends Request {
  * Get cache statistics
  * GET /api/v1/cache/stats
  */
-export const getCacheStats = (req: AuthenticatedRequest, res: Response) => {
+export const getCacheStats = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
-    const result = CacheStatisticsService.getCacheStatistics();
+    const result = await CacheStatisticsService.getCacheStatistics();
 
     return res.json({
       success: true,
@@ -41,7 +41,7 @@ export const getCacheStats = (req: AuthenticatedRequest, res: Response) => {
  * Invalidate cache by pattern
  * POST /api/v1/cache/invalidate
  */
-export const invalidateCache = (req: AuthenticatedRequest, res: Response) => {
+export const invalidateCache = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     const { pattern, cacheType = "all" } = req.body;
 
@@ -61,7 +61,7 @@ export const invalidateCache = (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
-    const result = CacheInvalidationService.invalidateByPattern(pattern, cacheType);
+    const result = await CacheInvalidationService.invalidateByPattern(pattern, cacheType);
 
     logger.info(`Cache invalidation requested by user ${req.user?.id ?? "unknown"}`, {
       pattern,
@@ -89,7 +89,7 @@ export const invalidateCache = (req: AuthenticatedRequest, res: Response) => {
  * Invalidate cache by pattern (alternative endpoint)
  * POST /api/v1/cache/invalidate/pattern
  */
-export const invalidateCacheByPattern = (req: AuthenticatedRequest, res: Response) => {
+export const invalidateCacheByPattern = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     const { pattern } = req.body;
 
@@ -100,7 +100,7 @@ export const invalidateCacheByPattern = (req: AuthenticatedRequest, res: Respons
       });
     }
 
-    const result = CacheInvalidationService.invalidateByPattern(pattern, "all");
+    const result = await CacheInvalidationService.invalidateByPattern(pattern, "all");
 
     return res.json({
       success: true,
@@ -123,7 +123,7 @@ export const invalidateCacheByPattern = (req: AuthenticatedRequest, res: Respons
  * Invalidate user-specific cache
  * POST /api/v1/cache/invalidate/user/:userId
  */
-export const invalidateUserCache = (req: AuthenticatedRequest, res: Response) => {
+export const invalidateUserCache = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     const { userId } = req.params;
 
@@ -142,7 +142,7 @@ export const invalidateUserCache = (req: AuthenticatedRequest, res: Response) =>
       });
     }
 
-    const result = CacheInvalidationService.invalidateUserCache(userId);
+    const result = await CacheInvalidationService.invalidateUserCache(userId);
 
     logger.info("User cache invalidation requested", {
       targetUserId: userId,
@@ -169,7 +169,7 @@ export const invalidateUserCache = (req: AuthenticatedRequest, res: Response) =>
  * Invalidate user cache (body-based endpoint)
  * POST /api/v1/cache/invalidate/user
  */
-export const invalidateUserCacheBody = (req: AuthenticatedRequest, res: Response) => {
+export const invalidateUserCacheBody = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     const { userId } = req.body;
 
@@ -180,7 +180,7 @@ export const invalidateUserCacheBody = (req: AuthenticatedRequest, res: Response
       });
     }
 
-    const result = CacheInvalidationService.invalidateUserCache(userId);
+    const result = await CacheInvalidationService.invalidateUserCache(userId);
 
     return res.json({
       success: true,
@@ -191,6 +191,7 @@ export const invalidateUserCacheBody = (req: AuthenticatedRequest, res: Response
     return res.status(500).json({
       success: false,
       message: "Failed to invalidate user cache",
+      error: error.message,
     });
   }
 };
@@ -199,9 +200,9 @@ export const invalidateUserCacheBody = (req: AuthenticatedRequest, res: Response
  * Invalidate dashboard cache
  * POST /api/v1/cache/invalidate/dashboard
  */
-export const invalidateDashboardCache = (req: AuthenticatedRequest, res: Response) => {
+export const invalidateDashboardCache = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
-    const result = CacheInvalidationService.invalidateDashboardCache();
+    const result = await CacheInvalidationService.invalidateDashboardCache();
 
     logger.info(`Dashboard cache invalidation requested by user ${req.user?.id ?? "unknown"}`, {
       invalidatedCount: result.invalidatedCount,
@@ -227,9 +228,9 @@ export const invalidateDashboardCache = (req: AuthenticatedRequest, res: Respons
  * Invalidate financial cache
  * POST /api/v1/cache/invalidate/financial
  */
-export const invalidateFinancialCache = (req: AuthenticatedRequest, res: Response) => {
+export const invalidateFinancialCache = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
-    const result = CacheInvalidationService.invalidateFinancialCache();
+    const result = await CacheInvalidationService.invalidateFinancialCache();
 
     logger.info(`Financial cache invalidation requested by user ${req.user?.id ?? "unknown"}`, {
       invalidatedCount: result.invalidatedCount,
@@ -255,11 +256,11 @@ export const invalidateFinancialCache = (req: AuthenticatedRequest, res: Respons
  * Invalidate messaging cache
  * POST /api/v1/cache/invalidate/messaging
  */
-export const invalidateMessagingCache = (req: AuthenticatedRequest, res: Response) => {
+export const invalidateMessagingCache = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     const { conversationId } = req.body;
 
-    const result = CacheInvalidationService.invalidateMessagingCache(conversationId);
+    const result = await CacheInvalidationService.invalidateMessagingCache(conversationId);
 
     logger.info(`Messaging cache invalidation requested by user ${req.user?.id ?? "unknown"}`, {
       conversationId,
@@ -288,7 +289,7 @@ export const invalidateMessagingCache = (req: AuthenticatedRequest, res: Respons
  * Perform cache cleanup
  * POST /api/v1/cache/cleanup
  */
-export const performCacheCleanup = (req: AuthenticatedRequest, res: Response) => {
+export const performCacheCleanup = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     const result = CacheManagementService.performCleanup();
 
@@ -318,7 +319,7 @@ export const performCacheCleanup = (req: AuthenticatedRequest, res: Response) =>
  * Reset cache statistics
  * POST /api/v1/cache/reset-stats
  */
-export const resetCacheStats = (req: AuthenticatedRequest, res: Response) => {
+export const resetCacheStats = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     // Only allow admins to reset stats
     if (!req.user || req.user.role !== "admin") {
@@ -355,7 +356,7 @@ export const resetCacheStats = (req: AuthenticatedRequest, res: Response) => {
  * Manual cache warming trigger
  * POST /api/v1/cache/warm
  */
-export const triggerCacheWarming = async (req: AuthenticatedRequest, res: Response) => {
+export const triggerCacheWarming = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
     const result = await CacheManagementService.triggerWarming();
 
@@ -384,9 +385,9 @@ export const triggerCacheWarming = async (req: AuthenticatedRequest, res: Respon
  * Get cache warming statistics
  * GET /api/v1/cache/warming-stats
  */
-export const getCacheWarmingStats = (req: AuthenticatedRequest, res: Response) => {
+export const getCacheWarmingStats = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
-    const warmingStats = CacheManagementService.getWarmingStatistics();
+    const warmingStats = await CacheManagementService.getWarmingStatistics();
 
     return res.json({
       success: true,
@@ -406,9 +407,9 @@ export const getCacheWarmingStats = (req: AuthenticatedRequest, res: Response) =
  * Get performance metrics for dashboard
  * GET /api/v1/cache/performance-metrics
  */
-export const getPerformanceMetrics = (req: AuthenticatedRequest, res: Response) => {
+export const getPerformanceMetrics = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
-    const metrics = CacheStatisticsService.getPerformanceMetrics();
+    const metrics = await CacheStatisticsService.getPerformanceMetrics();
 
     return res.json({
       success: true,
@@ -429,9 +430,9 @@ export const getPerformanceMetrics = (req: AuthenticatedRequest, res: Response) 
  * Get cache health status
  * GET /api/v1/cache/health
  */
-export const getCacheHealth = (req: AuthenticatedRequest, res: Response) => {
+export const getCacheHealth = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
   try {
-    const health = CacheStatisticsService.getCacheHealth();
+    const health = await CacheStatisticsService.getCacheHealth();
 
     return res.json({
       success: true,

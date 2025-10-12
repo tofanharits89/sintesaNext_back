@@ -33,43 +33,40 @@ export class CacheInvalidator {
 
         // Operation 1: Mark session as inactive before deletion
         invalidationOperations.push(
-          new Promise<void>((resolve) => {
-            const sessionExists = sessionCache.has(keys.sessionKey);
+          (async () => {
+            const sessionExists = await sessionCache.has(keys.sessionKey);
             if (sessionExists) {
-              const cachedSession = sessionCache.get<any>(keys.sessionKey);
+              const cachedSession = await sessionCache.get(keys.sessionKey);
               if (cachedSession) {
                 cachedSession.is_active = false;
-                sessionCache.set(keys.sessionKey, cachedSession, 1); // 1 second TTL
+                await sessionCache.set(keys.sessionKey, cachedSession, 1); // 1 second TTL
                 logger.debug(`[Cache Invalidation] Marked cached session as inactive`);
               }
             }
-            resolve();
-          }),
+          })(),
         );
 
         // Operation 2: Delete from session cache
         invalidationOperations.push(
-          new Promise<void>((resolve) => {
-            const sessionDeleted = sessionCache.del(keys.sessionKey);
+          (async () => {
+            const sessionDeleted = await sessionCache.del(keys.sessionKey);
             logger.debug(`[Cache Invalidation] Session cache deletion: ${sessionDeleted}`);
-            resolve();
-          }),
+          })(),
         );
 
         // Operation 3: Delete from auth cache
         invalidationOperations.push(
-          new Promise<void>((resolve) => {
-            const authDeleted = authCache.del(keys.authKey);
+          (async () => {
+            const authDeleted = await authCache.del(keys.authKey);
             logger.debug(`[Cache Invalidation] Auth cache deletion: ${authDeleted}`);
-            resolve();
-          }),
+          })(),
         );
 
         // Operation 4: Verify deletion was successful
         invalidationOperations.push(
-          new Promise<void>((resolve) => {
-            const sessionStillExists = sessionCache.has(keys.sessionKey);
-            const authStillExists = authCache.has(keys.authKey);
+          (async () => {
+            const sessionStillExists = await sessionCache.has(keys.sessionKey);
+            const authStillExists = await authCache.has(keys.authKey);
 
             if (sessionStillExists || authStillExists) {
               logger.warn(`[Cache Invalidation] Cache entries still exist after deletion`, {
@@ -77,11 +74,10 @@ export class CacheInvalidator {
                 authStillExists,
               });
               // Force delete again
-              sessionCache.del(keys.sessionKey);
-              authCache.del(keys.authKey);
+              await sessionCache.del(keys.sessionKey);
+              await authCache.del(keys.authKey);
             }
-            resolve();
-          }),
+          })(),
         );
       }
 
@@ -160,7 +156,7 @@ export class CacheInvalidator {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
 
         // CRITICAL FIX: Set bypass with verification
-        sessionCache.set(
+        await sessionCache.set(
           tokenBypassKey,
           {
             bypassed: true,
@@ -173,7 +169,7 @@ export class CacheInvalidator {
         );
 
         // CRITICAL FIX: Verify bypass was actually set
-        const verifyBypass = sessionCache.get(tokenBypassKey) as any;
+        const verifyBypass = await sessionCache.get(tokenBypassKey) as any;
         if (!verifyBypass || !verifyBypass.bypassed) {
           logger.error(`[Cache Bypass] Failed to set bypass flag`, {
             userId,
@@ -200,7 +196,7 @@ export class CacheInvalidator {
     }
   }
 
-  static shouldBypassCacheForUser(userId: string, tokenHash?: string): boolean {
+  static async shouldBypassCacheForUser(userId: string, tokenHash?: string): Promise<boolean> {
     try {
       // CRITICAL: Do NOT check user-level bypass for authentication!
       // User-level bypass would prevent the same user from logging in again
@@ -209,7 +205,7 @@ export class CacheInvalidator {
       // ONLY check token-specific bypass to block old invalidated tokens
       if (tokenHash) {
         const tokenBypassKey = `bypass:token:${tokenHash}`;
-        const tokenBypass = sessionCache.get(tokenBypassKey) as any;
+        const tokenBypass = await sessionCache.get(tokenBypassKey) as any;
 
         if (tokenBypass && tokenBypass.exp > Date.now()) {
           logger.debug(`Token-specific bypass active for token hash`, {
@@ -255,17 +251,17 @@ export class CacheInvalidator {
 
         // Clear session cache entries
         if (keys.sessionKey) {
-          sessionCache.del(keys.sessionKey);
+          await sessionCache.del(keys.sessionKey);
           clearedKeys.push(keys.sessionKey);
           deletedCount++;
         }
         if (keys.authKey) {
-          authCache.del(keys.authKey);
+          await authCache.del(keys.authKey);
           clearedKeys.push(keys.authKey);
           deletedCount++;
         }
         if (keys.refreshKey) {
-          sessionCache.del(keys.refreshKey);
+          await sessionCache.del(keys.refreshKey);
           clearedKeys.push(keys.refreshKey);
           deletedCount++;
         }
@@ -274,33 +270,16 @@ export class CacheInvalidator {
       // Clear any user-specific cache entries
       const userKey = CacheManager.generateCacheKeys(undefined, undefined, userId).userKey;
       if (userKey) {
-        sessionCache.del(userKey);
-        authCache.del(userKey);
+        await sessionCache.del(userKey);
+        await authCache.del(userKey);
         clearedKeys.push(userKey);
         deletedCount += 2;
       }
 
       // Clear any cache entries that might use user ID patterns
-      const sessionKeys = sessionCache.keys();
-      const authKeys = authCache.keys();
-
-      // Clear session cache entries containing user ID
-      sessionKeys.forEach((key) => {
-        if (key.includes(userId)) {
-          sessionCache.del(key);
-          clearedKeys.push(key);
-          deletedCount++;
-        }
-      });
-
-      // Clear auth cache entries containing user ID
-      authKeys.forEach((key) => {
-        if (key.includes(userId)) {
-          authCache.del(key);
-          clearedKeys.push(key);
-          deletedCount++;
-        }
-      });
+      // Note: Simplified cache doesn't expose keys() method
+      // Users will need to clear specific keys or use cache patterns
+      logger.debug(`Cannot clear user-specific cache entries: simplified cache doesn't expose keys()`);
 
       CacheManager.updateStats("deletes", deletedCount);
 
@@ -390,15 +369,15 @@ export class CacheInvalidator {
 
       // Clear all cache entries for this session
       if (keys.sessionKey) {
-        sessionCache.del(keys.sessionKey);
+        await sessionCache.del(keys.sessionKey);
         deletedCount++;
       }
       if (keys.authKey) {
-        authCache.del(keys.authKey);
+        await authCache.del(keys.authKey);
         deletedCount++;
       }
       if (keys.refreshKey) {
-        sessionCache.del(keys.refreshKey);
+        await sessionCache.del(keys.refreshKey);
         deletedCount++;
       }
 
@@ -423,7 +402,7 @@ export class CacheInvalidator {
     }
   }
 
-  static invalidateSessionCache(tokenOrHash?: string, refreshTokenOrHash?: string): void {
+  static async invalidateSessionCache(tokenOrHash?: string, refreshTokenOrHash?: string): Promise<void> {
     const isHex64 = (s: string): boolean =>
       typeof s === "string" && s.length === 64 && /^[a-f0-9]+$/i.test(s);
 
@@ -433,8 +412,8 @@ export class CacheInvalidator {
       const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
       const keys = CacheManager.generateCacheKeys(tokenHash);
 
-      sessionCache.del(keys.sessionKey);
-      authCache.del(keys.authKey);
+      await sessionCache.del(keys.sessionKey);
+      await authCache.del(keys.authKey);
       deletedCount += 2;
     }
 
@@ -444,7 +423,7 @@ export class CacheInvalidator {
         : sha256Hex(refreshTokenOrHash);
       const keys = CacheManager.generateCacheKeys(undefined, refreshHash);
 
-      sessionCache.del(keys.refreshKey);
+      await sessionCache.del(keys.refreshKey);
       deletedCount++;
     }
 

@@ -2,11 +2,7 @@
  * Session Service Configuration
  */
 
-import NodeCache from "node-cache";
-import { 
-  CACHE_TTL_CONFIG, 
-  DYNAMIC_CACHE_CONFIG
-} from '../../../../config/cacheConfig.js';
+import { cache } from '../../../../services/cache.js';
 
 // Configuration constants
 export const SESSION_CLEANUP_CONFIG = {
@@ -16,20 +12,23 @@ export const SESSION_CLEANUP_CONFIG = {
 
 export const MAX_AUDIT_ENTRIES = 1000;
 
-// Session cache with security-optimized TTL strategies
-export const sessionCache = new NodeCache({
-  stdTTL: CACHE_TTL_CONFIG.sessionData, // 5 minutes (reduced from 30 for security)
-  checkperiod: CACHE_TTL_CONFIG.cleanupInterval, // Check for expired keys every minute
-  useClones: false, // Better performance for objects
-  maxKeys: DYNAMIC_CACHE_CONFIG.maxCacheSize, // Configurable limit
-  deleteOnExpire: true, // Auto cleanup
-});
+// Cache configuration using simplified Redis cache
+export const sessionCache = {
+  get: (key: string) => cache.get(`session:${key}`),
+  set: (key: string, value: any, ttl?: number) => cache.set(`session:${key}`, value, { ttl: ttl || 300 }),
+  del: (key: string) => cache.del(`session:${key}`),
+  has: (key: string) => cache.has(`session:${key}`),
+  keys: () => [], // Redis doesn't support listing all keys efficiently
+  flushAll: () => cache.clearPattern('session:*'),
+  getStats: () => ({ hits: 0, misses: 0, ksize: 0, vsize: 0 }) // Simplified stats
+};
 
-// Short-lived cache for frequently accessed sessions (auth verification)
-export const authCache = new NodeCache({
-  stdTTL: CACHE_TTL_CONFIG.authVerification, // 15 seconds for auth verification (reduced from 30)
-  checkperiod: CACHE_TTL_CONFIG.cleanupInterval, // Check every minute
-  useClones: false,
-  maxKeys: Math.floor(DYNAMIC_CACHE_CONFIG.maxCacheSize * 0.6), // 60% of max for auth cache
-  deleteOnExpire: true,
-});
+export const authCache = {
+  get: (key: string) => cache.get(`auth:${key}`),
+  set: (key: string, value: any, ttl?: number) => cache.set(`auth:${key}`, value, { ttl: ttl || 15 }),
+  del: (key: string) => cache.del(`auth:${key}`),
+  has: (key: string) => cache.has(`auth:${key}`),
+  keys: () => [], // Redis doesn't support listing all keys efficiently
+  flushAll: () => cache.clearPattern('auth:*'),
+  getStats: () => ({ hits: 0, misses: 0, ksize: 0, vsize: 0 }) // Simplified stats
+};

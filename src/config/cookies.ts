@@ -11,7 +11,8 @@ import logger from "./logger.js";
 export const COOKIE_NAMES = {
   ACCESS: "access_token",
   REFRESH: "refresh_token",
-  CSRF: "csrf_token", // Non-HTTP-only for client access
+  CSRF: "XSRF-TOKEN", // Non-HTTP-only for client access
+  CSRF_SESSION: "csrf_sid",
 } as const;
 
 // Base cookie configuration
@@ -23,7 +24,8 @@ export function getCookieConfig(): CookieOptions {
   const cookieSecure = process.env.COOKIE_SECURE === "true" || isHTTPS;
   const cookieSameSite = process.env.COOKIE_SAME_SITE === "none" ? "none" : 
                         process.env.COOKIE_SAME_SITE === "lax" ? "lax" : 
-                        isProduction ? "strict" : "none"; // none in dev for cross-port
+                        process.env.COOKIE_SAME_SITE === "strict" ? "strict" :
+                        isProduction ? "strict" : "lax"; // FIXED: Use lax in dev instead of none
 
   return {
     httpOnly: true,        // Prevents JavaScript access (security)
@@ -55,7 +57,15 @@ export function getCSRFTokenOptions(): CookieOptions {
   return {
     ...getCookieConfig(),
     httpOnly: false,        // Client needs to read CSRF token
-    maxAge: 30 * 60 * 1000, // 30 minutes
+    maxAge: 8 * 60 * 60 * 1000, // 8 hours
+  };
+}
+
+export function getCSRFSessionOptions(): CookieOptions {
+  return {
+    ...getCookieConfig(),
+    httpOnly: true,
+    maxAge: 8 * 60 * 60 * 1000, // 8 hours
   };
 }
 
@@ -107,22 +117,54 @@ export class CookieManager {
   }
 
   /**
+   * Set anonymous CSRF session identifier
+   */
+  static setCSRFSession(res: any, sessionId: string): void {
+    try {
+      res.cookie(COOKIE_NAMES.CSRF_SESSION, sessionId, getCSRFSessionOptions());
+      logger.debug("CSRF session cookie set");
+    } catch (error) {
+      logger.error("Failed to set CSRF session cookie:", error);
+    }
+  }
+
+  /**
+   * Clear anonymous CSRF session identifier
+   */
+  static clearCSRFSession(res: any): void {
+    try {
+      const clearOptions = { ...getClearOptions(), httpOnly: true };
+      res.clearCookie(COOKIE_NAMES.CSRF_SESSION, clearOptions);
+
+      const hostname = process.env.COOKIE_DOMAIN || "localhost";
+      res.clearCookie(COOKIE_NAMES.CSRF_SESSION, { ...clearOptions, domain: hostname });
+      res.clearCookie(COOKIE_NAMES.CSRF_SESSION, { ...clearOptions, domain: `.${hostname}` });
+    } catch (error) {
+      logger.error("Failed to clear CSRF session cookie:", error);
+    }
+  }
+
+  /**
    * Clear all authentication cookies
    */
   static clearAuthCookies(res: any): void {
     try {
       const clearOptions = getClearOptions();
-      
+      const csrfClearOptions = { ...clearOptions, httpOnly: false };
+
       res.clearCookie(COOKIE_NAMES.ACCESS, clearOptions);
       res.clearCookie(COOKIE_NAMES.REFRESH, clearOptions);
-      res.clearCookie(COOKIE_NAMES.CSRF, { ...clearOptions, httpOnly: false });
-      
+      res.clearCookie(COOKIE_NAMES.CSRF, csrfClearOptions);
+      CookieManager.clearCSRFSession(res);
+
       // Also try with domain variations
       const hostname = process.env.COOKIE_DOMAIN || "localhost";
       res.clearCookie(COOKIE_NAMES.ACCESS, { ...clearOptions, domain: hostname });
       res.clearCookie(COOKIE_NAMES.REFRESH, { ...clearOptions, domain: hostname });
+      res.clearCookie(COOKIE_NAMES.CSRF, { ...csrfClearOptions, domain: hostname });
       res.clearCookie(COOKIE_NAMES.ACCESS, { ...clearOptions, domain: `.${hostname}` });
       res.clearCookie(COOKIE_NAMES.REFRESH, { ...clearOptions, domain: `.${hostname}` });
+      res.clearCookie(COOKIE_NAMES.CSRF, { ...csrfClearOptions, domain: `.${hostname}` });
       
       logger.info("Auth cookies cleared successfully");
     } catch (error) {

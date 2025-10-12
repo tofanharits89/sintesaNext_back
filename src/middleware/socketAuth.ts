@@ -8,6 +8,8 @@
 import logger from "../config/logger.js";
 import { verifyAccessToken } from "../utils/jwt.js";
 import { User } from "../models/index.js";
+import { createHash } from "crypto";
+import { sessionCache } from "../modules/auth/services/session/config.js";
 
 type AuthenticatedRequest = any & {
   user?: any;
@@ -112,6 +114,29 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
     if (user.status !== "active") {
       logger.warn(`[Socket Auth] User not active: ${verification.payload.userId} (${user.status})`);
       return next(new Error("User account is not active"));
+    }
+
+    // Enforce single-session via cache mapping
+    try {
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const current = await sessionCache.get(`user_session:${verification.payload.userId}`);
+      if (!current || current !== tokenHash) {
+        logger.warn(
+          `[Socket Auth] Session mapping mismatch for user ${verification.payload.userId}: expected=${current?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
+        );
+        return next(new Error("Session invalidated"));
+      }
+
+      const activeUserId = await sessionCache.get(`token_active:${tokenHash}`);
+      if (!activeUserId || activeUserId !== String(user.id)) {
+        logger.warn(
+          `[Socket Auth] Token not active for user ${verification.payload.userId}: tokenActive=${activeUserId}, user=${user.id}`,
+        );
+        return next(new Error("Session invalidated"));
+      }
+    } catch (e: any) {
+      logger.warn(`[Socket Auth] Session mapping check failed: ${e.message}`);
+      return next(new Error("Authentication failed"));
     }
 
     // Attach user data to request for later use

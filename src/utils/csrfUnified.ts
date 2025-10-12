@@ -7,8 +7,18 @@
 
 import crypto from 'crypto';
 import { Request, Response } from 'express';
-import { sessionCache } from '../services/redisCache.js';
+import { cache } from '../services/cache.js';
 import logger from '../config/logger.js';
+import { COOKIE_NAMES, CookieManager } from '../config/cookies.js';
+import { extractToken } from './jwt.js';
+
+const CSRF_TOKEN_TTL_SECONDS = 8 * 60 * 60; // 8 hours
+
+export interface CsrfIdentifier {
+  key: string;
+  type: 'token' | 'sid';
+  value: string;
+}
 
 /**
  * Generate a secure CSRF token
@@ -17,30 +27,108 @@ export function generateCSRFToken(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
-/**
- * Create a CSRF token for a specific session
- */
-export async function createSessionCSRFToken(sessionId: string, userId?: string): Promise<string> {
-  const token = generateCSRFToken();
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  
-  // Store in Redis with TTL
-  const cacheKey = `csrf:${sessionId}:${userId || 'anonymous'}`;
-  const client = sessionCache.getClient();
-  if (client) {
-    await client.setex(cacheKey, 8 * 60 * 60, tokenHash); // 8 hours
-  } else {
-    // Fallback to regular set if Redis client not available
-    await sessionCache.set(cacheKey, tokenHash, 8 * 60 * 60);
+function hashTokenValue(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function buildCacheKey(identifier: CsrfIdentifier): string {
+  return `csrf:${identifier.key}`;
+}
+
+function maskIdentifier(identifier: CsrfIdentifier): string {
+  return `${identifier.type}:${identifier.value.substring(0, 8)}...`;
+}
+
+function getTokenIdentifierFromHash(tokenHash: string): CsrfIdentifier {
+  return {
+    key: `token:${tokenHash}`,
+    type: 'token',
+    value: tokenHash,
+  };
+}
+
+function getAnonymousIdentifierFromValue(sessionId: string): CsrfIdentifier {
+  return {
+    key: `sid:${sessionId}`,
+    type: 'sid',
+    value: sessionId,
+  };
+}
+
+function getTokenIdentifierFromRequest(req: Request): CsrfIdentifier | null {
+  const rawToken = extractToken(req);
+  if (!rawToken) {
+    return null;
   }
-  
-  logger.debug(`[CSRF] Created token for session ${sessionId}`, {
-    sessionId: sessionId.substring(0, 8) + '...',
-    hasUserId: !!userId,
-    tokenHash: tokenHash.substring(0, 12) + '...'
+
+  const tokenHash = hashTokenValue(rawToken);
+  return getTokenIdentifierFromHash(tokenHash);
+}
+
+function getAnonymousIdentifierFromRequest(req: Request): CsrfIdentifier | null {
+  const sid = req.cookies?.[COOKIE_NAMES.CSRF_SESSION];
+  if (!sid || typeof sid !== 'string') {
+    return null;
+  }
+
+  return getAnonymousIdentifierFromValue(sid);
+}
+
+function ensureAnonymousIdentifier(req: Request, res: Response): CsrfIdentifier {
+  const existing = getAnonymousIdentifierFromRequest(req);
+  if (existing) {
+    return existing;
+  }
+
+  const sessionId = crypto.randomBytes(16).toString('hex');
+  CookieManager.setCSRFSession(res, sessionId);
+  return getAnonymousIdentifierFromValue(sessionId);
+}
+
+export function resolveIdentifierForValidation(req: Request): CsrfIdentifier | null {
+  return getTokenIdentifierFromRequest(req) || getAnonymousIdentifierFromRequest(req);
+}
+
+export function ensureIdentifierForResponse(req: Request, res: Response): CsrfIdentifier {
+  return getTokenIdentifierFromRequest(req) || ensureAnonymousIdentifier(req, res);
+}
+
+export function createTokenIdentifier(tokenHash: string): CsrfIdentifier {
+  return getTokenIdentifierFromHash(tokenHash);
+}
+
+export function createAnonymousIdentifier(sessionId: string): CsrfIdentifier {
+  return getAnonymousIdentifierFromValue(sessionId);
+}
+
+/**
+ * Create a CSRF token for a specific identifier
+ */
+export async function createSessionCSRFToken(identifier: CsrfIdentifier): Promise<string> {
+  const token = generateCSRFToken();
+  const tokenHash = hashTokenValue(token);
+
+  const cacheKey = buildCacheKey(identifier);
+  await cache.set(cacheKey, tokenHash, { ttl: CSRF_TOKEN_TTL_SECONDS });
+
+  logger.debug('[CSRF] Created token', {
+    identifier: maskIdentifier(identifier),
+    tokenHash: tokenHash.substring(0, 12) + '...',
   });
-  
+
   return token;
+}
+
+const HEADER_CANDIDATES = ['x-csrf-token', 'x-xsrf-token'];
+
+function getRequestHeaderToken(req: Request): string | null {
+  for (const header of HEADER_CANDIDATES) {
+    const value = req.headers[header] || req.headers[header.toUpperCase()];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value;
+    }
+  }
+  return null;
 }
 
 /**
@@ -48,67 +136,52 @@ export async function createSessionCSRFToken(sessionId: string, userId?: string)
  */
 export async function validateCSRFToken(
   req: Request,
-  options: { userId?: string; sessionId?: string } = {}
+  identifier: CsrfIdentifier | null = null,
 ): Promise<{ valid: boolean; error?: string }> {
-  const token = req.headers['x-csrf-token'] as string || 
-                req.headers['X-CSRF-Token'] as string ||
-                req.headers['X-XSRF-TOKEN'] as string;
-  
+  const context = identifier || resolveIdentifierForValidation(req);
+
+  if (!context) {
+    return { valid: false, error: 'Missing CSRF session identifier' };
+  }
+
+  const token = getRequestHeaderToken(req);
   if (!token) {
     return { valid: false, error: 'Missing CSRF token in headers' };
   }
-  
-  // Get session identifier
-  const sessionId = options.sessionId || req.sessionID || '';
-  const userId = options.userId || (req as any).user?.id;
-  
-  if (!sessionId) {
-    return { valid: false, error: 'No session found for CSRF validation' };
-  }
-  
-  // Check cache for valid token
-  const cacheKey = `csrf:${sessionId}:${userId || 'anonymous'}`;
-  const client = sessionCache.getClient();
-  const storedHash = client ? await client.get(cacheKey) : await sessionCache.get(cacheKey);
-  
+
+  const cacheKey = buildCacheKey(context);
+  const storedHash = await cache.get(cacheKey);
+
   if (!storedHash) {
-    logger.warn(`[CSRF] No stored token for session`, {
-      sessionId: sessionId.substring(0, 8) + '...',
-      hasUserId: !!userId
+    logger.warn('[CSRF] No stored token for identifier', {
+      identifier: maskIdentifier(context),
     });
     return { valid: false, error: 'CSRF token expired or not found' };
   }
-  
-  // Validate token
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+  const tokenHash = hashTokenValue(token);
   const isValid = tokenHash === storedHash;
-  
+
   if (!isValid) {
-    logger.warn(`[CSRF] Token validation failed`, {
-      sessionId: sessionId.substring(0, 8) + '...',
+    logger.warn('[CSRF] Token validation failed', {
+      identifier: maskIdentifier(context),
       providedHash: tokenHash.substring(0, 12) + '...',
-      storedHash: storedHash.substring(0, 12) + '...'
+      storedHash: storedHash.substring(0, 12) + '...',
     });
   }
-  
+
   return { valid: isValid };
 }
 
 /**
- * Clear CSRF tokens for a session
+ * Clear CSRF tokens for an identifier
  */
-export async function clearSessionCSRF(sessionId: string, userId?: string): Promise<void> {
-  const cacheKey = `csrf:${sessionId}:${userId || 'anonymous'}`;
-  const client = sessionCache.getClient();
-  if (client) {
-    await client.del(cacheKey);
-  } else {
-    await sessionCache.del(cacheKey);
-  }
-  
-  logger.debug(`[CSRF] Cleared token for session`, {
-    sessionId: sessionId.substring(0, 8) + '...',
-    hasUserId: !!userId
+export async function clearSessionCSRF(identifier: CsrfIdentifier): Promise<void> {
+  const cacheKey = buildCacheKey(identifier);
+  await cache.del(cacheKey);
+
+  logger.debug('[CSRF] Cleared token for identifier', {
+    identifier: maskIdentifier(identifier),
   });
 }
 
@@ -127,33 +200,22 @@ export interface CSRFTokenResponse {
 export async function generateCSRFResponse(
   req: Request,
   res: Response,
-  options: { userId?: string } = {}
 ): Promise<CSRFTokenResponse> {
-  const sessionId = req.sessionID || '';
-  const userId = options.userId || (req as any).user?.id;
-  
-  const token = await createSessionCSRFToken(sessionId, userId);
-  const expiresIn = 8 * 60 * 60; // 8 hours in seconds
-  
-  // Set XSRF-TOKEN cookie for frontend compatibility
-  const { getCSRFTokenCookieOptions } = await import('../config/cookies.js');
-  res.cookie('XSRF-TOKEN', token, getCSRFTokenCookieOptions());
-  
-  // Also set a modern cookie with consistent naming
-  res.cookie('csrf-token', token, {
-    ...getCSRFTokenCookieOptions(),
-    httpOnly: false // Allow client access
+  const identifier = ensureIdentifierForResponse(req, res);
+
+  const token = await createSessionCSRFToken(identifier);
+  const expiresIn = CSRF_TOKEN_TTL_SECONDS;
+
+  CookieManager.setCSRFToken(res, token);
+
+  logger.info('[CSRF] Token generated successfully', {
+    identifier: maskIdentifier(identifier),
+    expiresIn,
   });
-  
-  logger.info(`[CSRF] Token generated successfully`, {
-    sessionId: sessionId.substring(0, 8) + '...',
-    hasUserId: !!userId,
-    expiresIn
-  });
-  
+
   return {
     success: true,
     token,
-    expiresIn
+    expiresIn,
   };
 }

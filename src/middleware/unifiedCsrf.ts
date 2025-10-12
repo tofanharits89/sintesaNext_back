@@ -7,7 +7,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import logger from '../config/logger.js';
-import { validateCSRFToken } from '../utils/csrfUnified.js';
+import { resolveIdentifierForValidation, validateCSRFToken } from '../utils/csrfUnified.js';
 
 /**
  * Custom CSRF validation middleware
@@ -24,26 +24,31 @@ export async function unifiedCsrfProtection(
     return next();
   }
   
-  // Get session info
-  const sessionId = req.sessionID || '';
-  const userId = (req as any).user?.id;
-  
-  // Skip if no session (will be handled by auth middleware)
-  if (!sessionId) {
-    logger.debug('[CSRF] Skipping validation - no session found');
-    return next();
+  const identifier = resolveIdentifierForValidation(req);
+  if (!identifier) {
+    logger.warn('[CSRF] Missing CSRF identifier', {
+      method: req.method,
+      path: req.path,
+    });
+
+    res.status(403).json({
+      success: false,
+      message: 'Missing CSRF session',
+      code: 'EBADCSRFTOKEN',
+      error: 'No CSRF session established for request',
+    });
+    return;
   }
   
   try {
     // Validate CSRF token
-    const result = await validateCSRFToken(req, { sessionId, userId });
+    const result = await validateCSRFToken(req, identifier);
     
     if (!result.valid) {
       logger.warn('[CSRF] Validation failed', {
         method: req.method,
         path: req.path,
-        sessionId: sessionId.substring(0, 8) + '...',
-        hasUserId: !!userId,
+        identifier: `${identifier.type}:${identifier.value.substring(0, 8)}...`,
         error: result.error,
         providedHeaders: {
           'x-csrf-token': !!req.headers['x-csrf-token'],
@@ -64,8 +69,7 @@ export async function unifiedCsrfProtection(
     logger.debug('[CSRF] Validation successful', {
       method: req.method,
       path: req.path,
-      sessionId: sessionId.substring(0, 8) + '...',
-      hasUserId: !!userId
+      identifier: `${identifier.type}:${identifier.value.substring(0, 8)}...`,
     });
     
     next();
@@ -75,7 +79,7 @@ export async function unifiedCsrfProtection(
       stack: error.stack,
       method: req.method,
       path: req.path,
-      sessionId: sessionId.substring(0, 8) + '...'
+      identifier: `${identifier.type}:${identifier.value.substring(0, 8)}...`
     });
     
     // In case of error, allow request through (fail open)

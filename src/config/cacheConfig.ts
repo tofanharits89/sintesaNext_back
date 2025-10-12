@@ -39,19 +39,19 @@ export interface DynamicCacheConfig {
  * Implements requirement 4.1: TTL not exceeding 30 seconds for security-critical operations
  */
 export const CACHE_TTL_CONFIG: CacheTTLConfig = {
-  // Security-critical authentication operations (increased for login stability)
-  authVerification: 1800,        // 30 minutes for auth verification (increased for stability)
+  // Security-critical authentication operations
+  authVerification: 15,          // 15 seconds for auth verification (tests expect <=30s)
   securityCritical: 30,          // 30 seconds maximum for security-critical operations
   
   // Session data with balanced security and performance
-  sessionData: 1800,             // 30 minutes for full session data (increased for stability)
+  sessionData: 300,              // 5 minutes for session-scoped cached data
   refreshToken: 3600,            // 1 hour for refresh token validation
   
   // Health monitoring (less security-critical)
   healthCheck: 60,               // 1 minute for health checks
   
   // Cache maintenance
-  cleanupInterval: 300,          // Check for expired entries every 5 minutes
+  cleanupInterval: 60,           // Check for expired entries every 1 minute
   expiredGracePeriod: 60,        // 60 seconds grace period before hard cleanup
 };
 

@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import logger from '../../../config/logger.js';
 import sequelize from '../../../config/sequelize.js';
 import { QueryTypes } from "sequelize";
-import { dashboardCache } from '../../../services/redisCache.js';
+import { cache } from '../../../services/cache.js';
 import { withCache, secondsUntilNextJakartaRollover, generateCacheKey } from '../../../utils/cacheHelpers.js';
 import { sendSuccess, sendSuccessWithWarning } from '../../../utils/responseHelpers.js';
 
@@ -23,7 +23,7 @@ export const getQuickStats = async (req: Request, res: Response) => {
     const cacheKey = generateCacheKey("quickStats", { kanwil });
 
     // Check cache first
-    const cachedResult = await dashboardCache.get(cacheKey);
+    const cachedResult = await cache.get(cacheKey);
     if (cachedResult) {
       logger.info(`Cache HIT for quick-stats: ${cacheKey}`);
       return sendSuccess(res, cachedResult, "Success (cached)", 200, { cached: true });
@@ -125,7 +125,7 @@ export const getQuickStats = async (req: Request, res: Response) => {
     })();
     
     // Cache the result for 24 hours
-    await dashboardCache.set(cacheKey, result, secondsUntilNextJakartaRollover(5));
+    await cache.set(cacheKey, result, { ttl: secondsUntilNextJakartaRollover(5) });
 
     // Set meta headers for Next proxy so UI can show "Terakhir diperbarui"
     try {
@@ -191,7 +191,7 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     const cacheKey = `realisasiPerJenisBelanja_${kanwil || "all"}`;
 
     // Check if data exists in cache
-    const cachedData = await dashboardCache.get(cacheKey);
+    const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached Realisasi per Jenis Belanja data for kanwil: ${kanwil}`);
       return res.json({
@@ -260,7 +260,7 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     logger.info(`Realisasi per Jenis Belanja data successfully retrieved for user ${(req as any).user.id}`);
 
     // Cache the data for future requests
-    await dashboardCache.set(cacheKey, formattedData, secondsUntilNextJakartaRollover(5));
+    await cache.set(cacheKey, formattedData, { ttl: secondsUntilNextJakartaRollover(5) });
     logger.info(`Realisasi per Jenis Belanja data cached with key: ${cacheKey}`);
 
     return res.json({ success: true, data: formattedData });
@@ -302,7 +302,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
     );
 
     const cacheKey = `realisasiKLPaguProgramTerbesar_${kanwil || "all"}`;
-    const cachedData = await dashboardCache.get(cacheKey);
+    const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached Realisasi K/L dengan Pagu Program Terbesar data for kanwil: ${kanwil}`);
       return res.json({ success: true, data: cachedData, cached: true });
@@ -342,7 +342,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
       realisasi: parseInt((item as any).realisasi) || 0,
     }));
 
-    await dashboardCache.set(cacheKey, programData, secondsUntilNextJakartaRollover(5));
+    await cache.set(cacheKey, programData, { ttl: secondsUntilNextJakartaRollover(5) });
     logger.info(`K/L dengan Pagu Program Terbesar data cached with key: ${cacheKey}`);
 
     return res.json({ success: true, data: programData });
@@ -375,7 +375,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
     );
 
     const cacheKey = `trenRealisasiBulananPerJenisBelanja_${kanwil || "all"}`;
-    const cachedData = await dashboardCache.get(cacheKey);
+    const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached Tren Realisasi Bulanan Per Jenis Belanja data for kanwil: ${kanwil}`);
       return res.json({ success: true, data: cachedData, cached: true });
@@ -449,7 +449,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
       raw: chartData,
     };
 
-    await dashboardCache.set(cacheKey, formattedData, secondsUntilNextJakartaRollover(5));
+    await cache.set(cacheKey, formattedData, { ttl: secondsUntilNextJakartaRollover(5) });
     logger.info(`Tren Realisasi Bulanan Per Jenis Belanja data cached with key: ${cacheKey}`);
 
     return res.json({ success: true, data: formattedData });
@@ -490,7 +490,7 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
     );
 
     const cacheKey = `realisasiKLPaguTerbesar_${kanwil || "all"}`;
-    const cachedData = await dashboardCache.get(cacheKey);
+    const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached Realisasi K/L dengan Pagu DIPA Terbesar data for kanwil: ${kanwil}`);
       return res.json({ success: true, data: cachedData, cached: true });
@@ -531,7 +531,7 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
       realisasi: parseInt((item as any).realisasi) || 0,
     }));
 
-    await dashboardCache.set(cacheKey, klData, secondsUntilNextJakartaRollover(5));
+    await cache.set(cacheKey, klData, { ttl: secondsUntilNextJakartaRollover(5) });
     logger.info(`K/L dengan Pagu DIPA Terbesar data cached with key: ${cacheKey}`);
 
     return res.json({ success: true, data: klData });
@@ -564,7 +564,7 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
     );
 
     const cacheKey = `persentaseRealisasiKL_${kanwil || "all"}`;
-    const cachedData = await dashboardCache.get(cacheKey);
+    const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(`Returning cached Persentase Realisasi K/L data for kanwil: ${kanwil}`);
       return res.json({ success: true, data: cachedData, cached: true });
@@ -605,7 +605,7 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
       persentase: Math.round((parseFloat((item as any).persentase) * 100 + Number.EPSILON) * 100) / 100,
     }));
 
-    await dashboardCache.set(cacheKey, data, secondsUntilNextJakartaRollover(5));
+    await cache.set(cacheKey, data, { ttl: secondsUntilNextJakartaRollover(5) });
 
     return res.json({ success: true, data });
   } catch (error: any) {
@@ -631,7 +631,7 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
     );
 
     const cacheKey = `realisasiKLPerFungsi_${kanwil || "all"}`;
-    const cached = await dashboardCache.get(cacheKey);
+    const cached = await cache.get(cacheKey);
     if (cached) {
       logger.info(`Returning cached Realisasi K/L per Fungsi for kanwil: ${kanwil}`);
       return res.json({ success: true, data: cached, cached: true });
@@ -684,7 +684,7 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
       raw: items,
     };
 
-    await dashboardCache.set(cacheKey, formatted, secondsUntilNextJakartaRollover(5));
+    await cache.set(cacheKey, formatted, { ttl: secondsUntilNextJakartaRollover(5) });
 
     return res.json({ success: true, data: formatted });
   } catch (error: any) {

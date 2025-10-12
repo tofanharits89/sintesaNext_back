@@ -29,7 +29,7 @@ router.delete("/:id", authorize("users", "delete"), deleteUser);
 
 // Profile routes (users can update their own profile)
 // Use getMe to fetch fresh user from DB to avoid stale cached req.user and disable caching
-router.get("/profile/me", noCache(), (req: any, res: any, next: any) => (getMe as any)(req, res).catch(next));
+router.get("/profile/me", noCache, (req: any, res: any, next: any) => (getMe as any)(req, res).catch(next));
 router.put("/profile/me", updateProfile);
 
 export default router;

@@ -2,283 +2,95 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Architecture Overview
-
-This is the backend for Sintesa Finance Dashboard, a comprehensive Indonesian government financial management system built with Node.js, TypeScript, Express.js, and MySQL. The system features real-time messaging via Socket.IO, WhatsApp integration, JWT-based authentication with role-based access control, and sophisticated financial data analytics.
-
-### Project Structure
-- **Backend**: `backendNEx/` - Node.js API with TypeScript, Express.js, Socket.IO
-- **Frontend**: `frontendNEx/` - Next.js 15 app (separate repository)
-- **Database**: MySQL with multiple databases (v3_next, monev2025, tkd25)
-- **Cache**: Redis for session storage and performance optimization
-
-### Core Technologies
-- Node.js with TypeScript (ES2022, NodeNext modules)
-- Express.js framework with comprehensive middleware
-- MySQL with Sequelize ORM (multiple database connections)
-- Socket.IO for real-time messaging and notifications
-- JWT-based authentication with device fingerprinting
-- Winston logging with daily rotation
-- Jest testing framework with SWC transformer
-
 ## Development Commands
 
-### Backend Development
-```bash
-# Development with hot reload
-npm run dev                    # Start with tsx watch
-npm run dev:local             # Use .env.local configuration
-npm run dev:monitored         # Start with error monitoring
+### Running the Application
+- `npm run dev` - Start development server with hot reload
+- `npm run dev:local` - Start with .env.local configuration
+- `npm run start` - Start production server from compiled JS
+- `npm run start:monitored` - Start server with error monitoring PowerShell script
 
-# Building & Production
-npm run build                 # TypeScript compilation
-npm run build:prod            # Production webpack build
-npm start                     # Start production server
-npm run start:prod            # Start with secret validation
-npm run start:monitored       # Start with error monitoring
+### Building and Type Checking
+- `npm run build` - Compile TypeScript to JavaScript
+- `npm run typecheck` - Type check without emitting files
+- `npm run lint` - Run ESLint on codebase
+- `npm run lint:fix` - Run ESLint and auto-fix issues
 
-# Code Quality
-npm run lint                  # ESLint check
-npm run lint:fix              # Auto-fix ESLint issues
-npm run typecheck             # TypeScript type checking
-npm run format                # Prettier formatting
-npm run format:check          # Check formatting
-
-# Testing
-npm test                      # Run all tests
-npm run test:auth            # Authentication-specific tests
-npm run test:domains         # Domain module tests
-npm run test:security        # Security-focused tests
-npm run test:unit            # Unit tests for saved queries
-npm run test:integration     # Integration tests
-npm run test:e2e             # End-to-end tests
-npm run test:coverage        # Generate coverage report
-
-# Utilities
-npm run migrate               # Database migrations
-npm run generate:secrets     # Generate JWT secrets
-npm run validate:secrets     # Validate secret configuration
-npm run build-wilayah        # Build administrative region data
-```
-
-## Key Architectural Patterns
-
-### Domain-Driven Design
-The codebase uses domain-driven design with three main domains:
-- **messaging**: Real-time messaging system in `src/domains/messaging/`
-- **socket**: Socket.IO real-time features in `src/domains/socket/`
-- **transfer-daerah**: Regional financial data transfer
-
-### Authentication & Security System
-- **JWT-based auth** with device fingerprinting and session management
-- **Single session enforcement** - one active session per user
-- **Role-based access control** (super_admin, co_admin, kantor_pusat, kanwil_djpb, kppn, lainnya)
-- **Session middleware** in `src/middleware/sessionMiddleware.ts`
-- **Security configuration** in `src/config/security.ts`
-
-### Socket.IO Real-time Architecture
-- **Socket handlers** in `src/socket/socket.handlers.ts`
-- **Auth handler** in `src/domains/socket/services/SocketAuthService.ts`
-- **Middleware integration** for session management
-- **Event-based messaging** for notifications and real-time updates
-
-### Database Architecture
-- **Multi-database setup**: v3_next (primary), monev2025 (monitoring), tkd25 (financial data)
-- **Sequelize ORM** with connection pooling
-- **Migration system** for schema updates
-- **Model definitions** in `src/models/`
-
-### Configuration Management
-- **Environment-first approach** with priority: .env.local > .env.dev > .env
-- **Modular configuration** in `src/config/`
-- **Secret validation** and generation utilities
-- **Production-ready** environment handling
-
-## Development Patterns
-
-### Module Organization
-- **Core**: Express app setup and server initialization
-- **Domains**: Business logic organized by domain (DDD)
-- **Controllers**: Request handlers in `src/controllers/`
-- **Services**: Business logic in `src/services/`
-- **Middleware**: Cross-cutting concerns in `src/middleware/`
-- **Utils**: Shared utilities in `src/utils/`
-
-### Error Handling & Logging
-- **Winston logger** with daily rotation in `src/config/logger.ts`
-- **Global error handler** in `src/middleware/errorHandler.ts`
-- **Structured logging** with request correlation
-- **PowerShell monitoring scripts** for production error tracking
-
-### Testing Strategy
-- **Jest with SWC** for fast TypeScript compilation
-- **Domain-specific test suites** for major features
-- **Integration and E2E tests** for critical paths
-- **Security-focused testing** for authentication and authorization
-
-### Session Management
-- **Database session tracking** with JWT tokens
-- **Redis caching** for performance optimization (not for session storage)
-- **Automatic session cleanup** and timeout management
-- **Session monitoring** and analytics
-
-## Important Files to Understand
-
-- `src/server.ts` - Server initialization and startup logic
-- `src/app.ts` - Express app configuration and middleware setup
-- `src/config/` - All configuration files (auth, database, security, logging)
-- `src/domains/` - Domain-driven design modules (messaging, socket, transfer-daerah)
-- `src/socket/socket.handlers.ts` - Socket.IO initialization and event handling
-- `src/models/Session.ts` - Database session model
-- `src/utils/jwt.ts` - JWT token management utilities
-
-## Environment Configuration
-
-### Development Environment Files
-- `.env.local` - Local development (highest priority)
-- `.env.dev` - Development environment
-- `.env` - Default environment
-
-### Key Environment Variables
-```env
-# Server
-PORT=88
-NODE_ENV=development
-API_PREFIX=/api/v1
-
-# Database (Primary)
-DB_HOST=localhost
-DB_PORT=3306
-DB_NAME=v3_next
-DB_USER=username
-DB_PASSWORD=password
-
-# Additional Databases
-MONEV_DB_NAME=monev2025
-TKD25_DB_NAME=tkd25
-
-# Authentication
-JWT_SECRET=your-secret-key
-JWT_EXPIRES_IN=24h
-SESSION_SECRET=session-secret
-
-# External Services
-REDIS_URL=redis://localhost:6379
-FRONTEND_URL=http://localhost:3000
-```
-
-## Common Development Tasks
+### Testing
+- `npm test` - Run Jest tests with experimental VM modules
+- `npm run test:auth` - Run authentication-specific tests
+- `npm run test:unit` - Run unit tests for saved query components
+- `npm run test:integration` - Run saved query integration tests
+- `npm run test:e2e` - Run end-to-end saved query tests
+- `npm run test:coverage` - Run tests with coverage reporting
 
 ### Database Operations
-```bash
-# Run migrations
-npm run migrate
+- `npm run migrate` - Run database migrations
+- `npm run validate:secrets` - Validate environment secrets
+- `npm run generate:secrets` - Generate new environment secrets
 
-# Test database connection
-npm run migrate
+## Architecture Overview
 
-# Build administrative data
-npm run build-wilayah
-```
+### Core Structure
+This is a Node.js/Express backend using TypeScript with the following key architectural patterns:
 
-### Security Management
-```bash
-# Generate new secrets
-npm run generate:secrets
+**Database Layer**: Sequelize ORM with MySQL for production, SQLite in-memory for tests
+- Models in `src/models/` with proper associations and cascades
+- Multiple database configurations (main, analytics, monev2025, TKD25)
+- Connection pooling and timezone configuration
 
-# Validate secret configuration
-npm run validate:secrets
+**Authentication & Security**:
+- JWT-based authentication with refresh tokens
+- CSRF protection using unified middleware
+- Redis-backed session management
+- Comprehensive security headers (Helmet, CSP)
+- Rate limiting with Redis storage (stricter limits for auth endpoints)
 
-# Run security tests
-npm run test:security
-```
+**Middleware Stack**:
+- Security-first approach with input sanitization
+- Compression middleware for response optimization
+- Request ID tracking and duration monitoring
+- Winston logging with daily rotation
+- Cache middleware (static and API caching with ETags)
 
-### Error Monitoring
-```powershell
-# Start monitoring in production
-.\scripts\monitor-errors.ps1
+**Socket.IO Integration**:
+- Real-time messaging system
+- User presence tracking
+- Conversation management
+- Notification delivery
 
-# Monitor with custom interval
-.\scripts\monitor-errors.ps1 -Interval 30
-```
+### Key Services
+- **Redis Cache**: Session storage, rate limiting, and general caching
+- **Messaging**: Real-time chat with conversation participants
+- **Notifications**: System notifications with read tracking
+- **Saved Queries**: User-saved database queries with scoping
+- **Analytics**: Data analytics and reporting features
+- **WhatsApp Integration**: WhatsApp Web.js integration
 
-## Performance Considerations
+### Environment Configuration
+Environment variables are loaded with priority: `.env.local` > `.env.dev` > `.env`. The application uses:
 
-- **Redis caching** for sessions and frequently accessed data
-- **Database connection pooling** for efficient database access
-- **Response compression** with gzip
-- **ETag support** for conditional requests
-- **Query optimization** for financial data reporting
+- Port 88 by default (configurable via PORT)
+- API prefix `/api/v1` (configurable via API_PREFIX)
+- Support for both versioned and unversioned auth routes for frontend compatibility
 
-## Security Features
+### Testing Strategy
+- Uses Jest with SWC transform for fast TypeScript compilation
+- SQLite in-memory database for isolated test runs
+- Test-specific middleware configurations (CSRF disabled, caching disabled)
+- Separate test suites for unit, integration, and e2e testing
 
-- **CSRF protection** with token validation
-- **Rate limiting** for API endpoints
-- **Input validation** with express-validator
-- **SQL injection prevention** via Sequelize ORM
-- **XSS protection** with security headers
-- **Device fingerprinting** for session security
+### Security Features
+- Input sanitization middleware for XSS prevention
+- IP blocking middleware
+- Comprehensive security headers and CSP
+- Token versioning and session management
+- Rate limiting with tiered restrictions (stricter for auth)
 
-## API Patterns
+## Important Notes
 
-### Standard Response Format
-```json
-{
-  "success": true,
-  "data": {},
-  "message": "Operation successful",
-  "timestamp": "2025-01-01T00:00:00.000Z"
-}
-```
-
-### Authentication Headers
-```http
-Authorization: Bearer <jwt-token>
-X-CSRF-Token: <csrf-token>
-Content-Type: application/json
-```
-
-### Socket Events
-- `notification:new` - Real-time notifications
-- `message:received` - New message delivery
-- `session:expired` - Session expiration events
-- `user:online` - User presence updates
-
-## Testing Guidelines
-
-### Running Specific Tests
-```bash
-# Authentication tests only
-npm run test:auth
-
-# Domain module tests
-npm run test:domains
-
-# Security-focused tests
-npm run test:security
-
-# Coverage for saved queries
-npm run test:coverage
-```
-
-### Test Structure
-- Unit tests: `**/*.test.ts` or `**/*.spec.ts`
-- Integration tests: `**/Integration*.test.ts`
-- E2E tests: `**/E2E*.test.ts`
-- Test files excluded from TypeScript compilation
-
-## Deployment Notes
-
-### Production Checklist
-- Environment variables configured and validated
-- Database migrations applied
-- Redis server running and accessible
-- JWT secrets generated and secure
-- SSL certificates configured
-- Monitoring scripts deployed
-- Log rotation configured
-
-### Docker Support
-- Dockerfile for containerization
-- Support for development and production builds
-- Environment-based configuration
+- The application uses ES modules (`"type": "module"` in package.json)
+- All imports use `.js` extensions due to TypeScript compilation
+- Environment variables must be loaded before any other imports (handled in server.ts)
+- Database connections are established before server starts
+- Graceful shutdown handling for all services

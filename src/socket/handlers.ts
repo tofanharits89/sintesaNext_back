@@ -9,6 +9,7 @@ import { Server, Socket } from "socket.io";
 import logger from "../config/logger.js";
 import { SOCKET_EVENTS } from "../types/socket-events.js";
 import { SessionService } from "../modules/auth/services/session.service.js";
+import { getBlockStatus } from "../middleware/ipBlocker.js";
 
 type AuthenticatedSocket = Socket & {
   user: {
@@ -28,7 +29,25 @@ const conversationRooms = new Map<string, Set<string>>(); // conversationId -> S
  */
 const authMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
   try {
-    const token = socket.handshake.auth.token;
+    // Prefer token from handshake auth, otherwise fall back to Authorization header or cookies
+    let token: string | null = socket.handshake?.auth?.token || null;
+
+    if (!token) {
+      try {
+        const { extractAuthToken } = await import('../middleware/socketAuth.js');
+        // Build a minimal req-like object for the extractor
+        const reqLike: any = {
+          headers: socket.handshake?.headers || {},
+          auth: { token: socket.handshake?.auth?.token },
+        };
+        token = extractAuthToken(reqLike);
+        if (token) {
+          logger.debug('[Socket Auth] Token extracted via fallback (header/cookie)');
+        }
+      } catch (e) {
+        // If import fails, continue without fallback (should not happen)
+      }
+    }
     
     if (!token) {
       return next(new Error("Authentication required"));
@@ -80,6 +99,37 @@ const rateLimitMiddleware = (socket: Socket, next: (err?: Error) => void) => {
   
   (socket as any)._lastActivity = now;
   next();
+};
+
+/**
+ * Middleware to block connections from IPs currently blocked by the backend
+ */
+const ipBlockMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
+  try {
+    const ipHeader = (socket.handshake.headers['x-forwarded-for'] as string) || '';
+    const forwardedIp = typeof ipHeader === 'string' ? ipHeader.split(',')[0].trim() : '';
+    const socketIp = forwardedIp || (socket.handshake.address as any) || (socket as any).request?.socket?.remoteAddress || 'unknown';
+
+    const status = await getBlockStatus(socketIp);
+    if (status.blocked) {
+      const expiresAt = status.expiresAt || Date.now() + 3600 * 1000;
+      const expiresIn = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      logger.warn(`[Socket] Blocked IP attempted WS connect: ${socketIp}`, { expiresIn });
+      const err: any = new Error('IP_BLOCKED');
+      err.data = {
+        code: 'IP_BLOCKED',
+        error: 'Access temporarily blocked due to suspicious activity',
+        expiresAt,
+        expiresIn,
+      };
+      return next(err);
+    }
+    return next();
+  } catch (e) {
+    // On error, be safe and block the connection
+    const err: any = new Error('IP_BLOCK_CHECK_FAILED');
+    return next(err);
+  }
 };
 
 /**
@@ -342,6 +392,7 @@ export function setupSocketHandlers(io: Server) {
   logger.info("Setting up simplified socket handlers with middleware");
   
   // Apply global middleware
+  io.use(ipBlockMiddleware);
   io.use(authMiddleware);
   io.use(rateLimitMiddleware);
   

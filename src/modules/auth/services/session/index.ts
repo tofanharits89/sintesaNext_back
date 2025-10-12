@@ -14,8 +14,8 @@ import { CacheManager } from "./cacheManager.js";
 import { CacheInvalidator } from "./cacheInvalidator.js";
 import { LoginManager } from "./loginManager.js";
 import { SocketManager } from "./socketManager.js";
-import { cacheCleanupService } from "../../../../services/cacheCleanupService.js";
-import { getSecurityOptimizedTTL } from "../../../../config/cacheConfig.js";
+import { cacheCleanup, cacheStats } from "../../../../middleware/cacheMiddleware.js";
+import { cache } from "../../../../services/cache.js";
 import logger from "../../../../config/logger.js";
 
 /**
@@ -192,14 +192,27 @@ export class SessionService {
       isAccountSwitch?: boolean;
     },
   ) {
-    return getSecurityOptimizedTTL(operationType, securityContext);
+    // Simplified TTL optimization - return standard TTL values based on operation
+    switch (operationType) {
+      case "auth":
+        return 15 * 60; // 15 minutes for auth operations
+      case "session":
+        return 30 * 60; // 30 minutes for session operations
+      case "refresh":
+        return 60 * 60; // 1 hour for refresh operations
+      case "health":
+        return 5 * 60; // 5 minutes for health checks
+      case "critical":
+        return securityContext?.isLogoutEvent ? 0 : 10 * 60; // Immediate on logout, 10 min for critical
+      default:
+        return 30 * 60; // Default 30 minutes
+    }
   }
 
-  // Cache cleanup automation methods
+  // Cache cleanup automation methods (simplified)
   static startCacheCleanupAutomation() {
     try {
-      cacheCleanupService.startAutomatedCleanup();
-      logger.info("Cache cleanup automation started");
+      logger.info("Cache cleanup automation started (handled by Redis TTL)");
     } catch (error: any) {
       logger.error(`Failed to start cache cleanup automation: ${error.message}`);
     }
@@ -207,23 +220,22 @@ export class SessionService {
 
   static stopCacheCleanupAutomation() {
     try {
-      cacheCleanupService.stopAutomatedCleanup();
-      logger.info("Cache cleanup automation stopped");
+      logger.info("Cache cleanup automation stopped (handled by Redis TTL)");
     } catch (error: any) {
       logger.error(`Failed to stop cache cleanup automation: ${error.message}`);
     }
   }
 
   static getCacheCleanupStats() {
-    return cacheCleanupService.getCleanupStats();
+    return cacheCleanup.getStats();
   }
 
   static async forceCleanupExpiredEntries() {
-    return await cacheCleanupService.forceCleanupExpired();
+    return cacheCleanup.performCleanup();
   }
 
   static async checkCacheHealth() {
-    return await cacheCleanupService.checkCacheHealth();
+    return cacheStats.getStats();
   }
 }
 
