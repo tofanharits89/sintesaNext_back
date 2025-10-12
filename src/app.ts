@@ -35,12 +35,14 @@ import {
 } from "./middleware/securityHeaders.js";
 import { inputSanitizationMiddleware } from "./middleware/inputSanitizationMiddleware.js";
 import { createUnifiedCsrfMiddleware } from "./middleware/unifiedCsrf.js";
+import { authenticate } from "./middleware/auth.js";
+import { requireAdmin } from "./middleware/auth.js";
 
 // Import routes
 import authRoutes from "./routes/authRoutes.js";
 import authHealthRoutes from "./routes/auth-health.js";
 import healthRoutes from "./routes/health.js";
-import phase1HealthRoutes from "./routes/healthRoutes.js";
+import diagnosticsRoutes from "./routes/diagnostics.routes.js"; // New diagnostics routes
 import userRoutes from "./routes/userRoutes.js";
 import messagingRoutes from "./routes/messagingRoutes.js";
 import analyticsRoutes from "./routes/analytics.js";
@@ -339,8 +341,12 @@ function createApp(
 
   // API Routes
   try {
+    // Public health check - no auth required
     app.use(`${API_PREFIX}/health`, healthRoutes);
-    app.use(`${API_PREFIX}/health`, phase1HealthRoutes);
+
+    // Admin-only diagnostic routes
+    app.use(`${API_PREFIX}/admin/diagnostics`, authenticate, requireAdmin, diagnosticsRoutes);
+
     // Apply extra security headers to auth routes
     app.use(`${API_PREFIX}/auth`, authSecurityHeaders, authHealthRoutes);
     app.use(`${API_PREFIX}/auth`, authSecurityHeaders, authRoutes);
