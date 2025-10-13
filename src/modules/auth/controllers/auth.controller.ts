@@ -29,15 +29,23 @@ import {
  */
 export const login = async (req: Request, res: Response) => {
   try {
-    const { username, password, rememberMe } = req.body || {};
+    const { username, password, rememberMe, captcha, expectedCaptcha } = req.body || {};
 
     if (!username || !password) {
       throw new ValidationError("Username and password are required");
     }
 
+    // Validate captcha (non-breaking - allow if captcha fields are missing)
+    if (captcha !== undefined && expectedCaptcha !== undefined) {
+      if (captcha !== expectedCaptcha) {
+        logger.warn(`Invalid captcha for user: ${username} from IP: ${req.ip}`);
+        throw new ValidationError("Captcha tidak valid");
+      }
+    }
+
     // Find user and verify password
-    const user = await User.findOne({ 
-      where: { username, status: "active" } 
+    const user = await User.findOne({
+      where: { username, status: "active" },
     });
 
     if (!user) {
@@ -109,17 +117,28 @@ export const login = async (req: Request, res: Response) => {
 
       // Record login history
       try {
-        logger.info(`[LoginHistory] Attempting to record login history for user: ${user.id}, IP: ${sessionIp || req.ip}`);
-        const result = await LoginHistoryService.recordLogin(user.id, sessionIp || req.ip, req.headers["user-agent"]);
-        logger.info(`[LoginHistory] ✅ Login history recorded successfully for user: ${user.id}, record ID: ${result.id}`);
+        logger.info(
+          `[LoginHistory] Attempting to record login history for user: ${user.id}, IP: ${sessionIp || req.ip}`,
+        );
+        const result = await LoginHistoryService.recordLogin(
+          user.id,
+          sessionIp || req.ip,
+          req.headers["user-agent"],
+        );
+        logger.info(
+          `[LoginHistory] ✅ Login history recorded successfully for user: ${user.id}, record ID: ${result.id}`,
+        );
       } catch (error: any) {
-        logger.error(`[LoginHistory] ❌ Failed to record login history for user ${user.id}:`, error);
+        logger.error(
+          `[LoginHistory] ❌ Failed to record login history for user ${user.id}:`,
+          error,
+        );
         logger.error(`[LoginHistory] Error details:`, {
           userId: user.id,
           sessionIp: sessionIp || req.ip,
           userAgent: req.headers["user-agent"],
           errorMessage: error.message,
-          errorStack: error.stack
+          errorStack: error.stack,
         });
         // Don't fail login if history recording fails
       }
@@ -127,7 +146,11 @@ export const login = async (req: Request, res: Response) => {
       // Set active session mapping in cache for single-session enforcement (no DB read on requests)
       try {
         await sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL);
-        await sessionCache.set(`user_refresh:${user.id}`, refreshTokenHash, roleConfig.refreshTokenTTL);
+        await sessionCache.set(
+          `user_refresh:${user.id}`,
+          refreshTokenHash,
+          roleConfig.refreshTokenTTL,
+        );
         await sessionCache.set(`token_active:${tokenHash}`, user.id, roleConfig.accessTokenTTL);
 
         if (previousTokenHash && previousTokenHash !== tokenHash) {
@@ -150,7 +173,9 @@ export const login = async (req: Request, res: Response) => {
       try {
         await clearSessionCSRF(createAnonymousIdentifier(anonymousCsrfId));
       } catch (csrfAnonClearErr: any) {
-        logger.warn(`Failed to clear anonymous CSRF token during login for user ${user.id}: ${csrfAnonClearErr.message}`);
+        logger.warn(
+          `Failed to clear anonymous CSRF token during login for user ${user.id}: ${csrfAnonClearErr.message}`,
+        );
       }
     }
 
@@ -163,14 +188,16 @@ export const login = async (req: Request, res: Response) => {
       try {
         await clearSessionCSRF(createTokenIdentifier(previousTokenHash));
       } catch (csrfClearErr: any) {
-        logger.warn(`Failed to clear previous CSRF token for user ${user.id}: ${csrfClearErr.message}`);
+        logger.warn(
+          `Failed to clear previous CSRF token for user ${user.id}: ${csrfClearErr.message}`,
+        );
       }
     }
 
     logger.info(`Login successful for user: ${username}`);
 
     // Reduce PII in logs; keep minimal context at debug level
-    logger.debug('Login user', { userId: user.id, role: user.role });
+    logger.debug("Login user", { userId: user.id, role: user.role });
 
     const userResponse = {
       id: user.id,
@@ -187,12 +214,16 @@ export const login = async (req: Request, res: Response) => {
       createdAt: user.created_at,
     };
 
-    logger.debug('Login response built', { userId: user.id, role: user.role });
+    logger.debug("Login response built", { userId: user.id, role: user.role });
 
-    return sendSuccess(res, {
-      user: userResponse,
-      csrfToken,
-    }, "Login successful");
+    return sendSuccess(
+      res,
+      {
+        user: userResponse,
+        csrfToken,
+      },
+      "Login successful",
+    );
   } catch (error: any) {
     if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;
@@ -222,15 +253,19 @@ export const logout = async (req: Request, res: Response) => {
           {
             where: {
               token_hash: token,
-              is_active: true
-            }
-          }
+              is_active: true,
+            },
+          },
         );
 
         if (deactivatedCount[0] > 0) {
-          logger.info(`Session invalidated for user: ${userId}, sessions deactivated: ${deactivatedCount[0]}`);
+          logger.info(
+            `Session invalidated for user: ${userId}, sessions deactivated: ${deactivatedCount[0]}`,
+          );
         } else {
-          logger.warn(`No active session found for token during logout: ${token.substring(0, 12)}...`);
+          logger.warn(
+            `No active session found for token during logout: ${token.substring(0, 12)}...`,
+          );
         }
       } catch (error: any) {
         logger.error(`Failed to invalidate session: ${error.message}`);
@@ -246,7 +281,9 @@ export const logout = async (req: Request, res: Response) => {
       try {
         await clearSessionCSRF(createTokenIdentifier(token));
       } catch (csrfErr: any) {
-        logger.warn(`Failed to clear CSRF token for session hash ${token.slice(0, 12)}...: ${csrfErr.message}`);
+        logger.warn(
+          `Failed to clear CSRF token for session hash ${token.slice(0, 12)}...: ${csrfErr.message}`,
+        );
       }
     }
 
@@ -280,9 +317,7 @@ export const logout = async (req: Request, res: Response) => {
           await sessionCache.del(`user_session:${userId}`);
           await sessionCache.del(`user_refresh:${userId}`);
         } catch (e: any) {
-          logger.warn(
-            `Failed to clear user_session mapping for ${userId}: ${e.message}`,
-          );
+          logger.warn(`Failed to clear user_session mapping for ${userId}: ${e.message}`);
         }
       } else {
         logger.debug(
@@ -311,7 +346,7 @@ export const logout = async (req: Request, res: Response) => {
     return sendSuccess(res, {}, "Logout successful");
   } catch (error: any) {
     logger.error("Logout failed:", error);
-    
+
     // Still clear cookies even if logout fails
     CookieManager.clearAuthCookies(res);
     return sendSuccess(res, {}, "Logout completed");
@@ -325,17 +360,17 @@ export const logout = async (req: Request, res: Response) => {
 export const refreshToken = async (req: Request, res: Response) => {
   try {
     const refreshToken = req.cookies?.refresh_token;
-    
+
     if (!refreshToken) {
       throw new AuthenticationError("Refresh token is required");
     }
 
     // Verify refresh token
     const { payload } = await verifyRefreshToken(refreshToken);
-    
+
     // Get user from database
-    const user = await User.findOne({ 
-      where: { id: payload.userId, status: "active" } 
+    const user = await User.findOne({
+      where: { id: payload.userId, status: "active" },
     });
 
     if (!user) {
@@ -361,7 +396,7 @@ export const refreshToken = async (req: Request, res: Response) => {
       const currentRefresh = await sessionCache.get(`user_refresh:${user.id}`);
       if (!currentRefresh || currentRefresh !== refreshHashRaw) {
         logger.warn(
-          `[Auth Refresh] Refresh mapping mismatch for user ${user.id}: expected=${(currentRefresh || "null").toString().slice(0,12)}..., got=${refreshHashRaw.slice(0,12)}...`,
+          `[Auth Refresh] Refresh mapping mismatch for user ${user.id}: expected=${(currentRefresh || "null").toString().slice(0, 12)}..., got=${refreshHashRaw.slice(0, 12)}...`,
         );
         throw new AuthenticationError("Session invalidated");
       }
@@ -408,7 +443,10 @@ export const refreshToken = async (req: Request, res: Response) => {
     });
 
     const newAccessHash = crypto.createHash("sha256").update(accessToken.token).digest("hex");
-    const newRefreshHash = crypto.createHash("sha256").update(rotatedRefreshToken.token).digest("hex");
+    const newRefreshHash = crypto
+      .createHash("sha256")
+      .update(rotatedRefreshToken.token)
+      .digest("hex");
 
     try {
       await Session.update(
@@ -417,10 +455,12 @@ export const refreshToken = async (req: Request, res: Response) => {
           refresh_token_hash: newRefreshHash,
           last_activity: new Date(),
         },
-        { where: { id: activeSessionRecord.id } }
+        { where: { id: activeSessionRecord.id } },
       );
     } catch (updateErr: any) {
-      logger.error(`Failed to update session during refresh for user ${user.id}: ${updateErr.message}`);
+      logger.error(
+        `Failed to update session during refresh for user ${user.id}: ${updateErr.message}`,
+      );
       throw new AuthenticationError("Session update failed");
     }
 
@@ -440,7 +480,7 @@ export const refreshToken = async (req: Request, res: Response) => {
           await clearSessionCSRF(createTokenIdentifier(previousAccessHash));
         } catch (csrfClearErr: any) {
           logger.debug(
-            `Failed to clear previous CSRF token for user ${user.id}: ${csrfClearErr.message}`
+            `Failed to clear previous CSRF token for user ${user.id}: ${csrfClearErr.message}`,
           );
         }
       }
@@ -481,7 +521,7 @@ export const refreshToken = async (req: Request, res: Response) => {
 export const getMe = async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
-    
+
     if (!user) {
       throw new AuthenticationError("User not found");
     }
@@ -496,7 +536,7 @@ export const getMe = async (req: Request, res: Response) => {
     }
 
     // Reduce PII in logs; keep minimal context at debug level
-    logger.debug('[Profile Debug] user', { userId: userData.id, role: userData.role });
+    logger.debug("[Profile Debug] user", { userId: userData.id, role: userData.role });
 
     // Create consistent user response object
     const userResponse = {
@@ -514,7 +554,7 @@ export const getMe = async (req: Request, res: Response) => {
       createdAt: userData.created_at,
     };
 
-    logger.debug('[Profile Debug] response built', { userId: userData.id, role: userData.role });
+    logger.debug("[Profile Debug] response built", { userId: userData.id, role: userData.role });
 
     // Return user data wrapped in 'user' property to match login endpoint format
     return sendSuccess(res, { user: userResponse });
@@ -536,7 +576,7 @@ export const validateSession = async (req: Request, res: Response) => {
     const user = (req as any).user;
     const tokenHash = (req as any).tokenHash as string | undefined;
 
-    const includeParam = String((req.query?.include ?? "")).toLowerCase();
+    const includeParam = String(req.query?.include ?? "").toLowerCase();
     const includeUser = includeParam === "user" || includeParam === "1" || includeParam === "true";
 
     if (!user) {
@@ -555,7 +595,8 @@ export const validateSession = async (req: Request, res: Response) => {
         const currentMap = await sessionCache.get(`user_session:${user.id}`);
         if (
           activeUserId === String(user.id) &&
-          typeof currentMap === "string" && currentMap === tokenHash
+          typeof currentMap === "string" &&
+          currentMap === tokenHash
         ) {
           isValid = true; // both mappings agree → session active
         }
@@ -573,9 +614,7 @@ export const validateSession = async (req: Request, res: Response) => {
         });
 
         if (!activeSession) {
-          logger.warn(
-            `Session validation failed: No active session found for user ${user.id}`,
-          );
+          logger.warn(`Session validation failed: No active session found for user ${user.id}`);
           return sendSuccess(res, {
             valid: false,
             user: null,
@@ -585,10 +624,7 @@ export const validateSession = async (req: Request, res: Response) => {
 
         // Update last activity only when we had to hit DB (keep light on happy path)
         await import("../../../models/index.js").then(async ({ Session }) => {
-          await Session.update(
-            { last_activity: new Date() },
-            { where: { id: activeSession.id } },
-          );
+          await Session.update({ last_activity: new Date() }, { where: { id: activeSession.id } });
         });
 
         isValid = true;
