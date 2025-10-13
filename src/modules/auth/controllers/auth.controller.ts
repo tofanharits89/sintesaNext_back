@@ -14,6 +14,7 @@ import { User } from "../../../models/index.js";
 import { comparePassword } from "../../../utils/password.js";
 import crypto from "crypto";
 import { sessionCache } from "../services/session/config.js";
+import { LoginHistoryService } from "../services/login-history.service.js";
 import {
   createSessionCSRFToken,
   createTokenIdentifier,
@@ -105,6 +106,23 @@ export const login = async (req: Request, res: Response) => {
       });
 
       logger.info(`Session created for user: ${user.id}, expires: ${expiresAt.toISOString()}`);
+
+      // Record login history
+      try {
+        logger.info(`[LoginHistory] Attempting to record login history for user: ${user.id}, IP: ${sessionIp || req.ip}`);
+        const result = await LoginHistoryService.recordLogin(user.id, sessionIp || req.ip, req.headers["user-agent"]);
+        logger.info(`[LoginHistory] ✅ Login history recorded successfully for user: ${user.id}, record ID: ${result.id}`);
+      } catch (error: any) {
+        logger.error(`[LoginHistory] ❌ Failed to record login history for user ${user.id}:`, error);
+        logger.error(`[LoginHistory] Error details:`, {
+          userId: user.id,
+          sessionIp: sessionIp || req.ip,
+          userAgent: req.headers["user-agent"],
+          errorMessage: error.message,
+          errorStack: error.stack
+        });
+        // Don't fail login if history recording fails
+      }
 
       // Set active session mapping in cache for single-session enforcement (no DB read on requests)
       try {
