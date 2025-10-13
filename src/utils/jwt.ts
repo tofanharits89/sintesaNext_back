@@ -146,7 +146,7 @@ export async function verifyAccessToken(token: string): Promise<{
     return { valid: true, payload };
   } catch (error: any) {
     if (error instanceof JWTError) throw error;
-    
+
     let code = 'INVALID';
     if (error.name === "TokenExpiredError") code = 'EXPIRED';
     if (error.name === "JsonWebTokenError") code = 'MALFORMED';
