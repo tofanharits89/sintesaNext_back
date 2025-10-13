@@ -169,21 +169,8 @@ export const login = async (req: Request, res: Response) => {
 
     logger.info(`Login successful for user: ${username}`);
 
-    // Debug: Log the complete user object to check what fields are available
-    logger.info(`[Login Debug] Complete user object from DB:`, {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      limit_kode_ba: user.limit_kode_ba,
-      kd_kanwil: user.kd_kanwil,
-      nm_kanwil: user.nm_kanwil,
-      kd_kppn: user.kd_kppn,
-      nm_kppn: user.nm_kppn,
-      status: user.status,
-      created_at: user.created_at,
-    });
+    // Reduce PII in logs; keep minimal context at debug level
+    logger.debug('Login user', { userId: user.id, role: user.role });
 
     const userResponse = {
       id: user.id,
@@ -200,7 +187,7 @@ export const login = async (req: Request, res: Response) => {
       createdAt: user.created_at,
     };
 
-    logger.info(`[Login Debug] User response being sent:`, userResponse);
+    logger.debug('Login response built', { userId: user.id, role: user.role });
 
     return sendSuccess(res, {
       user: userResponse,
@@ -508,21 +495,8 @@ export const getMe = async (req: Request, res: Response) => {
       throw new AuthenticationError("User not found or inactive");
     }
 
-    // Debug: Log the user profile data
-    logger.info(`[Profile Debug] User profile data:`, {
-      id: userData.id,
-      username: userData.username,
-      name: userData.name,
-      email: userData.email,
-      role: userData.role,
-      limit_kode_ba: userData.limit_kode_ba,
-      kd_kanwil: userData.kd_kanwil,
-      nm_kanwil: userData.nm_kanwil,
-      kd_kppn: userData.kd_kppn,
-      nm_kppn: userData.nm_kppn,
-      status: userData.status,
-      created_at: userData.created_at,
-    });
+    // Reduce PII in logs; keep minimal context at debug level
+    logger.debug('[Profile Debug] user', { userId: userData.id, role: userData.role });
 
     // Create consistent user response object
     const userResponse = {
@@ -540,7 +514,7 @@ export const getMe = async (req: Request, res: Response) => {
       createdAt: userData.created_at,
     };
 
-    logger.info(`[Profile Debug] User profile response being sent:`, userResponse);
+    logger.debug('[Profile Debug] response built', { userId: userData.id, role: userData.role });
 
     // Return user data wrapped in 'user' property to match login endpoint format
     return sendSuccess(res, { user: userResponse });
