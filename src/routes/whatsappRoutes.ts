@@ -12,8 +12,10 @@ import XLSX from "xlsx";
 
 const router = express.Router();
 
-// Ensure WhatsApp client starts
-initWhatsAppClient();
+// Ensure WhatsApp client starts (async initialization with error handling)
+initWhatsAppClient().catch((err) => {
+  console.error('[WhatsApp Routes] Failed to initialize WhatsApp client:', err);
+});
 
 // Protect all WhatsApp routes
 router.use(authenticate);

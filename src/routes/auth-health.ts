@@ -7,7 +7,7 @@
 import express from "express";
 import jwt from "jsonwebtoken";
 import { authenticate } from "../middleware/auth.js";
-import { verifyAccessToken as validateToken } from "../utils/jwt.js";
+import { validateAccessToken } from "../utils/jwt.js";
 import { healthCache } from "../middleware/cacheMiddleware.js";
 
 import { SessionService } from "../services/sessionService.js";
@@ -93,9 +93,14 @@ router.get("/status", authenticate, async (req: any, res: any) => {
     }
 
     // Verify quickly and then confirm via session service with device fingerprint to avoid stale claims
-    const quickValidation = await validateToken(token);
-    if (!(quickValidation as any).valid) {
-      return res.status(401).json({ success: false, error: "Invalid authentication token" });
+    const quickValidation = await validateAccessToken(token);
+    if (!quickValidation.valid) {
+      return res.status(401).json({ 
+        success: false, 
+        error: "Invalid authentication token",
+        details: quickValidation.error,
+        errorType: quickValidation.errorType
+      });
     }
 
     const device = { fingerprint: undefined, userAgent: req.headers['user-agent'] || '' };
@@ -142,7 +147,7 @@ router.post("/validate-token", async (req: any, res: any) => {
       return res.status(400).json({ success: false, error: "Token is required" });
     }
 
-    const validation = await validateToken(token);
+    const validation = await validateAccessToken(token);
     const response: any = { valid: validation.valid, timestamp: new Date().toISOString() };
 
     if (validation.valid) {
@@ -160,8 +165,8 @@ router.post("/validate-token", async (req: any, res: any) => {
         username: payload.username,
       };
     } else {
-      response.error = (validation as any).error;
-      (response as any).errorType = (validation as any).errorType;
+      response.error = validation.error;
+      response.errorType = validation.errorType;
     }
 
     res.status(200).json({ success: true, data: response });
