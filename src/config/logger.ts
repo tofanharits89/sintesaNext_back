@@ -51,11 +51,45 @@ const devConsoleFormat = winston.format.combine(
   }),
 );
 
+// Redact sensitive fields in structured logs (applies to file transports)
+const redact = winston.format((info) => {
+  // keys are compared case-insensitively
+  const sensitiveKeys = [
+    'authorization',
+    'cookie',
+    'set-cookie',
+    'accesstoken',
+    'refreshtoken',
+    'password',
+    'email',
+  ];
+
+  const scrub = (obj: any): any => {
+    if (!obj || typeof obj !== 'object') return obj;
+    for (const k of Object.keys(obj)) {
+      const lower = k.toLowerCase();
+      if (sensitiveKeys.includes(lower)) {
+        obj[k] = '[REDACTED]';
+      } else if (obj[k] && typeof obj[k] === 'object') {
+        obj[k] = scrub(obj[k]);
+      }
+    }
+    return obj;
+  };
+
+  // winston.format.metadata stores extra fields under info.metadata
+  if ((info as any).metadata) {
+    (info as any).metadata = scrub({ ...(info as any).metadata });
+  }
+  return info;
+});
+
 // Define structured JSON format for files (better for parsing/monitoring)
 const fileFormat = winston.format.combine(
   winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss:ms" }),
   winston.format.errors({ stack: true }), // Capture full stack traces
   winston.format.metadata({ fillExcept: ['message', 'level', 'timestamp', 'label'] }),
+  redact(), // redact sensitive fields before serializing
   winston.format.json(), // Structured JSON format
 );
 

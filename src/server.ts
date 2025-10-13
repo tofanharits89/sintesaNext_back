@@ -197,30 +197,21 @@ const initializeApp = async () => {
     });
     
     server.on('listening', () => {
-      logger.info(`Server is running on port ${serverPort}`);
-      logger.info(`API available at http://localhost:${serverPort}${API_PREFIX}`);
-      logger.info(`WebSocket server is ready`);
-      logger.info(`Environment: ${NODE_ENV}`);
-      logger.info(`JWT authentication enabled`);
-      logger.info(`Winston logging enabled`);
-      logger.info(
-        `MySQL database connected: ${process.env.DB_NAME} at ${process.env.DB_HOST}:${process.env.DB_PORT}`,
-      );
-      logger.info(`Socket.IO enabled at path: ${process.env.SOCKET_IO_PATH || "/socket.io"}`);
+      // Condensed startup summary to avoid noisy logs/PII
+      logger.info('Server ready', {
+        port: serverPort,
+        apiPrefix: API_PREFIX,
+        env: NODE_ENV,
+        dbConnected: true,
+      });
 
       if (serverPort !== PORT) {
         logger.warn(`Server started on port ${serverPort} instead of configured port ${PORT}`);
       }
 
-      // Log test accounts for development
-      if (NODE_ENV === "development") {
-        logger.info("Test accounts available:");
-        logger.info("   - superadmin/admin123 (Super Admin)");
-        logger.info("   - coadmin/admin123 (Co-Admin)");
-        logger.info("   - kantorpusat/user123 (Kantor Pusat)");
-        logger.info("   - kanwil/user123 (Kanwil DJPb)");
-        logger.info("   - kppn/user123 (KPPN)");
-        logger.info("   - user/user123 (User Lainnya)");
+      // Optional: show test accounts only when explicitly enabled
+      if (NODE_ENV === 'development' && process.env.LOG_TEST_ACCOUNTS === 'true') {
+        logger.debug('Test accounts available: superadmin, coadmin, kantorpusat, kanwil, kppn, user');
       }
     });
     
