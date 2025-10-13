@@ -1,10 +1,14 @@
 import type { Request, Response } from "express";
-import logger from '../../../config/logger.js';
-import sequelize from '../../../config/sequelize.js';
+import logger from "../../../config/logger.js";
+import sequelize from "../../../config/sequelize.js";
 import { QueryTypes } from "sequelize";
-import { cache } from '../../../services/cache.js';
-import { withCache, secondsUntilNextJakartaRollover, generateCacheKey } from '../../../utils/cacheHelpers.js';
-import { sendSuccess, sendSuccessWithWarning } from '../../../utils/responseHelpers.js';
+import { cache } from "../../../services/cache.js";
+import {
+  withCache,
+  secondsUntilNextJakartaRollover,
+  generateCacheKey,
+} from "../../../utils/cacheHelpers.js";
+import { sendSuccess, sendSuccessWithWarning } from "../../../utils/responseHelpers.js";
 
 /**
  * Get dashboard quick statistics
@@ -28,102 +32,110 @@ export const getQuickStats = async (req: Request, res: Response) => {
       logger.info(`Cache HIT for quick-stats: ${cacheKey}`);
       return sendSuccess(res, cachedResult, "Success (cached)", 200, { cached: true });
     }
-    
+
     logger.info(`Cache MISS for quick-stats: ${cacheKey}`);
     const result = await (async () => {
-        // Build WHERE clause for kanwil filtering
-        let whereClause = "WHERE kddept <> 999";
-        if (kanwil && kanwil !== "all") {
-          whereClause += ` AND kd_kanwil = '${kanwil}'`;
-        }
+      // Build WHERE clause for kanwil filtering
+      let whereClause = "WHERE kddept <> 999";
+      if (kanwil && kanwil !== "all") {
+        whereClause += ` AND kdkanwil = '${kanwil}'`;
+      }
 
-        // Test database connection first
-        try {
-          await sequelize.authenticate();
-          logger.info("Database connection successful");
+      // Test database connection first
+      try {
+        await sequelize.authenticate();
+        logger.info("Database connection successful");
 
-          // Check table structure
-          const tableStructure = await sequelize.query(
-            "DESCRIBE monev2025.pagu_real_detail_harian_dipa_apbn_2025",
-            { type: QueryTypes.SELECT },
-          );
-          logger.info(`Table structure: ${JSON.stringify(tableStructure)}`);
-        } catch (dbError: any) {
-          logger.error(`Database connection failed: ${dbError.message}`);
-          throw new Error("Database connection failed");
-        }
+        // Check table structure
+        const tableStructure = await sequelize.query(
+          "DESCRIBE monev2025.pagu_real_detail_harian_dipa_apbn_2025",
+          { type: QueryTypes.SELECT },
+        );
+        logger.info(`Table structure: ${JSON.stringify(tableStructure)}`);
+      } catch (dbError: any) {
+        logger.error(`Database connection failed: ${dbError.message}`);
+        throw new Error("Database connection failed");
+      }
 
-        // Queries
-        const jumlahDipaQuery = `
+      // Queries
+      const jumlahDipaQuery = `
           SELECT COUNT(DISTINCT kdsatker) as count
           FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
           ${whereClause}
         `;
 
-        const paguApbnQuery = `
+      const paguApbnQuery = `
           SELECT COALESCE(SUM(pagu_apbn), 0) as total
           FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
           ${whereClause}
         `;
 
-        const paguDipaQuery = `
+      const paguDipaQuery = `
           SELECT COALESCE(SUM(pagu_dipa), 0) as total
           FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
           ${whereClause}
         `;
 
-        const realisasiQuery = `
+      const realisasiQuery = `
           SELECT COALESCE(SUM(real1 + real2 + real3 + real4 + real5 + real6 + real7 + real8 + real9 + real10 + real11 + real12), 0) as total
           FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
           ${whereClause}
         `;
 
-        const blokirQuery = `
+      const blokirQuery = `
           SELECT COALESCE(SUM(blokir), 0) as total
           FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
           ${whereClause}
         `;
 
-        logger.info("Executing database queries...");
+      logger.info("Executing database queries...");
 
-        const [jumlahDipaResult]: any = await sequelize.query(jumlahDipaQuery, { type: QueryTypes.SELECT });
-        logger.info(`Jumlah DIPA query result: ${JSON.stringify(jumlahDipaResult)}`);
+      const [jumlahDipaResult]: any = await sequelize.query(jumlahDipaQuery, {
+        type: QueryTypes.SELECT,
+      });
+      logger.info(`Jumlah DIPA query result: ${JSON.stringify(jumlahDipaResult)}`);
 
-        const [paguApbnResult]: any = await sequelize.query(paguApbnQuery, { type: QueryTypes.SELECT });
-        logger.info(`Pagu APBN query result: ${JSON.stringify(paguApbnResult)}`);
+      const [paguApbnResult]: any = await sequelize.query(paguApbnQuery, {
+        type: QueryTypes.SELECT,
+      });
+      logger.info(`Pagu APBN query result: ${JSON.stringify(paguApbnResult)}`);
 
-        const [paguDipaResult]: any = await sequelize.query(paguDipaQuery, { type: QueryTypes.SELECT });
-        logger.info(`Pagu DIPA query result: ${JSON.stringify(paguDipaResult)}`);
+      const [paguDipaResult]: any = await sequelize.query(paguDipaQuery, {
+        type: QueryTypes.SELECT,
+      });
+      logger.info(`Pagu DIPA query result: ${JSON.stringify(paguDipaResult)}`);
 
-        const [realisasiResult]: any = await sequelize.query(realisasiQuery, { type: QueryTypes.SELECT });
-        logger.info(`Realisasi query result: ${JSON.stringify(realisasiResult)}`);
+      const [realisasiResult]: any = await sequelize.query(realisasiQuery, {
+        type: QueryTypes.SELECT,
+      });
+      logger.info(`Realisasi query result: ${JSON.stringify(realisasiResult)}`);
 
-        const [blokirResult]: any = await sequelize.query(blokirQuery, { type: QueryTypes.SELECT });
-        logger.info(`Blokir query result: ${JSON.stringify(blokirResult)}`);
+      const [blokirResult]: any = await sequelize.query(blokirQuery, { type: QueryTypes.SELECT });
+      logger.info(`Blokir query result: ${JSON.stringify(blokirResult)}`);
 
-        // Calculate Sisa Pagu DIPA
-        const paguDipa = parseInt(paguDipaResult.total) || 0;
-        const realisasi = parseInt(realisasiResult.total) || 0;
-        const blokir = parseInt(blokirResult.total) || 0;
-        const sisaPaguDipa = paguDipa - realisasi - blokir;
+      // Calculate Sisa Pagu DIPA
+      const paguDipa = parseInt(paguDipaResult.total) || 0;
+      const realisasi = parseInt(realisasiResult.total) || 0;
+      const blokir = parseInt(blokirResult.total) || 0;
+      const sisaPaguDipa = paguDipa - realisasi - blokir;
 
-        const quickStats = {
-          jumlahDipa: parseInt(jumlahDipaResult.count) || 0,
-          paguApbn: parseInt(paguApbnResult.total) || 0,
-          paguDipa: paguDipa,
-          realisasi: realisasi,
-          blokir: blokir,
-          sisaPaguDipa: sisaPaguDipa,
-        };
+      const quickStats = {
+        jumlahDipa: parseInt(jumlahDipaResult.count) || 0,
+        paguApbn: parseInt(paguApbnResult.total) || 0,
+        paguDipa: paguDipa,
+        realisasi: realisasi,
+        blokir: blokir,
+        sisaPaguDipa: sisaPaguDipa,
+      };
 
-        logger.info(`Dashboard quick stats result: ${JSON.stringify(quickStats)}`);
-        logger.info(
-          `Dashboard quick stats requested by user ${(req as any).user.id} (${(req as any).user.username})`,
-        );
+      logger.info(`Dashboard quick stats result: ${JSON.stringify(quickStats)}`);
+      logger.info(
+        `Dashboard quick stats requested by user ${(req as any).user.id} (${(req as any).user.username})`,
+      );
 
-        return quickStats;
+      return quickStats;
     })();
-    
+
     // Cache the result for 24 hours
     await cache.set(cacheKey, result, { ttl: secondsUntilNextJakartaRollover(5) });
 
@@ -169,7 +181,7 @@ export const getQuickStats = async (req: Request, res: Response) => {
     return sendSuccessWithWarning(
       res,
       mockStats,
-      "Using mock data due to database connection issues"
+      "Using mock data due to database connection issues",
     );
   }
 };
@@ -204,7 +216,7 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     // Build WHERE clause for kanwil filtering
     let whereClause = "WHERE kddept <> 999 and (LEFT(kdakun, 2)) IN ('51','52','53','57')";
     if (kanwil && kanwil !== "all") {
-      whereClause += ` AND kd_kanwil = '${kanwil}'`;
+      whereClause += ` AND kdkanwil = '${kanwil}'`;
     }
 
     // Test database connection first
@@ -243,7 +255,8 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     // Transform data for bar chart format
     const chartData = results.map((item: any) => ({
       jenis_belanja: (item as any).jenis_belanja,
-      label: jenisBelanjaLabels[(item as any).jenis_belanja] || `Jenis ${(item as any).jenis_belanja}`,
+      label:
+        jenisBelanjaLabels[(item as any).jenis_belanja] || `Jenis ${(item as any).jenis_belanja}`,
       pagu_dipa: parseFloat((item as any).pagu_dipa) || 0,
       realisasi: parseFloat((item as any).realisasi) || 0,
     }));
@@ -257,7 +270,9 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
       raw: chartData,
     };
 
-    logger.info(`Realisasi per Jenis Belanja data successfully retrieved for user ${(req as any).user.id}`);
+    logger.info(
+      `Realisasi per Jenis Belanja data successfully retrieved for user ${(req as any).user.id}`,
+    );
 
     // Cache the data for future requests
     await cache.set(cacheKey, formattedData, { ttl: secondsUntilNextJakartaRollover(5) });
@@ -272,20 +287,50 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     const mockData = {
       categories: ["51 - Pegawai", "52 - Barang", "53 - Modal", "57 - Bansos"],
       series: [
-        { name: "Pagu DIPA", data: [450000000000000, 320000000000000, 280000000000000, 150000000000000] },
-        { name: "Realisasi", data: [380000000000000, 250000000000000, 200000000000000, 120000000000000] },
+        {
+          name: "Pagu DIPA",
+          data: [450000000000000, 320000000000000, 280000000000000, 150000000000000],
+        },
+        {
+          name: "Realisasi",
+          data: [380000000000000, 250000000000000, 200000000000000, 120000000000000],
+        },
       ],
       raw: [
-        { jenis_belanja: "51", label: "51 - Pegawai", pagu_dipa: 450000000000000, realisasi: 380000000000000 },
-        { jenis_belanja: "52", label: "52 - Barang", pagu_dipa: 320000000000000, realisasi: 250000000000000 },
-        { jenis_belanja: "53", label: "53 - Modal", pagu_dipa: 280000000000000, realisasi: 200000000000000 },
-        { jenis_belanja: "57", label: "57 - Bansos", pagu_dipa: 150000000000000, realisasi: 120000000000000 },
+        {
+          jenis_belanja: "51",
+          label: "51 - Pegawai",
+          pagu_dipa: 450000000000000,
+          realisasi: 380000000000000,
+        },
+        {
+          jenis_belanja: "52",
+          label: "52 - Barang",
+          pagu_dipa: 320000000000000,
+          realisasi: 250000000000000,
+        },
+        {
+          jenis_belanja: "53",
+          label: "53 - Modal",
+          pagu_dipa: 280000000000000,
+          realisasi: 200000000000000,
+        },
+        {
+          jenis_belanja: "57",
+          label: "57 - Bansos",
+          pagu_dipa: 150000000000000,
+          realisasi: 120000000000000,
+        },
       ],
     };
 
     logger.error("Returning mock data for Realisasi per Jenis Belanja due to database error");
 
-    return res.json({ success: true, data: mockData, warning: "Using mock data due to database connection issues" });
+    return res.json({
+      success: true,
+      data: mockData,
+      warning: "Using mock data due to database connection issues",
+    });
   }
 };
 
@@ -304,13 +349,15 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
     const cacheKey = `realisasiKLPaguProgramTerbesar_${kanwil || "all"}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
-      logger.info(`Returning cached Realisasi K/L dengan Pagu Program Terbesar data for kanwil: ${kanwil}`);
+      logger.info(
+        `Returning cached Realisasi K/L dengan Pagu Program Terbesar data for kanwil: ${kanwil}`,
+      );
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
     let whereClause = "WHERE a.kddept <> 999";
     if (kanwil && kanwil !== "all") {
-      whereClause += ` AND a.kd_kanwil = '${kanwil}'`;
+      whereClause += ` AND a.kdkanwil = '${kanwil}'`;
     }
 
     try {
@@ -334,7 +381,9 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
       LIMIT 5
     `;
 
-    const results: any[] = await sequelize.query(klPaguProgramTerbesarQuery, { type: QueryTypes.SELECT });
+    const results: any[] = await sequelize.query(klPaguProgramTerbesarQuery, {
+      type: QueryTypes.SELECT,
+    });
     const programData = results.map((item: any) => ({
       kode_program: (item as any).kode_program,
       nama_program: (item as any).nama_program || `Program ${(item as any).kode_program}`,
@@ -351,14 +400,43 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
     logger.error(`Error stack: ${error.stack}`);
 
     const mockData = [
-      { kode_program: "001", nama_program: "Program Pendidikan Dasar", pagu_dipa: 45000000000000, realisasi: 38000000000000 },
-      { kode_program: "002", nama_program: "Program Kesehatan Masyarakat", pagu_dipa: 42000000000000, realisasi: 35000000000000 },
-      { kode_program: "003", nama_program: "Program Infrastruktur Transportasi", pagu_dipa: 38000000000000, realisasi: 32000000000000 },
-      { kode_program: "004", nama_program: "Program Bantuan Sosial", pagu_dipa: 35000000000000, realisasi: 28000000000000 },
-      { kode_program: "005", nama_program: "Program Keamanan dan Pertahanan", pagu_dipa: 32000000000000, realisasi: 26000000000000 },
+      {
+        kode_program: "001",
+        nama_program: "Program Pendidikan Dasar",
+        pagu_dipa: 45000000000000,
+        realisasi: 38000000000000,
+      },
+      {
+        kode_program: "002",
+        nama_program: "Program Kesehatan Masyarakat",
+        pagu_dipa: 42000000000000,
+        realisasi: 35000000000000,
+      },
+      {
+        kode_program: "003",
+        nama_program: "Program Infrastruktur Transportasi",
+        pagu_dipa: 38000000000000,
+        realisasi: 32000000000000,
+      },
+      {
+        kode_program: "004",
+        nama_program: "Program Bantuan Sosial",
+        pagu_dipa: 35000000000000,
+        realisasi: 28000000000000,
+      },
+      {
+        kode_program: "005",
+        nama_program: "Program Keamanan dan Pertahanan",
+        pagu_dipa: 32000000000000,
+        realisasi: 26000000000000,
+      },
     ];
 
-    return res.json({ success: true, data: mockData, warning: "Using mock data due to database connection issues" });
+    return res.json({
+      success: true,
+      data: mockData,
+      warning: "Using mock data due to database connection issues",
+    });
   }
 };
 
@@ -377,13 +455,15 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
     const cacheKey = `trenRealisasiBulananPerJenisBelanja_${kanwil || "all"}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
-      logger.info(`Returning cached Tren Realisasi Bulanan Per Jenis Belanja data for kanwil: ${kanwil}`);
+      logger.info(
+        `Returning cached Tren Realisasi Bulanan Per Jenis Belanja data for kanwil: ${kanwil}`,
+      );
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
     let whereClause = "WHERE a.kddept <> 999 AND LEFT(kdakun, 2) IN ('51', '52', '53', '57')";
     if (kanwil && kanwil !== "all") {
-      whereClause += ` AND a.kd_kanwil = '${kanwil}'`;
+      whereClause += ` AND a.kdkanwil = '${kanwil}'`;
     }
 
     try {
@@ -414,7 +494,9 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
       ORDER BY LEFT(kdakun, 2) ASC
     `;
 
-    const results: any[] = await sequelize.query(trenRealisasiBulananQuery, { type: QueryTypes.SELECT });
+    const results: any[] = await sequelize.query(trenRealisasiBulananQuery, {
+      type: QueryTypes.SELECT,
+    });
 
     const jenisBelanjaLabels: Record<string | number, string> = {
       51: "51 - Pegawai",
@@ -425,7 +507,8 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
 
     const chartData = results.map((item: any) => ({
       jenis_belanja: (item as any).jenis_belanja,
-      label: jenisBelanjaLabels[(item as any).jenis_belanja] || `Jenis ${(item as any).jenis_belanja}`,
+      label:
+        jenisBelanjaLabels[(item as any).jenis_belanja] || `Jenis ${(item as any).jenis_belanja}`,
       jan: parseFloat((item as any).jan) || 0,
       feb: parseFloat((item as any).feb) || 0,
       mar: parseFloat((item as any).mar) || 0,
@@ -441,10 +524,36 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
     }));
 
     const formattedData = {
-      categories: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"],
+      categories: [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "Mei",
+        "Jun",
+        "Jul",
+        "Agt",
+        "Sep",
+        "Okt",
+        "Nov",
+        "Des",
+      ],
       series: chartData.map((item) => ({
         name: item.label,
-        data: [item.jan, item.feb, item.mar, item.apr, item.mei, item.jun, item.jul, item.agt, item.sep, item.okt, item.nov, item.des],
+        data: [
+          item.jan,
+          item.feb,
+          item.mar,
+          item.apr,
+          item.mei,
+          item.jun,
+          item.jul,
+          item.agt,
+          item.sep,
+          item.okt,
+          item.nov,
+          item.des,
+        ],
       })),
       raw: chartData,
     };
@@ -458,22 +567,127 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
     logger.error(`Error stack: ${error.stack}`);
 
     const mockData = {
-      categories: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"],
+      categories: [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "Mei",
+        "Jun",
+        "Jul",
+        "Agt",
+        "Sep",
+        "Okt",
+        "Nov",
+        "Des",
+      ],
       series: [
-        { name: "51 - Pegawai", data: [25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000, 45000000000000, 48000000000000, 52000000000000, 55000000000000, 58000000000000, 62000000000000] },
-        { name: "52 - Barang", data: [15000000000000, 18000000000000, 22000000000000, 25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000, 45000000000000, 48000000000000, 52000000000000] },
-        { name: "53 - Modal", data: [12000000000000, 15000000000000, 18000000000000, 22000000000000, 25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000, 45000000000000, 48000000000000] },
-        { name: "57 - Bansos", data: [8000000000000, 10000000000000, 12000000000000, 15000000000000, 18000000000000, 22000000000000, 25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000] },
+        {
+          name: "51 - Pegawai",
+          data: [
+            25000000000000, 28000000000000, 32000000000000, 35000000000000, 38000000000000,
+            42000000000000, 45000000000000, 48000000000000, 52000000000000, 55000000000000,
+            58000000000000, 62000000000000,
+          ],
+        },
+        {
+          name: "52 - Barang",
+          data: [
+            15000000000000, 18000000000000, 22000000000000, 25000000000000, 28000000000000,
+            32000000000000, 35000000000000, 38000000000000, 42000000000000, 45000000000000,
+            48000000000000, 52000000000000,
+          ],
+        },
+        {
+          name: "53 - Modal",
+          data: [
+            12000000000000, 15000000000000, 18000000000000, 22000000000000, 25000000000000,
+            28000000000000, 32000000000000, 35000000000000, 38000000000000, 42000000000000,
+            45000000000000, 48000000000000,
+          ],
+        },
+        {
+          name: "57 - Bansos",
+          data: [
+            8000000000000, 10000000000000, 12000000000000, 15000000000000, 18000000000000,
+            22000000000000, 25000000000000, 28000000000000, 32000000000000, 35000000000000,
+            38000000000000, 42000000000000,
+          ],
+        },
       ],
       raw: [
-        { jenis_belanja: "51", label: "51 - Pegawai", jan: 25000000000000, feb: 28000000000000, mar: 32000000000000, apr: 35000000000000, mei: 38000000000000, jun: 42000000000000, jul: 45000000000000, agt: 48000000000000, sep: 52000000000000, okt: 55000000000000, nov: 58000000000000, des: 62000000000000 },
-        { jenis_belanja: "52", label: "52 - Barang", jan: 15000000000000, feb: 18000000000000, mar: 22000000000000, apr: 25000000000000, mei: 28000000000000, jun: 32000000000000, jul: 35000000000000, agt: 38000000000000, sep: 42000000000000, okt: 45000000000000, nov: 48000000000000, des: 52000000000000 },
-        { jenis_belanja: "53", label: "53 - Modal", jan: 12000000000000, feb: 15000000000000, mar: 18000000000000, apr: 22000000000000, mei: 25000000000000, jun: 28000000000000, jul: 32000000000000, agt: 35000000000000, sep: 38000000000000, okt: 42000000000000, nov: 45000000000000, des: 48000000000000 },
-        { jenis_belanja: "57", label: "57 - Bansos", jan: 8000000000000, feb: 10000000000000, mar: 12000000000000, apr: 15000000000000, mei: 18000000000000, jun: 22000000000000, jul: 25000000000000, agt: 28000000000000, sep: 32000000000000, okt: 35000000000000, nov: 38000000000000, des: 42000000000000 },
+        {
+          jenis_belanja: "51",
+          label: "51 - Pegawai",
+          jan: 25000000000000,
+          feb: 28000000000000,
+          mar: 32000000000000,
+          apr: 35000000000000,
+          mei: 38000000000000,
+          jun: 42000000000000,
+          jul: 45000000000000,
+          agt: 48000000000000,
+          sep: 52000000000000,
+          okt: 55000000000000,
+          nov: 58000000000000,
+          des: 62000000000000,
+        },
+        {
+          jenis_belanja: "52",
+          label: "52 - Barang",
+          jan: 15000000000000,
+          feb: 18000000000000,
+          mar: 22000000000000,
+          apr: 25000000000000,
+          mei: 28000000000000,
+          jun: 32000000000000,
+          jul: 35000000000000,
+          agt: 38000000000000,
+          sep: 42000000000000,
+          okt: 45000000000000,
+          nov: 48000000000000,
+          des: 52000000000000,
+        },
+        {
+          jenis_belanja: "53",
+          label: "53 - Modal",
+          jan: 12000000000000,
+          feb: 15000000000000,
+          mar: 18000000000000,
+          apr: 22000000000000,
+          mei: 25000000000000,
+          jun: 28000000000000,
+          jul: 32000000000000,
+          agt: 35000000000000,
+          sep: 38000000000000,
+          okt: 42000000000000,
+          nov: 45000000000000,
+          des: 48000000000000,
+        },
+        {
+          jenis_belanja: "57",
+          label: "57 - Bansos",
+          jan: 8000000000000,
+          feb: 10000000000000,
+          mar: 12000000000000,
+          apr: 15000000000000,
+          mei: 18000000000000,
+          jun: 22000000000000,
+          jul: 25000000000000,
+          agt: 28000000000000,
+          sep: 32000000000000,
+          okt: 35000000000000,
+          nov: 38000000000000,
+          des: 42000000000000,
+        },
       ],
     };
 
-    return res.json({ success: true, data: mockData, warning: "Using mock data due to database connection issues" });
+    return res.json({
+      success: true,
+      data: mockData,
+      warning: "Using mock data due to database connection issues",
+    });
   }
 };
 
@@ -492,13 +706,15 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
     const cacheKey = `realisasiKLPaguTerbesar_${kanwil || "all"}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
-      logger.info(`Returning cached Realisasi K/L dengan Pagu DIPA Terbesar data for kanwil: ${kanwil}`);
+      logger.info(
+        `Returning cached Realisasi K/L dengan Pagu DIPA Terbesar data for kanwil: ${kanwil}`,
+      );
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
     let whereClause = "WHERE a.kddept <> 999";
     if (kanwil && kanwil !== "all") {
-      whereClause += ` AND a.kd_kanwil = '${kanwil}'`;
+      whereClause += ` AND a.kdkanwil = '${kanwil}'`;
     }
 
     try {
@@ -526,7 +742,8 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
 
     const klData = results.map((item: any) => ({
       kode_kementerian: (item as any).kode_kementerian,
-      nama_kementerian: (item as any).nama_kementerian || `Kementerian ${(item as any).kode_kementerian}`,
+      nama_kementerian:
+        (item as any).nama_kementerian || `Kementerian ${(item as any).kode_kementerian}`,
       pagu_dipa: parseInt((item as any).pagu_dipa) || 0,
       realisasi: parseInt((item as any).realisasi) || 0,
     }));
@@ -540,14 +757,43 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
     logger.error(`Error stack: ${error.stack}`);
 
     const mockData = [
-      { kode_kementerian: "001", nama_kementerian: "Kemendikbudristek", pagu_dipa: 85000000000000, realisasi: 72000000000000 },
-      { kode_kementerian: "002", nama_kementerian: "Kemenkes", pagu_dipa: 78000000000000, realisasi: 65000000000000 },
-      { kode_kementerian: "003", nama_kementerian: "Kemenhub", pagu_dipa: 72000000000000, realisasi: 58000000000000 },
-      { kode_kementerian: "004", nama_kementerian: "Kemenag", pagu_dipa: 68000000000000, realisasi: 55000000000000 },
-      { kode_kementerian: "005", nama_kementerian: "Kemendagri", pagu_dipa: 65000000000000, realisasi: 52000000000000 },
+      {
+        kode_kementerian: "001",
+        nama_kementerian: "Kemendikbudristek",
+        pagu_dipa: 85000000000000,
+        realisasi: 72000000000000,
+      },
+      {
+        kode_kementerian: "002",
+        nama_kementerian: "Kemenkes",
+        pagu_dipa: 78000000000000,
+        realisasi: 65000000000000,
+      },
+      {
+        kode_kementerian: "003",
+        nama_kementerian: "Kemenhub",
+        pagu_dipa: 72000000000000,
+        realisasi: 58000000000000,
+      },
+      {
+        kode_kementerian: "004",
+        nama_kementerian: "Kemenag",
+        pagu_dipa: 68000000000000,
+        realisasi: 55000000000000,
+      },
+      {
+        kode_kementerian: "005",
+        nama_kementerian: "Kemendagri",
+        pagu_dipa: 65000000000000,
+        realisasi: 52000000000000,
+      },
     ];
 
-    return res.json({ success: true, data: mockData, warning: "Using mock data due to database connection issues" });
+    return res.json({
+      success: true,
+      data: mockData,
+      warning: "Using mock data due to database connection issues",
+    });
   }
 };
 
@@ -573,7 +819,7 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
     let whereClause = "WHERE a.kddept <> 999 AND LEFT(a.kdakun, 2) IN ('51', '52', '53', '57')";
     const replacements: any = {};
     if (kanwil && kanwil !== "all") {
-      whereClause += ` AND a.kd_kanwil = :kanwil`;
+      whereClause += ` AND a.kdkanwil = :kanwil`;
       (replacements as any).kanwil = kanwil;
     }
 
@@ -602,7 +848,8 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
     const data = results.map((item: any) => ({
       kode_ba: String((item as any).kode_ba),
       nama_ba: (item as any).nama_ba || `K/L ${(item as any).kode_ba}`,
-      persentase: Math.round((parseFloat((item as any).persentase) * 100 + Number.EPSILON) * 100) / 100,
+      persentase:
+        Math.round((parseFloat((item as any).persentase) * 100 + Number.EPSILON) * 100) / 100,
     }));
 
     await cache.set(cacheKey, data, { ttl: secondsUntilNextJakartaRollover(5) });
@@ -615,7 +862,11 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
       { kode_ba: "002", nama_ba: "Kementerian B", persentase: 65.1 },
       { kode_ba: "003", nama_ba: "Kementerian C", persentase: 80.3 },
     ];
-    return res.json({ success: true, data: mockData, warning: "Using mock data due to database error" });
+    return res.json({
+      success: true,
+      data: mockData,
+      warning: "Using mock data due to database error",
+    });
   }
 };
 
@@ -641,7 +892,7 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
       "WHERE a.kddept <> 999 AND LEFT(a.kdakun, 2) IN ('51','52','53','57') AND a.kdfungsi IS NOT NULL";
     const replacements: any = {};
     if (kanwil && kanwil !== "all") {
-      whereClause += " AND a.kd_kanwil = :kanwil";
+      whereClause += " AND a.kdkanwil = :kanwil";
       (replacements as any).kanwil = kanwil;
     }
 
@@ -691,20 +942,61 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
     logger.error(`Error fetching Realisasi K/L per Fungsi: ${error.message}`);
 
     const mock = {
-      categories: ["01 - Pendidikan", "02 - Kesehatan", "03 - Infrastruktur", "04 - Pertahanan", "05 - Sosial"],
+      categories: [
+        "01 - Pendidikan",
+        "02 - Kesehatan",
+        "03 - Infrastruktur",
+        "04 - Pertahanan",
+        "05 - Sosial",
+      ],
       series: [
-        { name: "Pagu DIPA", data: [60000000000000, 50000000000000, 45000000000000, 30000000000000, 28000000000000] },
-        { name: "Realisasi", data: [52000000000000, 43000000000000, 38000000000000, 26000000000000, 24000000000000] },
+        {
+          name: "Pagu DIPA",
+          data: [60000000000000, 50000000000000, 45000000000000, 30000000000000, 28000000000000],
+        },
+        {
+          name: "Realisasi",
+          data: [52000000000000, 43000000000000, 38000000000000, 26000000000000, 24000000000000],
+        },
       ],
       raw: [
-        { kode_fungsi: "01", nama_fungsi: "Pendidikan", pagu_dipa: 60000000000000, realisasi: 52000000000000 },
-        { kode_fungsi: "02", nama_fungsi: "Kesehatan", pagu_dipa: 50000000000000, realisasi: 43000000000000 },
-        { kode_fungsi: "03", nama_fungsi: "Infrastruktur", pagu_dipa: 45000000000000, realisasi: 38000000000000 },
-        { kode_fungsi: "04", nama_fungsi: "Pertahanan", pagu_dipa: 30000000000000, realisasi: 26000000000000 },
-        { kode_fungsi: "05", nama_fungsi: "Sosial", pagu_dipa: 28000000000000, realisasi: 24000000000000 },
+        {
+          kode_fungsi: "01",
+          nama_fungsi: "Pendidikan",
+          pagu_dipa: 60000000000000,
+          realisasi: 52000000000000,
+        },
+        {
+          kode_fungsi: "02",
+          nama_fungsi: "Kesehatan",
+          pagu_dipa: 50000000000000,
+          realisasi: 43000000000000,
+        },
+        {
+          kode_fungsi: "03",
+          nama_fungsi: "Infrastruktur",
+          pagu_dipa: 45000000000000,
+          realisasi: 38000000000000,
+        },
+        {
+          kode_fungsi: "04",
+          nama_fungsi: "Pertahanan",
+          pagu_dipa: 30000000000000,
+          realisasi: 26000000000000,
+        },
+        {
+          kode_fungsi: "05",
+          nama_fungsi: "Sosial",
+          pagu_dipa: 28000000000000,
+          realisasi: 24000000000000,
+        },
       ],
     };
 
-    return res.json({ success: true, data: mock, warning: "Using mock data due to database error" });
+    return res.json({
+      success: true,
+      data: mock,
+      warning: "Using mock data due to database error",
+    });
   }
 };
