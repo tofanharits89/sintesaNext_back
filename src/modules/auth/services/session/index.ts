@@ -235,7 +235,7 @@ export class SessionService {
   }
 
   static async checkCacheHealth() {
-    return cacheStats.getStats();
+    return cacheStats;
   }
 }
 

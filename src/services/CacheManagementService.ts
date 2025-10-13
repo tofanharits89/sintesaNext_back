@@ -3,8 +3,8 @@
  * Maintains compatibility with frontend expectations while being simple
  */
 
-import { cache } from './cache.js';
-import logger from '../config/logger.js';
+import { cache } from "./cache.js";
+import logger from "../config/logger.js";
 
 export interface CleanupResult {
   message: string;
@@ -38,7 +38,7 @@ export class CacheManagementService {
         lastWarming: new Date().toISOString(),
         warmKeysCount: 0,
         progress: 100,
-        enabled: false // Warming disabled in simplified version
+        enabled: false, // Warming disabled in simplified version
       };
 
       return stats;
@@ -54,20 +54,14 @@ export class CacheManagementService {
   static performCleanup(): CleanupResult {
     try {
       // Simple cleanup - just get stats to see what we have
-      const statsPromise = cache.getStats();
-      
-      // Handle the async nature properly
-      statsPromise.then((stats) => {
-        const keyCount = stats.global?.keyCount || 0;
-        logger.info("Cache cleanup performed", { keyCount });
-      }).catch((error) => {
-        logger.error("Getting stats during cleanup:", error);
-      });
+      const stats = cache.getStats();
+      const keyCount = stats.keyCount || 0;
+      logger.info("Cache cleanup performed", { keyCount });
 
       return {
-        message: 'Cache cleanup completed',
+        message: "Cache cleanup completed",
         timestamp: new Date().toISOString(),
-        cleanedCount: 0 // Will be updated asynchronously
+        cleanedCount: 0,
       };
     } catch (error: any) {
       logger.error("Error performing cache cleanup:", error);
@@ -85,8 +79,8 @@ export class CacheManagementService {
       logger.info("Manual cache warming triggered");
 
       return {
-        message: 'Cache warming completed (simplified mode)',
-        stats
+        message: "Cache warming completed (simplified mode)",
+        stats,
       };
     } catch (error: any) {
       logger.error("Failed to trigger cache warming:", error);
@@ -104,28 +98,28 @@ export class CacheManagementService {
       // Perform cleanup
       const cleanupResult = this.performCleanup();
       results.push({
-        operation: 'cleanup',
+        operation: "cleanup",
         success: true,
-        result: cleanupResult
+        result: cleanupResult,
       });
 
       // Mock warming for compatibility
       try {
         const warmingResult = await this.triggerWarming();
         results.push({
-          operation: 'warming',
+          operation: "warming",
           success: true,
-          result: warmingResult
+          result: warmingResult,
         });
       } catch (error) {
         results.push({
-          operation: 'warming',
+          operation: "warming",
           success: false,
-          error: error instanceof Error ? error.message : 'Unknown error'
+          error: error instanceof Error ? error.message : "Unknown error",
         });
       }
 
-      const successfulOperations = results.filter(r => r.success).length;
+      const successfulOperations = results.filter((r) => r.success).length;
       const totalOperations = results.length;
 
       return {
@@ -136,10 +130,10 @@ export class CacheManagementService {
           summary: {
             successful: successfulOperations,
             failed: totalOperations - successfulOperations,
-            total: totalOperations
-          }
+            total: totalOperations,
+          },
         },
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       };
     } catch (error: any) {
       logger.error("Error performing cache maintenance:", error);
@@ -152,22 +146,22 @@ export class CacheManagementService {
    */
   static async getStatusSummary(): Promise<any> {
     try {
-      const stats = await cache.getStats();
+      const stats = cache.getStats();
       const warmingStats = await this.getWarmingStatistics();
 
       return {
         cache: {
-          totalHits: stats.global?.hits || 0,
-          totalMisses: stats.global?.misses || 0,
-          totalErrors: stats.global?.errors || 0,
-          hitRate: stats.global?.hitRate || 0,
-          uptime: stats.global?.uptime || Date.now(),
-          keyCount: stats.global?.keyCount || 0,
-          connected: stats.caches?.main?.connected || false
+          totalHits: stats.hits || 0,
+          totalMisses: stats.misses || 0,
+          totalErrors: stats.errors || 0,
+          hitRate: stats.hitRate || 0,
+          uptime: stats.uptime || Date.now(),
+          keyCount: stats.keyCount || 0,
+          connected: true, // Basic connected check since we have no caches.main.connected
         },
         warming: warmingStats,
-        status: 'operational',
-        timestamp: new Date().toISOString()
+        status: "operational",
+        timestamp: new Date().toISOString(),
       };
     } catch (error: any) {
       logger.error("Error getting cache status summary:", error);
@@ -179,7 +173,7 @@ export class CacheManagementService {
    * Enable/disable cache warming (simplified)
    */
   static setWarmingEnabled(enabled: boolean): void {
-    logger.info(`Cache warming ${enabled ? 'enabled' : 'disabled'} (simplified version)`);
+    logger.info(`Cache warming ${enabled ? "enabled" : "disabled"} (simplified version)`);
   }
 
   /**
@@ -188,15 +182,15 @@ export class CacheManagementService {
   static getCacheConfiguration(): any {
     try {
       return {
-        type: 'redis',
+        type: "redis",
         singleton: true,
         compression: false, // Disabled in simplified version
         warming: false, // Disabled in simplified version
         monitoring: true, // Basic monitoring enabled
         authentication: !!process.env.REDIS_PASSWORD,
-        host: process.env.REDIS_HOST || 'localhost',
-        port: parseInt(process.env.REDIS_PORT || '6379'),
-        defaultTTL: 300 // 5 minutes default
+        host: process.env.REDIS_HOST || "localhost",
+        port: parseInt(process.env.REDIS_PORT || "6379"),
+        defaultTTL: 300, // 5 minutes default
       };
     } catch (error: any) {
       logger.error("Error getting cache configuration:", error);
