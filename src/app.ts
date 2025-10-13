@@ -1,5 +1,5 @@
 import { validateSecrets } from "./config/secrets.js";
-import express, { Request, Response, NextFunction, RequestHandler } from "express";
+import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import { baseHelmet } from "./config/security.js";
 import morgan from "morgan";
@@ -73,6 +73,7 @@ function createApp(
   // Configuration
   const API_PREFIX = process.env.API_PREFIX || "/api/v1";
   const NODE_ENV = process.env.NODE_ENV || "development";
+  const AUTH_BASES = [API_PREFIX];
 
   // CORS configuration (centralized)
   const corsOptions = buildCorsOptions();
@@ -163,12 +164,11 @@ function createApp(
   const authRegisterRateLimit = generalRateLimit("auth-register", 300, 3); // 3 registrations per 5 minutes
 
   // Apply strict auth rate limits (ALWAYS enabled, even in development)
-  app.use(`${API_PREFIX}/auth/login`, authLoginRateLimit);
-  app.use(`/api/auth/login`, authLoginRateLimit); // Unversioned route
-  app.use(`${API_PREFIX}/auth/refresh`, authRefreshRateLimit);
-  app.use(`/api/auth/refresh`, authRefreshRateLimit); // Unversioned route
-  app.use(`${API_PREFIX}/auth/register`, authRegisterRateLimit);
-  app.use(`/api/auth/register`, authRegisterRateLimit); // Unversioned route
+  AUTH_BASES.forEach((base) => {
+    app.use(`${base}/auth/login`, authLoginRateLimit);
+    app.use(`${base}/auth/refresh`, authRefreshRateLimit);
+    app.use(`${base}/auth/register`, authRegisterRateLimit);
+  });
 
   // Moderate rate limiting for general API endpoints (production only)
   // In development, we want to allow auto-retries to succeed without hitting rate limits
@@ -303,12 +303,9 @@ function createApp(
   // IMPORTANT: Exclude refresh token endpoints from CSRF to prevent circular dependency
   // (refresh is needed to recover from expired sessions, but CSRF tokens expire with sessions)
   const csrfExemptPaths = [
-    "/api/v1/auth/refresh-token",
-    "/api/v1/auth/refresh",
-    "/api/auth/refresh-token",
-    "/api/auth/refresh",
-    "/api/v1/auth/login",
-    "/api/auth/login",
+    `${API_PREFIX}/auth/refresh-token`,
+    `${API_PREFIX}/auth/refresh`,
+    `${API_PREFIX}/auth/login`,
   ];
 
   // CSRF middleware will be applied later in the function flow
@@ -349,12 +346,11 @@ function createApp(
     // Admin-only diagnostic routes
     app.use(`${API_PREFIX}/admin/diagnostics`, authenticate, requireAdmin, diagnosticsRoutes);
 
-    // Apply extra security headers to auth routes
-    app.use(`${API_PREFIX}/auth`, authSecurityHeaders, authHealthRoutes);
-    app.use(`${API_PREFIX}/auth`, authSecurityHeaders, authRoutes);
-    // Expose unversioned auth routes for frontend compatibility (e.g., /api/auth/refresh)
-    app.use(`/api/auth`, authSecurityHeaders, authHealthRoutes);
-    app.use(`/api/auth`, authSecurityHeaders, authRoutes);
+    // Apply extra security headers to auth routes (versioned only)
+    AUTH_BASES.forEach((base) => {
+      app.use(`${base}/auth`, authSecurityHeaders, authHealthRoutes);
+      app.use(`${base}/auth`, authSecurityHeaders, authRoutes);
+    });
     app.use(`${API_PREFIX}/users`, userRoutes);
     app.use(`${API_PREFIX}/notifications`, notificationRoutes);
     app.use(`${API_PREFIX}/messaging`, messagingRoutes);
