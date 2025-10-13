@@ -18,10 +18,10 @@ export const COOKIE_NAMES = {
 // Base cookie configuration
 export function getCookieConfig(): CookieOptions {
   const isProduction = process.env.NODE_ENV === "production";
-  const isHTTPS = process.env.HTTPS === "true" || isProduction;
+  const isHTTPS = process.env.HTTPS === "true";
   
-  // Use environment variables for cookie configuration
-  const cookieSecure = process.env.COOKIE_SECURE === "true" || isHTTPS;
+  // Use environment variables for cookie configuration - respect COOKIE_SECURE setting
+  const cookieSecure = process.env.COOKIE_SECURE === "true";
   const cookieSameSite = process.env.COOKIE_SAME_SITE === "none" ? "none" : 
                         process.env.COOKIE_SAME_SITE === "lax" ? "lax" : 
                         process.env.COOKIE_SAME_SITE === "strict" ? "strict" :

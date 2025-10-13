@@ -112,6 +112,8 @@ const allowedOrigins = Array.from(
     // Local dev defaults
     "http://localhost:3000",
     "http://localhost:3001",
+    "http://10.0.8.42:3000",  // local IP dev server
+    "http://10.0.8.42:88",    // local IP backend dev server
   ]),
 );
 
