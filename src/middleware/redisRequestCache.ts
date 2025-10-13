@@ -43,7 +43,7 @@ function buildKey(req: Request, varyHeaders: string[] = []): string {
 
 async function getCached(key: string): Promise<CachedResponse | null> {
   try {
-    return await cache.get<CachedResponse>(key);
+    return (await cache.get(key)) as CachedResponse | null;
   } catch (e: any) {
     logger.error("[RequestCache] get error:", e.message);
     return null;

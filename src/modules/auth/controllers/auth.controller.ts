@@ -211,7 +211,7 @@ export const login = async (req: Request, res: Response) => {
       nmkanwil: user.nm_kanwil,
       nmkppn: user.nm_kppn,
       status: user.status,
-      createdAt: user.created_at,
+      createdAt: (user as any).createdAt || (user as any).created_at,
     };
 
     logger.debug("Login response built", { userId: user.id, role: user.role });
@@ -551,7 +551,7 @@ export const getMe = async (req: Request, res: Response) => {
       nmkanwil: userData.nm_kanwil,
       nmkppn: userData.nm_kppn,
       status: userData.status,
-      createdAt: userData.created_at,
+      createdAt: (userData as any).createdAt || (userData as any).created_at,
     };
 
     logger.debug("[Profile Debug] response built", { userId: userData.id, role: userData.role });

@@ -2,7 +2,7 @@
  * Session Service Configuration
  */
 
-import { cache } from '../../../../services/cache.js';
+import { cache } from "../../../../services/cache.js";
 
 // Configuration constants
 export const SESSION_CLEANUP_CONFIG = {
@@ -15,20 +15,22 @@ export const MAX_AUDIT_ENTRIES = 1000;
 // Cache configuration using simplified Redis cache
 export const sessionCache = {
   get: (key: string) => cache.get(`session:${key}`),
-  set: (key: string, value: any, ttl?: number) => cache.set(`session:${key}`, value, { ttl: ttl || 300 }),
+  set: (key: string, value: any, ttl?: number) =>
+    cache.set(`session:${key}`, value, { ttl: ttl || 300 }),
   del: (key: string) => cache.del(`session:${key}`),
-  has: (key: string) => cache.has(`session:${key}`),
+  has: (key: string) => cache.exists(`session:${key}`),
   keys: () => [], // Redis doesn't support listing all keys efficiently
-  flushAll: () => cache.clearPattern('session:*'),
-  getStats: () => ({ hits: 0, misses: 0, ksize: 0, vsize: 0 }) // Simplified stats
+  flushAll: () => cache.clearPattern("session:*"),
+  getStats: () => ({ hits: 0, misses: 0, ksize: 0, vsize: 0 }), // Simplified stats
 };
 
 export const authCache = {
   get: (key: string) => cache.get(`auth:${key}`),
-  set: (key: string, value: any, ttl?: number) => cache.set(`auth:${key}`, value, { ttl: ttl || 15 }),
+  set: (key: string, value: any, ttl?: number) =>
+    cache.set(`auth:${key}`, value, { ttl: ttl || 15 }),
   del: (key: string) => cache.del(`auth:${key}`),
-  has: (key: string) => cache.has(`auth:${key}`),
+  has: (key: string) => cache.exists(`auth:${key}`),
   keys: () => [], // Redis doesn't support listing all keys efficiently
-  flushAll: () => cache.clearPattern('auth:*'),
-  getStats: () => ({ hits: 0, misses: 0, ksize: 0, vsize: 0 }) // Simplified stats
+  flushAll: () => cache.clearPattern("auth:*"),
+  getStats: () => ({ hits: 0, misses: 0, ksize: 0, vsize: 0 }), // Simplified stats
 };

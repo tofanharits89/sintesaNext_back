@@ -3,23 +3,23 @@
  */
 
 // Load environment variables first
-import dotenv from 'dotenv';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import dotenv from "dotenv";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // Try to load environment config
-const envFile = process.env.ENV_FILE || '.env.local';
-const envPath = join(__dirname, '..', '..', envFile);
+const envFile = process.env.ENV_FILE || ".env.local";
+const envPath = join(__dirname, "..", "..", envFile);
 const result = dotenv.config({ path: envPath });
 if (result.error) {
   // Fallback to default .env
-  dotenv.config({ path: join(__dirname, '..', '..', '.env') });
+  dotenv.config({ path: join(__dirname, "..", "..", ".env") });
 }
 
-import Redis from "ioredis";
+import type { Redis as RedisType } from "ioredis";
 import logger from "../config/logger.js";
 
 export interface CacheOptions {
@@ -53,7 +53,7 @@ export interface SimpleMetrics {
  * Redis Cache Wrapper
  */
 class RedisCache {
-  private redis: Redis;
+  private redis: any;
   private isConnected: boolean = false;
   private static instance: RedisCache | null = null;
   private connectionAttempts = 0;
@@ -79,14 +79,69 @@ class RedisCache {
   private startTime: number = Date.now();
   private responseTimes: number[] = [];
 
+  private async initializeRedis(redisConfig: any): Promise<void> {
+    try {
+      // Use Function constructor to bypass ES module import issues
+      const RedisConstructor = (await import("ioredis")).default;
+      this.redis = new (RedisConstructor as any)(redisConfig);
+
+      // Set up event handlers after Redis is initialized
+      this.redis.on("connect", () => {
+        logger.info("Redis connected successfully");
+        this.isConnected = true;
+        this.metrics.connected = true;
+        this.connectionAttempts = 0;
+      });
+
+      this.redis.on("error", (error: Error) => {
+        this.stats.errors++;
+        this.isConnected = false;
+        this.metrics.connected = false;
+        logger.error("Redis connection error:", error);
+      });
+
+      this.redis.on("close", () => {
+        logger.warn("Redis connection closed");
+        this.isConnected = false;
+        this.metrics.connected = false;
+      });
+
+      // Try to connect
+      await this.redis.connect().catch((err: Error) => {
+        logger.error("Redis initial connection failed:", err);
+        this.isConnected = false;
+        this.metrics.connected = false;
+      });
+
+      // Check connection status
+      setTimeout(async () => {
+        if (!this.isConnected) {
+          logger.warn(`Redis connection attempt ${this.connectionAttempts} failed, retrying...`);
+
+          const delay = Math.min(1000 * Math.pow(2, this.connectionAttempts), 30000);
+
+          setTimeout(() => {
+            if (!this.isConnected) {
+              this.redis.connect().catch((err: Error) => {
+                logger.error("Redis reconnection failed:", err);
+              });
+            }
+          }, delay);
+        }
+      }, 1000);
+    } catch (error) {
+      logger.error("Failed to initialize Redis:", error);
+      throw error;
+    }
+  }
+
   private constructor() {
     const redisPassword = process.env.REDIS_PASSWORD;
-    
+
     logger.debug(`Environment REDIS_HOST: "${process.env.REDIS_HOST}"`);
     logger.debug(`Environment REDIS_PORT: "${process.env.REDIS_PORT}"`);
 
-    const usePassword =
-      redisPassword && redisPassword !== "";
+    const usePassword = redisPassword && redisPassword !== "";
 
     const redisConfig: any = {
       host: process.env.REDIS_HOST || "localhost",
@@ -109,72 +164,10 @@ class RedisCache {
       logger.info("Redis configured without password (development mode)");
     }
 
-    this.redis = new Redis(redisConfig);
-
-    // Set up event handlers
-    this.redis.on("connect", () => {
-      logger.info("Redis connected successfully");
-      this.isConnected = true;
-      this.metrics.connected = true;
-      this.connectionAttempts = 0;
+    // Initialize Redis with dynamic import (async, but we can't await in constructor)
+    this.initializeRedis(redisConfig).catch((error) => {
+      logger.error("Failed to initialize Redis in constructor:", error);
     });
-
-    this.redis.on("error", (error) => {
-      this.stats.errors++;
-      this.isConnected = false;
-      this.metrics.connected = false;
-
-      // Handle authentication errors specifically
-      if (error.message.includes("NOAUTH") || error.message.includes("Authentication")) {
-        logger.error(
-          "Redis authentication failed - check Redis password configuration:",
-          error.message,
-        );
-        logger.error("Try either:");
-        logger.error('1. Set REDIS_PASSWORD="" in .env.local for no password');
-        logger.error("2. Configure Redis with the password specified in .env.local");
-      } else {
-        logger.error("Redis connection error:", error);
-      }
-
-      // Only attempt reconnection for non-auth errors
-      if (!error.message.includes("NOAUTH") && !error.message.includes("Authentication")) {
-        if (this.connectionAttempts < this.maxConnectionAttempts) {
-          this.connectionAttempts++;
-          const delay = Math.min(1000 * Math.pow(2, this.connectionAttempts), 10000);
-          logger.info(
-            `Attempting Redis reconnection (${this.connectionAttempts}/${this.maxConnectionAttempts}) in ${delay}ms`,
-          );
-
-          setTimeout(() => {
-            if (!this.isConnected) {
-              this.redis.connect().catch((err) => {
-                logger.error("Redis reconnection failed:", err);
-              });
-            }
-          }, delay);
-        } else {
-          logger.error("Maximum Redis connection attempts reached. Using fallback behavior.");
-        }
-      } else {
-        // For auth errors, stop trying and use fallback behavior
-        logger.warn("Redis authentication disabled - continuing in fallback mode");
-        this.connectionAttempts = this.maxConnectionAttempts; // Prevent further attempts
-      }
-    });
-
-    this.redis.on("close", () => {
-      this.isConnected = false;
-      this.metrics.connected = false;
-      logger.warn("Redis connection closed");
-    });
-
-    this.redis.on("reconnecting", () => {
-      logger.info("Redis reconnecting...");
-    });
-
-    // Start connection
-    this.connect();
   }
 
   static getInstance(): RedisCache {
@@ -182,17 +175,6 @@ class RedisCache {
       RedisCache.instance = new RedisCache();
     }
     return RedisCache.instance;
-  }
-
-  private async connect(): Promise<void> {
-    try {
-      await this.redis.connect();
-      logger.info("Redis cache initialized and connected");
-    } catch (error) {
-      logger.warn("Redis connection failed, continuing without cache:", (error as Error).message);
-      this.isConnected = false;
-      this.metrics.connected = false;
-    }
   }
 
   private updateResponseTime(startTime: number): void {
@@ -251,7 +233,7 @@ class RedisCache {
       // -2: key does not exist, -1: no expire
       if (ttl === -2) return null;
       if (ttl === -1) return null;
-      return typeof ttl === 'number' ? ttl : null;
+      return typeof ttl === "number" ? ttl : null;
     } catch (error) {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
@@ -357,10 +339,11 @@ class RedisCache {
 
       // Use pipeline for better performance with multiple keys
       const pipeline = this.redis.pipeline();
-      keys.forEach((key) => pipeline.del(key));
+      keys.forEach((key: string) => pipeline.del(key));
       const results = await pipeline.exec();
 
-      const deletedCount = results?.reduce((sum, result) => sum + (result[1] as number), 0) || 0;
+      const deletedCount =
+        results?.reduce((sum: number, result: any) => sum + (result[1] as number), 0) || 0;
       this.updateResponseTime(startTime);
       await this.updateKeyCount();
 
@@ -427,7 +410,7 @@ class RedisCache {
     logger.info("Cache statistics reset");
   }
 
-  getClient(): Redis {
+  getClient(): any {
     return this.redis;
   }
 
