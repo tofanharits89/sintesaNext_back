@@ -151,7 +151,29 @@ export async function verifyAccessToken(token: string): Promise<{
     if (error.name === "TokenExpiredError") code = 'EXPIRED';
     if (error.name === "JsonWebTokenError") code = 'MALFORMED';
 
-    throw new JWTError(error.message, code);
+    throw new JWTError(code, error.message);
+  }
+}
+
+/**
+ * Safe access token validation - never throws
+ * Returns {valid: boolean, payload?, error?, errorType?}
+ */
+export async function validateAccessToken(token: string): Promise<{
+  valid: boolean;
+  payload?: TokenPayload;
+  error?: string;
+  errorType?: string;
+}> {
+  try {
+    const result = await verifyAccessToken(token);
+    return { valid: true, payload: result.payload };
+  } catch (error: any) {
+    return {
+      valid: false,
+      error: error.message,
+      errorType: error.type || error.name || 'UNKNOWN'
+    };
   }
 }
 
@@ -191,7 +213,7 @@ export async function verifyRefreshToken(token: string): Promise<{
     if (error.name === "TokenExpiredError") code = 'EXPIRED';
     if (error.name === "JsonWebTokenError") code = 'MALFORMED';
 
-    throw new JWTError(error.message, code);
+    throw new JWTError(code, error.message);
   }
 }
 
@@ -254,6 +276,7 @@ export default {
   generateTokens,
   verifyAccessToken,
   verifyRefreshToken,
+  validateAccessToken,
   extractToken,
   JWTError,
   JWT_ERRORS,

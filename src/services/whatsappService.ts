@@ -1,8 +1,11 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
+import fs from 'fs';
+import os from 'os';
 import wwebjs from 'whatsapp-web.js';
 const { Client, LocalAuth, MessageMedia } = wwebjs;
+import puppeteer from 'puppeteer';
 import logger from '../config/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -51,12 +54,98 @@ let client: any = null;
 let ready: boolean = false;
 let authenticated: boolean = false;
 let lastQr: string | null = null; // store QR text for optional UI display
+let initializationStartTime: number | null = null;
+let initTimeoutTimer: NodeJS.Timeout | null = null;
+
+
+
+/**
+ * Validate Puppeteer can launch a browser
+ * @returns Promise<boolean> True if Puppeteer can launch browser
+ */
+async function validatePuppeteer(): Promise<boolean> {
+  try {
+    const browser = await puppeteer.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      timeout: 60000,
+      ignoreDefaultArgs: ['--disable-extensions'],
+      executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+    });
+    
+    await browser.close();
+    return true;
+    
+  } catch (error: any) {
+    logger.error('[WhatsApp] Puppeteer validation failed', {
+      error: error?.message || error?.toString()
+    });
+    return false;
+  }
+}
+
+
+
+/**
+ * Check session data integrity
+ * @param dataPath - Path to session data
+ * @returns Promise<boolean> True if session data appears valid
+ */
+async function checkSessionData(dataPath: string): Promise<boolean> {
+  try {
+    const sessionPath = path.join(dataPath, 'session-main');
+    
+    if (!fs.existsSync(sessionPath)) {
+      return true; // No session is fine, will trigger QR
+    }
+    
+    // Check for critical session files
+    const criticalFiles = ['Default', 'IndexedDB', 'Local Storage'];
+    const missingFiles = criticalFiles.filter(file => 
+      !fs.existsSync(path.join(sessionPath, file))
+    );
+    
+    if (missingFiles.length > 0) {
+      logger.warn('[WhatsApp] Missing critical session files', { missingFiles });
+      return false;
+    }
+    
+    return true;
+    
+  } catch (error: any) {
+    logger.error('[WhatsApp] Session data check failed', {
+      error: error?.message || error?.toString()
+    });
+    return false;
+  }
+}
+
+/**
+ * Setup initialization timeout
+ * @param timeoutMs - Timeout in milliseconds
+ */
+function setupInitializationTimeout(timeoutMs: number = 60000): void {
+  if (initTimeoutTimer) {
+    clearTimeout(initTimeoutTimer);
+  }
+  
+  initTimeoutTimer = setTimeout(() => {
+    if (initializationStartTime && !ready) {
+      logger.error('[WhatsApp] Initialization timeout', {
+        elapsedMs: Date.now() - initializationStartTime,
+        hasQr: !!lastQr
+      });
+    }
+  }, timeoutMs);
+}
 
 /**
  * Build and configure WhatsApp client with event handlers
  * @returns Configured WhatsApp client
  */
 function buildClient(): any {
+  initializationStartTime = Date.now();
+  
   const dataPath = path.resolve(process.cwd(), '.wwebjs_auth');
   const config: ClientConfig = {
     dataPath,
@@ -73,6 +162,11 @@ function buildClient(): any {
     puppeteer: {
       headless: config.headless,
       args: config.args,
+      timeout: 60000,
+      ignoreDefaultArgs: ['--disable-extensions'], // Fix for Windows
+      slowMo: 100,
+      // Explicit Chrome path for Windows
+      executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
     },
   });
 
@@ -84,6 +178,12 @@ function buildClient(): any {
   c.on('ready', () => {
     ready = true;
     logger.info('[WhatsApp] Client is ready');
+    
+    // Clear initialization timeout
+    if (initTimeoutTimer) {
+      clearTimeout(initTimeoutTimer);
+      initTimeoutTimer = null;
+    }
   });
 
   c.on('authenticated', () => {
@@ -95,15 +195,23 @@ function buildClient(): any {
   c.on('auth_failure', (msg: string) => {
     authenticated = false;
     ready = false;
-    logger.error('[WhatsApp] Authentication failure', { msg });
+    logger.error('[WhatsApp] Authentication failure', { message: msg });
   });
 
   c.on('disconnected', (reason: string) => {
     ready = false;
     logger.warn('[WhatsApp] Client disconnected', { reason });
-    c.initialize().catch((err: Error) => 
-      logger.error('[WhatsApp] Re-init failed', { err })
-    );
+    
+    // Attempt reconnection after 5 seconds
+    setTimeout(async () => {
+      try {
+        await c.initialize();
+      } catch (err: any) {
+        logger.error('[WhatsApp] Re-init failed', {
+          error: err?.message || err?.toString()
+        });
+      }
+    }, 5000);
   });
 
   return c;
@@ -113,14 +221,59 @@ function buildClient(): any {
  * Initialize WhatsApp client if not already initialized
  * @returns WhatsApp client instance
  */
-export function initWhatsAppClient(): any {
-  if (!client) {
-    client = buildClient();
-    client.initialize().catch((err: Error) => {
-      logger.error('[WhatsApp] Client initialization failed', { err });
-    });
+export async function initWhatsAppClient(): Promise<any> {
+  if (client) {
+    return client;
   }
-  return client;
+
+  try {
+    logger.info('[WhatsApp] Initializing WhatsApp client...');
+
+    // Validate Puppeteer installation
+    const puppeteerValid = await validatePuppeteer();
+    if (!puppeteerValid) {
+      throw new Error('Puppeteer validation failed - cannot launch browser');
+    }
+
+    // Check session data
+    const dataPath = path.resolve(process.cwd(), '.wwebjs_auth');
+    const sessionValid = await checkSessionData(dataPath);
+    if (!sessionValid) {
+      logger.warn('[WhatsApp] Session data issues detected - fresh authentication may be required');
+    }
+
+    // Build and initialize client
+    client = buildClient();
+    setupInitializationTimeout(60000);
+
+    await client.initialize();
+    logger.info('[WhatsApp] Client initialized successfully');
+    return client;
+
+  } catch (err: any) {
+    logger.error('[WhatsApp] Client initialization failed', {
+      error: err?.message || err?.toString()
+    });
+    
+    // Cleanup on failure
+    if (client) {
+      try {
+        await client.destroy();
+      } catch (destroyErr) {
+        logger.warn('[WhatsApp] Error during cleanup', {
+          error: destroyErr?.message || destroyErr?.toString()
+        });
+      }
+      client = null;
+    }
+    
+    if (initTimeoutTimer) {
+      clearTimeout(initTimeoutTimer);
+      initTimeoutTimer = null;
+    }
+
+    throw new Error(`WhatsApp client initialization failed: ${err?.message || 'Unknown error'}`);
+  }
 }
 
 /**
