@@ -157,11 +157,11 @@ function createApp(
 
   // CRITICAL: Strict rate limiting for authentication endpoints (always enabled)
   // These limits apply even in development to prevent brute force attacks
-  const authLoginRateLimit = generalRateLimit("auth-login", 60, 5); // 5 attempts per minute
+  const authLoginRateLimit = generalRateLimit("auth-login", 60, 15); // 15 attempts per minute
   // In development, increase refresh rate limit to avoid blocking during debugging
-  const refreshLimit = NODE_ENV === "development" ? 100 : 10;
+  const refreshLimit = NODE_ENV === "development" ? 100 : 30;
   const authRefreshRateLimit = generalRateLimit("auth-refresh", 60, refreshLimit); // refreshes per minute
-  const authRegisterRateLimit = generalRateLimit("auth-register", 300, 3); // 3 registrations per 5 minutes
+  const authRegisterRateLimit = generalRateLimit("auth-register", 300, 15); // 15 registrations per 5 minutes
 
   // Apply strict auth rate limits (ALWAYS enabled, even in development)
   AUTH_BASES.forEach((base) => {

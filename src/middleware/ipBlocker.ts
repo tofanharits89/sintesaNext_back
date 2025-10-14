@@ -41,6 +41,11 @@ function getClientIP(req: Request): string {
  */
 export async function checkIPBlock(req: Request, res: Response, next: NextFunction): Promise<void | Response> {
   try {
+    // Skip IP blocking if disabled (useful for local networks with shared IP/NAT)
+    if (process.env.IP_BLOCKING_ENABLED === 'false') {
+      return next();
+    }
+    
     const ip = getClientIP(req);
     const blockKey = `ip:block:${ip}`;
     
@@ -112,6 +117,11 @@ export async function checkIPBlock(req: Request, res: Response, next: NextFuncti
  */
 export async function recordViolation(ip: string, reason: string = 'rate_limit'): Promise<void> {
   try {
+    // Skip IP blocking if disabled (useful for local networks with shared IP/NAT)
+    if (process.env.IP_BLOCKING_ENABLED === 'false') {
+      return;
+    }
+    
     const violationKey = `ip:violations:${ip}`;
     const blockKey = `ip:block:${ip}`;
 
