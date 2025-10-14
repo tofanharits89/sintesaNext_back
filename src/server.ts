@@ -101,21 +101,49 @@ const API_PREFIX = process.env.API_PREFIX || "/api/v1";
 const NODE_ENV = process.env.NODE_ENV || "development";
 
 // Derive a concrete allowlist array for Socket.IO from env/config
-const allowedOrigins = Array.from(
-  new Set([
-    ...((process.env.CORS_ALLOWLIST || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)),
-    ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
-    ...(process.env.FRONTEND_URL_ALT ? [process.env.FRONTEND_URL_ALT] : []),
-    // Local dev defaults
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://10.0.8.42:3000",  // local IP dev server
-    "http://10.0.8.42:88",    // local IP backend dev server
-  ]),
-);
+// Build allowed origins list with support for private network IPs
+const baseOrigins = [
+  ...((process.env.CORS_ALLOWLIST || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)),
+  ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+  ...(process.env.FRONTEND_URL_ALT ? [process.env.FRONTEND_URL_ALT] : []),
+  // Local dev defaults
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://10.0.8.42:3000",
+  "http://10.0.8.42:88",
+  "https://10.0.8.42",
+  "https://10.0.8.42:443",
+];
+
+// Allow private network access if enabled (for office/internal deployments)
+const allowPrivateNetwork = process.env.CORS_ALLOW_PRIVATE_NETWORK === "true";
+const allowedOrigins = allowPrivateNetwork 
+  ? (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      // Allow requests with no origin
+      if (!origin) return callback(null, true);
+      
+      // Allow all origins from baseOrigins
+      if (baseOrigins.includes(origin)) return callback(null, true);
+      
+      // Allow private network IPs (10.x.x.x, 172.16-31.x.x, 192.168.x.x)
+      try {
+        const url = new URL(origin);
+        const hostname = url.hostname;
+        const privateRanges = [
+          /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
+          /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/,
+          /^192\.168\.\d{1,3}\.\d{1,3}$/,
+        ];
+        const isPrivate = privateRanges.some(range => range.test(hostname));
+        callback(null, isPrivate);
+      } catch {
+        callback(null, false);
+      }
+    }
+  : baseOrigins;
 
 // Initialize Socket.IO with simplified handlers (use explicit allowlist because Socket.IO doesn't accept a function origin)
 const io: any = initializeSocket(server, allowedOrigins);

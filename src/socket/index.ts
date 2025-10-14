@@ -12,7 +12,7 @@ import { setupSocketHandlers } from "./handlers.js";
 /**
  * Initialize Socket.IO server with simplified messaging system
  */
-export function initializeSocket(server: any, allowedOrigins: string[]): Server {
+export function initializeSocket(server: any, allowedOrigins: any): Server {
   // Initialize Socket.IO server with simplified configuration
   const io = new Server(server, {
     cors: {

@@ -172,7 +172,13 @@ export const generalRateLimit = (type: string, windowSeconds: number = 60, maxRe
     try {
       const userId = req.user?.id;
       const clientIp = req.ip || (req as any).connection?.remoteAddress;
-      const identifier = userId || clientIp;
+      
+      // For auth endpoints, use a combination of IP + username from body to allow multiple users from same IP
+      // This prevents rate limit sharing when multiple users are behind NAT
+      let identifier = userId || clientIp;
+      if (type.startsWith('auth-') && !userId && req.body?.username) {
+        identifier = `${clientIp}:${req.body.username}`;
+      }
 
       if (!identifier) {
         return next();
@@ -191,7 +197,7 @@ export const generalRateLimit = (type: string, windowSeconds: number = 60, maxRe
       if (current > maxRequests) {
         // Log rate limit violation
         logger.warn(`[Rate Limit] ${type} limit exceeded`, {
-          identifier: userId ? `user:${userId}` : `ip:${clientIp}`,
+          identifier: userId ? `user:${userId}` : (identifier.includes(':') ? `ip+user:${identifier}` : `ip:${clientIp}`),
           current,
           limit: maxRequests,
           type
