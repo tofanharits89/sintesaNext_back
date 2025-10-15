@@ -386,11 +386,11 @@ function createApp(
     }
     // Add alias route for frontend compatibility
     app.use(
-      "/api/satker",
+      `${API_PREFIX}/satker`,
       (req, res, next) => {
         if (process.env.NODE_ENV === "test") {
           console.log(
-            `[ROUTE DEBUG] Hitting /api/satker alias route: ${req.method} ${req.originalUrl}`,
+            `[ROUTE DEBUG] Hitting ${API_PREFIX}/satker alias route: ${req.method} ${req.originalUrl}`,
           );
         }
         next();

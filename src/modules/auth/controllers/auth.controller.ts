@@ -59,6 +59,67 @@ export const login = async (req: Request, res: Response) => {
       throw new AuthenticationError("Invalid credentials");
     }
 
+    // CRITICAL: Invalidate old sessions BEFORE creating new one (single session enforcement)
+    const singleSessionEnabled = process.env.AUTH_SINGLE_SESSION === "1";
+    const blockConcurrentLogin = process.env.AUTH_BLOCK_CONCURRENT_LOGIN === "1";
+    let previousTokenHash: string | null = null;
+    
+    if (singleSessionEnabled) {
+      try {
+        // Read current session mapping (sessionCache already adds 'session:' prefix)
+        const existing = await sessionCache.get(`user_session:${user.id}`);
+        logger.info(`[Single Session Debug] Existing session for user ${user.id}: ${existing ? existing.slice(0, 12) + '...' : 'none'}`);
+        
+        if (typeof existing === "string" && existing.length === 64) {
+          // Optional: strict mode - block second login
+          if (blockConcurrentLogin) {
+            logger.warn(`[Single Session] Blocked concurrent login attempt for user ${user.id}`);
+            throw new AuthenticationError("Another session is already active. Please logout from other device first.");
+          }
+          
+          previousTokenHash = existing;
+          
+          // Immediately invalidate old token AND refresh mappings to prevent race condition
+          // Use cache.del directly to avoid double prefixing
+          const { cache } = await import("../../../services/cache.js");
+          const [deletedAccess, deletedRefresh] = await Promise.all([
+            cache.del(`session:token_active:${previousTokenHash}`),
+            cache.del(`session:user_refresh:${user.id}`), // CRITICAL: Also invalidate refresh token
+          ]);
+          logger.info(`[Single Session] Pre-invalidated old tokens for user ${user.id}, access: ${deletedAccess}, refresh: ${deletedRefresh}`);
+          
+          // Proactive DB cleanup: mark old sessions inactive
+          try {
+            const { Session } = await import("../../../models/index.js");
+            const deactivated = await Session.update(
+              { is_active: false },
+              {
+                where: {
+                  user_id: user.id,
+                  is_active: true,
+                  token_hash: previousTokenHash,
+                },
+              },
+            );
+            if (deactivated[0] > 0) {
+              logger.info(`[Single Session] Marked ${deactivated[0]} old session(s) inactive in DB for user ${user.id}`);
+            }
+          } catch (dbErr: any) {
+            logger.warn(`[Single Session] Failed to cleanup old session in DB: ${dbErr.message}`);
+          }
+        } else {
+          logger.info(`[Single Session] No existing session to invalidate for user ${user.id}`);
+        }
+      } catch (cacheReadErr: any) {
+        if (cacheReadErr instanceof AuthenticationError) {
+          throw cacheReadErr;
+        }
+        logger.warn(
+          `[Single Session] Failed to pre-invalidate session for ${user.id}: ${cacheReadErr.message}`,
+        );
+      }
+    }
+
     // Generate tokens
     const { accessToken, refreshToken } = await generateTokens({
       id: user.id,
@@ -69,18 +130,6 @@ export const login = async (req: Request, res: Response) => {
     // Store session in database - CRITICAL SECURITY FIX
     const tokenHash = crypto.createHash("sha256").update(accessToken.token).digest("hex");
     const refreshTokenHash = crypto.createHash("sha256").update(refreshToken.token).digest("hex");
-
-    let previousTokenHash: string | null = null;
-    try {
-      const existing = await sessionCache.get(`user_session:${user.id}`);
-      if (typeof existing === "string" && existing.length === 64) {
-        previousTokenHash = existing;
-      }
-    } catch (cacheReadErr: any) {
-      logger.warn(
-        `[Single Session] Failed to read previous session mapping for ${user.id}: ${cacheReadErr.message}`,
-      );
-    }
 
     try {
       // Create session record in database for proper session management
@@ -144,20 +193,41 @@ export const login = async (req: Request, res: Response) => {
       }
 
       // Set active session mapping in cache for single-session enforcement (no DB read on requests)
+      // CRITICAL: These cache writes MUST complete before sending response to prevent race conditions
       try {
-        await sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL);
-        await sessionCache.set(
-          `user_refresh:${user.id}`,
-          refreshTokenHash,
-          roleConfig.refreshTokenTTL,
-        );
-        await sessionCache.set(`token_active:${tokenHash}`, user.id, roleConfig.accessTokenTTL);
+        // Use Promise.all to ensure all cache writes complete atomically
+        await Promise.all([
+          sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
+          sessionCache.set(
+            `user_refresh:${user.id}`,
+            refreshTokenHash,
+            roleConfig.refreshTokenTTL,
+          ),
+          sessionCache.set(`token_active:${tokenHash}`, user.id, roleConfig.accessTokenTTL),
+        ]);
 
+        // Double-check old token is deleted (already done pre-login, but ensure cleanup)
         if (previousTokenHash && previousTokenHash !== tokenHash) {
-          await sessionCache.del(`token_active:${previousTokenHash}`);
+          const { cache } = await import("../../../services/cache.js");
+          await cache.del(`session:token_active:${previousTokenHash}`);
         }
+        
+        logger.info(`✅ Session cache entries created for user ${user.id}`);
+        
+        // Verify cache entries are readable (prevents race conditions)
+        const verifyUserSession = await sessionCache.get(`user_session:${user.id}`);
+        const verifyTokenActive = await sessionCache.get(`token_active:${tokenHash}`);
+        
+        if (verifyUserSession !== tokenHash || verifyTokenActive !== user.id) {
+          logger.error(`❌ Cache verification failed for user ${user.id}: userSession=${verifyUserSession?.slice(0,12)}, tokenActive=${verifyTokenActive}`);
+          throw new AuthenticationError("Session cache verification failed");
+        }
+        
+        logger.info(`✅ Session cache verified for user ${user.id}`);
       } catch (cacheErr: any) {
-        logger.warn(`Failed to set user_session mapping for ${user.id}: ${cacheErr.message}`);
+        logger.error(`❌ CRITICAL: Failed to set user_session mapping for ${user.id}: ${cacheErr.message}`);
+        // IMPORTANT: Fail the login if cache writes fail to prevent session mismatch
+        throw new AuthenticationError("Login failed due to session cache error");
       }
     } catch (error: any) {
       logger.error(`Failed to create session: ${error.message}`);
@@ -379,15 +449,20 @@ export const refreshToken = async (req: Request, res: Response) => {
 
     const refreshHashRaw = crypto.createHash("sha256").update(refreshToken).digest("hex");
 
+    // CRITICAL: Pre-invalidate old access token to prevent race condition during refresh
     let previousAccessHash: string | null = null;
     try {
       const existingAccess = await sessionCache.get(`user_session:${user.id}`);
       if (typeof existingAccess === "string" && existingAccess.length === 64) {
         previousAccessHash = existingAccess;
+        // Immediately invalidate old token mapping before creating new one
+        const { cache } = await import("../../../services/cache.js");
+        await cache.del(`session:token_active:${previousAccessHash}`);
+        logger.debug(`[Auth Refresh] Pre-invalidated old access token for user ${user.id}`);
       }
     } catch (cacheErr: any) {
       logger.warn(
-        `[Auth Refresh] Failed to read current access mapping for user ${user.id}: ${cacheErr.message}`,
+        `[Auth Refresh] Failed to pre-invalidate access mapping for user ${user.id}: ${cacheErr.message}`,
       );
     }
 
@@ -470,12 +545,26 @@ export const refreshToken = async (req: Request, res: Response) => {
       const { getSessionConfig } = await import("../../../config/sessionConfig.js");
       const roleConfig = getSessionConfig(user.role);
 
-      await sessionCache.set(`user_session:${user.id}`, newAccessHash, roleConfig.accessTokenTTL);
-      await sessionCache.set(`user_refresh:${user.id}`, newRefreshHash, roleConfig.refreshTokenTTL);
-      await sessionCache.set(`token_active:${newAccessHash}`, user.id, roleConfig.accessTokenTTL);
+      // CRITICAL: Ensure all cache writes complete atomically before responding
+      await Promise.all([
+        sessionCache.set(`user_session:${user.id}`, newAccessHash, roleConfig.accessTokenTTL),
+        sessionCache.set(`user_refresh:${user.id}`, newRefreshHash, roleConfig.refreshTokenTTL),
+        sessionCache.set(`token_active:${newAccessHash}`, user.id, roleConfig.accessTokenTTL),
+      ]);
 
+      // Verify cache entries are readable
+      const verifyUserSession = await sessionCache.get(`user_session:${user.id}`);
+      const verifyTokenActive = await sessionCache.get(`token_active:${newAccessHash}`);
+      
+      if (verifyUserSession !== newAccessHash || verifyTokenActive !== user.id) {
+        logger.error(`❌ Cache verification failed during refresh for user ${user.id}`);
+        throw new AuthenticationError("Session cache verification failed");
+      }
+
+      // Double-check old token cleanup (already done pre-refresh, but ensure)
       if (previousAccessHash && previousAccessHash !== newAccessHash) {
-        await sessionCache.del(`token_active:${previousAccessHash}`);
+        const { cache } = await import("../../../services/cache.js");
+        await cache.del(`session:token_active:${previousAccessHash}`);
         try {
           await clearSessionCSRF(createTokenIdentifier(previousAccessHash));
         } catch (csrfClearErr: any) {
@@ -484,8 +573,11 @@ export const refreshToken = async (req: Request, res: Response) => {
           );
         }
       }
+      
+      logger.info(`✅ Token refresh cache verified for user ${user.id}`);
     } catch (e: any) {
-      logger.warn(`Failed to update user_session mapping on refresh for ${user.id}: ${e.message}`);
+      logger.error(`❌ CRITICAL: Failed to update user_session mapping on refresh for ${user.id}: ${e.message}`);
+      throw new AuthenticationError("Token refresh cache error");
     }
 
     CookieManager.setAuthCookies(res, accessToken.token, rotatedRefreshToken.token);
@@ -703,5 +795,88 @@ export const getCSRFToken = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error("CSRF token generation failed:", error);
     throw new AuthenticationError("Failed to generate CSRF token");
+  }
+};
+
+/**
+ * Debug endpoint: Compare Redis mappings vs DB sessions
+ * Admin only - helps diagnose "multiple sessions" confusion
+ */
+export const debugSessionState = async (req: Request, res: Response) => {
+  try {
+    const userId = req.query.userId as string | undefined;
+    
+    if (!userId) {
+      throw new ValidationError("userId query parameter required");
+    }
+
+    // Get Redis mappings
+    let redisUserSession: string | null = null;
+    let redisUserRefresh: string | null = null;
+    let redisTokenActive: string | null = null;
+
+    try {
+      const userSessionValue = await sessionCache.get(`user_session:${userId}`);
+      redisUserSession = typeof userSessionValue === "string" ? userSessionValue : null;
+      
+      const userRefreshValue = await sessionCache.get(`user_refresh:${userId}`);
+      redisUserRefresh = typeof userRefreshValue === "string" ? userRefreshValue : null;
+      
+      if (redisUserSession) {
+        const tokenActiveValue = await sessionCache.get(`token_active:${redisUserSession}`);
+        redisTokenActive = typeof tokenActiveValue === "string" ? tokenActiveValue : null;
+      }
+    } catch (cacheErr: any) {
+      logger.warn(`Failed to read Redis mappings: ${cacheErr.message}`);
+    }
+
+    // Get DB sessions
+    const { Session } = await import("../../../models/index.js");
+    const dbSessions = await Session.findAll({
+      where: { user_id: userId },
+      order: [["last_activity", "DESC"]],
+      limit: 10,
+    });
+
+    const dbSessionsSummary = dbSessions.map((s: any) => ({
+      id: s.id,
+      tokenHash: s.token_hash ? `${s.token_hash.slice(0, 12)}...` : null,
+      refreshHash: s.refresh_token_hash ? `${s.refresh_token_hash.slice(0, 12)}...` : null,
+      isActive: s.is_active,
+      lastActivity: s.last_activity,
+      expiresAt: s.expires_at,
+      ipAddress: s.ip_address,
+      userAgent: s.user_agent?.slice(0, 50),
+    }));
+
+    return sendSuccess(res, {
+      userId,
+      redis: {
+        userSession: redisUserSession ? `${redisUserSession.slice(0, 12)}...` : null,
+        userRefresh: redisUserRefresh ? `${redisUserRefresh.slice(0, 12)}...` : null,
+        tokenActive: redisTokenActive,
+        consistent: redisTokenActive === userId,
+      },
+      database: {
+        totalSessions: dbSessions.length,
+        activeSessions: dbSessions.filter((s: any) => s.is_active).length,
+        sessions: dbSessionsSummary,
+      },
+      analysis: {
+        redisDbMatch: dbSessions.some((s: any) => 
+          s.token_hash === redisUserSession && s.is_active
+        ),
+        multipleActiveSessions: dbSessions.filter((s: any) => s.is_active).length > 1,
+        recommendation: dbSessions.filter((s: any) => s.is_active).length > 1
+          ? "Multiple active sessions in DB - consider enabling AUTH_DB_CLEANUP_ON_MISMATCH=1"
+          : "Session state looks clean",
+      },
+    });
+  } catch (error: any) {
+    if (error instanceof ValidationError) {
+      throw error;
+    }
+    logger.error("Debug session state failed:", error);
+    throw new AuthenticationError("Failed to debug session state");
   }
 };

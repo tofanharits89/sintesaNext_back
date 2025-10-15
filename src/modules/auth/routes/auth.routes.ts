@@ -11,6 +11,7 @@ import {
   getMe,
   validateSession,
   getCSRFToken,
+  debugSessionState,
 } from "../controllers/auth.controller.js";
 import { authenticate, logoutAuthenticate, requireAdmin } from "../../../middleware/auth.js";
 import rateLimit from "express-rate-limit";
@@ -94,5 +95,12 @@ router.post("/test", requireAdmin, (req, res) => {
     user: (req as any).user,
   });
 });
+
+/**
+ * GET /api/v1/auth/debug/session-state?userId=xxx
+ * Debug endpoint to compare Redis vs DB session state
+ * Admin only - helps diagnose session issues
+ */
+router.get("/debug/session-state", requireAdmin, debugSessionState);
 
 export default router;
