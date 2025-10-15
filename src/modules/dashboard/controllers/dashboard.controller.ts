@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import logger from "../../../config/logger.js";
 import sequelize from "../../../config/sequelize.js";
+import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
 import { QueryTypes } from "sequelize";
 import { cache } from "../../../services/cache.js";
 import {
@@ -36,28 +37,14 @@ export const getQuickStats = async (req: Request, res: Response) => {
     logger.info(`Cache MISS for quick-stats: ${cacheKey}`);
     const result = await (async () => {
       // Build WHERE clause for kanwil filtering
-      let whereClause = "WHERE kddept <> 999";
+      let whereClause = "WHERE kddept <> '999'";
       if (kanwil && kanwil !== "all") {
         whereClause += ` AND kdkanwil = '${kanwil}'`;
       }
 
-      // Test database connection first
-      try {
-        await sequelize.authenticate();
-        logger.info("Database connection successful");
+      // Queries will use monev2025 database connection
 
-        // Check table structure
-        const tableStructure = await sequelize.query(
-          "DESCRIBE monev2025.pagu_real_detail_harian_dipa_apbn_2025",
-          { type: QueryTypes.SELECT },
-        );
-        logger.info(`Table structure: ${JSON.stringify(tableStructure)}`);
-      } catch (dbError: any) {
-        logger.error(`Database connection failed: ${dbError.message}`);
-        throw new Error("Database connection failed");
-      }
-
-      // Queries
+      // Queries (using monev2025 database connection)
       const jumlahDipaQuery = `
           SELECT COUNT(DISTINCT kdsatker) as count
           FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
@@ -88,29 +75,29 @@ export const getQuickStats = async (req: Request, res: Response) => {
           ${whereClause}
         `;
 
-      logger.info("Executing database queries...");
+      logger.info("Executing monev2025 database queries...");
 
-      const [jumlahDipaResult]: any = await sequelize.query(jumlahDipaQuery, {
+      const [jumlahDipaResult]: any = await sequelizeMonev2025.query(jumlahDipaQuery, {
         type: QueryTypes.SELECT,
       });
       logger.info(`Jumlah DIPA query result: ${JSON.stringify(jumlahDipaResult)}`);
 
-      const [paguApbnResult]: any = await sequelize.query(paguApbnQuery, {
+      const [paguApbnResult]: any = await sequelizeMonev2025.query(paguApbnQuery, {
         type: QueryTypes.SELECT,
       });
       logger.info(`Pagu APBN query result: ${JSON.stringify(paguApbnResult)}`);
 
-      const [paguDipaResult]: any = await sequelize.query(paguDipaQuery, {
+      const [paguDipaResult]: any = await sequelizeMonev2025.query(paguDipaQuery, {
         type: QueryTypes.SELECT,
       });
       logger.info(`Pagu DIPA query result: ${JSON.stringify(paguDipaResult)}`);
 
-      const [realisasiResult]: any = await sequelize.query(realisasiQuery, {
+      const [realisasiResult]: any = await sequelizeMonev2025.query(realisasiQuery, {
         type: QueryTypes.SELECT,
       });
       logger.info(`Realisasi query result: ${JSON.stringify(realisasiResult)}`);
 
-      const [blokirResult]: any = await sequelize.query(blokirQuery, { type: QueryTypes.SELECT });
+      const [blokirResult]: any = await sequelizeMonev2025.query(blokirQuery, { type: QueryTypes.SELECT });
       logger.info(`Blokir query result: ${JSON.stringify(blokirResult)}`);
 
       // Calculate Sisa Pagu DIPA
@@ -188,7 +175,7 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     }
 
     // Build WHERE clause for kanwil filtering
-    let whereClause = "WHERE kddept <> 999 and (LEFT(kdakun, 2)) IN ('51','52','53','57')";
+    let whereClause = "WHERE kddept <> '999' and (LEFT(kdakun, 2)) IN ('51','52','53','57')";
     if (kanwil && kanwil !== "all") {
       whereClause += ` AND kdkanwil = '${kanwil}'`;
     }
@@ -214,7 +201,7 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     `;
 
     // Execute query
-    const results: any[] = await sequelize.query(realisasiPerJenisBelanjaQuery, {
+    const results: any[] = await sequelizeMonev2025.query(realisasiPerJenisBelanjaQuery, {
       type: QueryTypes.SELECT,
     });
 
@@ -282,7 +269,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
-    let whereClause = "WHERE a.kddept <> 999";
+    let whereClause = "WHERE a.kddept <> '999'";
     if (kanwil && kanwil !== "all") {
       whereClause += ` AND a.kdkanwil = '${kanwil}'`;
     }
@@ -303,12 +290,12 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
       FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
       LEFT JOIN dbref.t_program_2025 b ON a.kddept=b.kddept AND a.kdunit=b.kdunit AND a.kdprogram = b.kdprogram
       ${whereClause}
-      GROUP BY a.kdprogram
+      GROUP BY a.kdprogram, b.nmprogram
       ORDER BY sum(pagu_dipa) DESC
       LIMIT 5
     `;
 
-    const results: any[] = await sequelize.query(klPaguProgramTerbesarQuery, {
+    const results: any[] = await sequelizeMonev2025.query(klPaguProgramTerbesarQuery, {
       type: QueryTypes.SELECT,
     });
     const programData = results.map((item: any) => ({
@@ -351,7 +338,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
-    let whereClause = "WHERE a.kddept <> 999 AND LEFT(kdakun, 2) IN ('51', '52', '53', '57')";
+    let whereClause = "WHERE a.kddept <> '999' AND LEFT(kdakun, 2) IN ('51', '52', '53', '57')";
     if (kanwil && kanwil !== "all") {
       whereClause += ` AND a.kdkanwil = '${kanwil}'`;
     }
@@ -384,7 +371,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
       ORDER BY LEFT(kdakun, 2) ASC
     `;
 
-    const results: any[] = await sequelize.query(trenRealisasiBulananQuery, {
+    const results: any[] = await sequelizeMonev2025.query(trenRealisasiBulananQuery, {
       type: QueryTypes.SELECT,
     });
 
@@ -481,7 +468,7 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
-    let whereClause = "WHERE a.kddept <> 999";
+    let whereClause = "WHERE a.kddept <> '999'";
     if (kanwil && kanwil !== "all") {
       whereClause += ` AND a.kdkanwil = '${kanwil}'`;
     }
@@ -496,18 +483,18 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
     const klPaguTerbesarQuery = `
       SELECT
         a.kddept AS kode_kementerian,
-        nmdept AS nama_kementerian,
+        b.nmdept AS nama_kementerian,
         sum(pagu_dipa) AS pagu_dipa,
         sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi
       FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
       LEFT JOIN dbref.t_dept_2025 b ON a.kddept = b.kddept
       ${whereClause}
-      GROUP BY a.kddept
+      GROUP BY a.kddept, b.nmdept
       ORDER BY sum(pagu_dipa) DESC
       LIMIT 5
     `;
 
-    const results: any[] = await sequelize.query(klPaguTerbesarQuery, { type: QueryTypes.SELECT });
+    const results: any[] = await sequelizeMonev2025.query(klPaguTerbesarQuery, { type: QueryTypes.SELECT });
 
     const klData = results.map((item: any) => ({
       kode_kementerian: (item as any).kode_kementerian,
@@ -548,7 +535,7 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
-    let whereClause = "WHERE a.kddept <> 999 AND LEFT(a.kdakun, 2) IN ('51', '52', '53', '57')";
+    let whereClause = "WHERE a.kddept <> '999' AND LEFT(a.kdakun, 2) IN ('51', '52', '53', '57')";
     const replacements: any = {};
     if (kanwil && kanwil !== "all") {
       whereClause += ` AND a.kdkanwil = :kanwil`;
@@ -566,16 +553,16 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
       SELECT
         a.kddept AS kode_ba,
         b.nmdept AS nama_ba,
-        (SUM(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) / SUM(pagu_dipa)) AS persentase
+        (SUM(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) / NULLIF(SUM(pagu_dipa), 0)) AS persentase
       FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
       LEFT JOIN dbref.t_dept_2025 b ON a.kddept=b.kddept
       ${whereClause}
       GROUP BY a.kddept, b.nmdept
-      HAVING persentase IS NOT NULL
+      HAVING (SUM(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) / NULLIF(SUM(pagu_dipa), 0)) IS NOT NULL
       ORDER BY a.kddept ASC;
     `;
 
-    const results: any[] = await sequelize.query(sql, { type: QueryTypes.SELECT, replacements });
+    const results: any[] = await sequelizeMonev2025.query(sql, { type: QueryTypes.SELECT, replacements });
 
     const data = results.map((item: any) => ({
       kode_ba: String((item as any).kode_ba),
@@ -613,7 +600,7 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
     }
 
     let whereClause =
-      "WHERE a.kddept <> 999 AND LEFT(a.kdakun, 2) IN ('51','52','53','57') AND a.kdfungsi IS NOT NULL";
+      "WHERE a.kddept <> '999' AND LEFT(a.kdakun, 2) IN ('51','52','53','57') AND a.kdfungsi IS NOT NULL";
     const replacements: any = {};
     if (kanwil && kanwil !== "all") {
       whereClause += " AND a.kdkanwil = :kanwil";
@@ -640,7 +627,7 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
       ORDER BY a.kdfungsi ASC;
     `;
 
-    const results: any[] = await sequelize.query(sql, { type: QueryTypes.SELECT, replacements });
+    const results: any[] = await sequelizeMonev2025.query(sql, { type: QueryTypes.SELECT, replacements });
 
     const items = results.map((r: any) => ({
       kode_fungsi: String((r as any).kode_fungsi),
@@ -668,3 +655,6 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
     return sendServerError(res, "Database error");
   }
 };
+
+
+

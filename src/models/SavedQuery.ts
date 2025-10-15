@@ -177,12 +177,26 @@ const SavedQuery = sequelize.define<SavedQueryModel>(
 // Instance methods
 SavedQuery.prototype.toJSON = function () {
   const values = { ...this.get() };
+  
+  // Ensure active_filters is always an array (handle cases where it might be a string)
+  let activeFilters = values.active_filters;
+  if (typeof activeFilters === 'string') {
+    try {
+      activeFilters = JSON.parse(activeFilters);
+    } catch (e) {
+      activeFilters = [];
+    }
+  }
+  if (!Array.isArray(activeFilters)) {
+    activeFilters = [];
+  }
+  
   return {
     id: values.id,
     name: values.name,
     description: values.description,
     reportParams: values.report_params,
-    activeFilters: values.active_filters,
+    activeFilters: activeFilters,
     filterValues: values.filter_values,
     userId: values.user_id,
     scope: values.scope || "general",

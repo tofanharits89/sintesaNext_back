@@ -117,21 +117,30 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
     }
 
     // Enforce single-session via cache mapping
+    // CRITICAL: Check BOTH mappings - if either fails, reject immediately
     try {
       const tokenHash = createHash("sha256").update(token).digest("hex");
-      const current = await sessionCache.get(`user_session:${verification.payload.userId}`);
-      if (!current || current !== tokenHash) {
-        logger.warn(
-          `[Socket Auth] Session mapping mismatch for user ${verification.payload.userId}: expected=${current?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
-        );
-        return next(new Error("Session invalidated"));
-      }
+      
+      const [currentSessionHash, activeUserId] = await Promise.all([
+        sessionCache.get(`user_session:${verification.payload.userId}`),
+        sessionCache.get(`token_active:${tokenHash}`)
+      ]);
 
-      const activeUserId = await sessionCache.get(`token_active:${tokenHash}`);
+      // First check: Is this token still marked as active?
       if (!activeUserId || activeUserId !== String(user.id)) {
         logger.warn(
           `[Socket Auth] Token not active for user ${verification.payload.userId}: tokenActive=${activeUserId}, user=${user.id}`,
         );
+        return next(new Error("Session invalidated"));
+      }
+
+      // Second check: Is this the current session for this user?
+      if (!currentSessionHash || currentSessionHash !== tokenHash) {
+        logger.warn(
+          `[Socket Auth] Session mapping mismatch for user ${verification.payload.userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
+        );
+        // Proactively clean up stale token
+        await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
         return next(new Error("Session invalidated"));
       }
     } catch (e: any) {

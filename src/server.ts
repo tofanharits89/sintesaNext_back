@@ -27,6 +27,7 @@ import { createServer as createNetServer } from "net";
 import logger from "./config/logger.js";
 import { createApp } from "./app.js";
 import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
+import { testConnectionMonev2025 } from "./config/sequelizeMonev2025.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
@@ -177,10 +178,16 @@ const findAvailablePort = async (startPort: number, maxAttempts: number = 10): P
 // Initialize database with test users
 const initializeApp = async () => {
   try {
-    // Test database connection
+    // Test main database connection
     const isConnected = await testConnection();
     if (!isConnected) {
-      throw new Error("Failed to connect to MySQL database");
+      throw new Error("Failed to connect to main database");
+    }
+
+    // Test monev2025 database connection
+    const isMonevConnected = await testConnectionMonev2025();
+    if (!isMonevConnected) {
+      logger.warn("⚠️  Monev2025 database connection failed - dashboard features may not work");
     }
 
     // Sync database models (create tables if they don't exist)

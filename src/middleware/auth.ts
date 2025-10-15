@@ -67,20 +67,49 @@ export const authenticate = async (
     }
 
     // Enforce single-session via cache mapping (no DB session read)
+    // CRITICAL: Check BOTH mappings - if either fails, reject immediately
     try {
-      const current = await sessionCache.get(`user_session:${payload.userId}`);
-      if (!current || current !== tokenHash) {
-        logger.warn(
-          `[Auth] Session mapping mismatch for user ${payload.userId}: expected=${current?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
-        );
-        return next(new AuthenticationError("Session invalidated"));
-      }
+      const [currentSessionHash, activeUserId] = await Promise.all([
+        sessionCache.get(`user_session:${payload.userId}`),
+        sessionCache.get(`token_active:${tokenHash}`)
+      ]);
 
-      const activeUserId = await sessionCache.get(`token_active:${tokenHash}`);
+      // First check: Is this token still marked as active?
       if (!activeUserId || activeUserId !== String(user.id)) {
         logger.warn(
           `[Auth] Token not active for user ${payload.userId}: tokenActive=${activeUserId}, user=${user.id}`,
         );
+        return next(new AuthenticationError("Session invalidated"));
+      }
+
+      // Second check: Is this the current session for this user?
+      if (!currentSessionHash || currentSessionHash !== tokenHash) {
+        logger.warn(
+          `[Auth] Session mapping mismatch for user ${payload.userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
+        );
+        // Proactively clean up stale token
+        await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
+        
+        // Best-effort DB cleanup: mark stale session inactive (fire-and-forget)
+        if (process.env.AUTH_DB_CLEANUP_ON_MISMATCH === "1") {
+          import("../models/index.js").then(async ({ Session }) => {
+            try {
+              await Session.update(
+                { is_active: false },
+                {
+                  where: {
+                    token_hash: tokenHash,
+                    is_active: true,
+                  },
+                },
+              );
+              logger.debug(`[Auth] Marked stale session inactive in DB for token ${tokenHash.slice(0, 12)}...`);
+            } catch (dbErr: any) {
+              logger.debug(`[Auth] DB cleanup failed: ${dbErr.message}`);
+            }
+          }).catch(() => {});
+        }
+        
         return next(new AuthenticationError("Session invalidated"));
       }
     } catch (e: any) {

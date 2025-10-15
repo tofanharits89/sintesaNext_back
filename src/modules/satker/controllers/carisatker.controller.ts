@@ -9,9 +9,14 @@ let CACHED_ATTRIBUTES: string[] | null = null;
 async function getAvailableAttributes(): Promise<string[]> {
   if (CACHED_ATTRIBUTES) return CACHED_ATTRIBUTES;
   try {
-    const qi = sequelize.getQueryInterface();
-    const desc = await qi.describeTable("carisatker");
-    const dbCols = Object.keys(desc);
+    // PostgreSQL compatible: use information_schema instead of describeTable
+    const [results] = await sequelize.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name = 'carisatker'
+      ORDER BY ordinal_position
+    `);
+    const dbCols = (results as any[]).map(r => r.column_name);
     const modelCols = Object.keys((Carisatker as any).rawAttributes || {});
     const attrs = modelCols.filter((c) => dbCols.includes(c));
     CACHED_ATTRIBUTES = attrs.length ? attrs : modelCols;
@@ -22,7 +27,7 @@ async function getAvailableAttributes(): Promise<string[]> {
     return CACHED_ATTRIBUTES;
   } catch (e: any) {
     const fallback = Object.keys((Carisatker as any).rawAttributes || {});
-    (logger as any).warn("[carisatker] describeTable failed, using model attributes", {
+    (logger as any).warn("[carisatker] Column detection failed, using model attributes", {
       error: e?.message,
       count: fallback.length,
     });

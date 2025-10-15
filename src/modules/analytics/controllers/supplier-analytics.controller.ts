@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import logger from '../../../config/logger.js';
-import sequelizeDataAnalytics from '../../../config/sequelizeDataAnalytics.js';
+import sequelizeMonev2025 from '../../../config/sequelizeMonev2025.js';
 import { QueryTypes } from "sequelize";
 
 /**
@@ -8,7 +8,7 @@ import { QueryTypes } from "sequelize";
  */
 async function safeQuery<T = any>(sql: string, replacements?: Record<string, any>): Promise<T[] | undefined> {
   try {
-    const rows = await sequelizeDataAnalytics.query(sql, {
+    const rows = await sequelizeMonev2025.query(sql, {
       type: QueryTypes.SELECT,
       ...(replacements ? { replacements } : {}),
     });
@@ -22,8 +22,15 @@ async function safeQuery<T = any>(sql: string, replacements?: Record<string, any
 
 export const getColumns = async (_req: Request, res: Response) => {
   try {
-    const cols = await safeQuery<any>(`DESCRIBE data_analytics.pa_supplier_tren`);
-    const columns = (cols || []).map((c: any) => c.Field || c.field || c.COLUMN_NAME).filter(Boolean);
+    // PostgreSQL compatible query to get column names
+    const cols = await safeQuery<any>(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_schema = 'data_analytics' 
+      AND table_name = 'pa_supplier_tren'
+      ORDER BY ordinal_position
+    `);
+    const columns = (cols || []).map((c: any) => c.column_name || c.Field || c.field || c.COLUMN_NAME).filter(Boolean);
     return res.json({ success: true, data: { columns } });
   } catch (e: any) {
     return res.status(500).json({ success: false, message: e?.message || "Failed to fetch columns" });
