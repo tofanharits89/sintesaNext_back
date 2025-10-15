@@ -207,27 +207,7 @@ process.on("uncaughtException", (error: Error) => {
   }, 1000);
 });
 
-/**
- * Graceful shutdown handler
- * Ensures logs are flushed on SIGTERM/SIGINT
- */
-const gracefulShutdown = (signal: string) => {
-  logger.info(`Received ${signal}, starting graceful shutdown...`, {
-    signal,
-    uptime: process.uptime(),
-  });
-  
-  // Close logger transports
-  logger.close();
-  
-  // Exit after brief delay to flush logs
-  setTimeout(() => {
-    process.exit(0);
-  }, 500);
-};
-
-process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
-process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+// Graceful shutdown is handled in server.ts where server and DB can be closed safely
 
 // ============================================================================
 // REQUEST CORRELATION - Add unique request IDs for tracking
