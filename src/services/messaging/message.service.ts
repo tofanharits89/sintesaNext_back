@@ -5,7 +5,7 @@ import sequelize from "../../config/sequelize.js";
 import { Message, User } from "../../models/index.js";
 import logger from "../../config/logger.js";
 import { isAdmin } from "../../utils/messagingShared.js";
-import ErrorHandlingService from "./errorHandling.service.js";
+import ErrorHandlingService from "./errorHandlingService.js";
 import { decrementUnreadCount } from "../../utils/unreadCountManager.js";
 
 /**

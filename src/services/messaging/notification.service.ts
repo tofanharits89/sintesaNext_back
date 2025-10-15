@@ -1,5 +1,4 @@
 import logger from "../../config/logger.js";
-import ErrorHandlingService from "./errorHandling.service.js";
 import { SOCKET_EVENTS } from "../../types/socket-events.js";
 
 /**
@@ -8,11 +7,9 @@ import { SOCKET_EVENTS } from "../../types/socket-events.js";
  */
 export class NotificationService {
   public io: any;
-  public errorHandler: any;
 
   constructor(io: any) {
     this.io = io;
-    this.errorHandler = new ErrorHandlingService();
   }
 
   /**

@@ -288,16 +288,7 @@ process.on("SIGINT", () => {
   });
 });
 
-// Handle uncaught exceptions
-process.on("uncaughtException", (error) => {
-  logger.error("Uncaught Exception:", error);
-  process.exit(1);
-});
-
-process.on("unhandledRejection", (reason, promise) => {
-  logger.error("Unhandled Rejection at:", promise as any, "reason:", reason as any);
-  process.exit(1);
-});
+// Process-level error handlers are configured in logger.ts
 
 // Start the application
 initializeApp();
