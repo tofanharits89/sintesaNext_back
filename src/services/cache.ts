@@ -2,22 +2,9 @@
  * Real Redis Cache Implementation
  */
 
-// Load environment variables first
-import dotenv from "dotenv";
-import { fileURLToPath } from "url";
-import { dirname, join } from "path";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-// Try to load environment config
-const envFile = process.env.ENV_FILE || ".env.local";
-const envPath = join(__dirname, "..", "..", envFile);
-const result = dotenv.config({ path: envPath });
-if (result.error) {
-  // Fallback to default .env
-  dotenv.config({ path: join(__dirname, "..", "..", ".env") });
-}
+// Load environment variables first (centralized)
+import { loadEnv } from "../config/env.js";
+loadEnv();
 
 import type { Redis as RedisType } from "ioredis";
 import logger from "../config/logger.js";
