@@ -7,6 +7,7 @@ import crypto from "crypto";
 import type { Request, Response, NextFunction } from "express";
 import { cache } from "../services/cache.js";
 import logger from "../config/logger.js";
+import { DEFAULT_TTLS } from "../config/cache.js";
 
 interface CachedResponse {
   statusCode: number;
@@ -60,7 +61,7 @@ async function setCached(key: string, data: CachedResponse, ttlSeconds: number):
 
 export function redisRequestCache(options: Options = {}) {
   const {
-    defaultTTL = 300, // 5 minutes
+    defaultTTL = DEFAULT_TTLS.requestCache,
     varyHeaders = ["Accept", "Accept-Language", "Authorization"],
     skipPaths = ["/auth/login", "/auth/logout", "/auth/refresh", "/users", "/saved-queries"],
     skipMethods = ["POST", "PUT", "PATCH", "DELETE"],

@@ -6,10 +6,12 @@
 import { Request, Response, NextFunction } from 'express';
 
 // Type definitions
+export type PlainObject = Record<string, unknown>;
+
 interface SuccessResponse {
   success: true;
   message: string;
-  data?: any;
+  data?: PlainObject | PlainObject[] | null;
   cached?: boolean;
   pagination?: any;
   warning?: string;
@@ -45,12 +47,12 @@ type AsyncHandler = (req: Request, res: Response, next: NextFunction) => Promise
  * Send success response
  * Maintains existing success response format
  */
-export const sendSuccess = (
+export const sendSuccess = <T extends PlainObject | PlainObject[] | null = PlainObject | null>(
   res: Response,
-  data: any = null,
+  data: T = null as unknown as T,
   message: string = "Success",
   statusCode: number = 200,
-  extra: Record<string, any> = {}
+  extra: Record<string, unknown> = {}
 ): Response => {
   const response: SuccessResponse = {
     success: true,
@@ -108,9 +110,9 @@ export const sendCachedSuccess = (
  * Send created response (201)
  * Maintains existing creation response format
  */
-export const sendCreated = (
+export const sendCreated = <T extends PlainObject | PlainObject[] = PlainObject>(
   res: Response,
-  data: any,
+  data: T,
   message: string = "Created successfully"
 ): Response => {
   return sendSuccess(res, data, message, 201);
@@ -241,9 +243,9 @@ export const sendServerError = (
  * Send paginated response
  * Maintains existing pagination response format
  */
-export const sendPaginatedSuccess = (
+export const sendPaginatedSuccess = <T extends PlainObject | PlainObject[] = PlainObject>(
   res: Response,
-  data: any,
+  data: T,
   pagination: PaginationInfo,
   message: string = "Success"
 ): Response => {
@@ -254,9 +256,9 @@ export const sendPaginatedSuccess = (
  * Send response with warning
  * Maintains existing warning response format (used in dashboard fallbacks)
  */
-export const sendSuccessWithWarning = (
+export const sendSuccessWithWarning = <T extends PlainObject | PlainObject[] = PlainObject>(
   res: Response,
-  data: any,
+  data: T,
   warning: string,
   message: string = "Success"
 ): Response => {

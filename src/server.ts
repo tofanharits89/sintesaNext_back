@@ -1,22 +1,13 @@
 // Load environment variables FIRST before any other imports
-import dotenv from "dotenv";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
+import { loadEnv } from "./config/env.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-// Priority: .env.local > .env.dev > .env
-const envFile = process.env.ENV_FILE || '.env.local';
-const envPath = join(__dirname, '..', envFile);
-const result = dotenv.config({ path: envPath });
-
-
-
-// Fallback to .env if specific file doesn't exist
-if (result.error) {
-  dotenv.config({ path: join(__dirname, '..', '.env') });
-}
+// Only use .env.local (dev) or .env.production (prod), or ENV_FILE if provided
+loadEnv();
 
 // Now import everything else after env is loaded
 import { helmetWithCSP } from "./config/security.js";
@@ -146,8 +137,11 @@ const allowedOrigins = allowPrivateNetwork
     }
   : baseOrigins;
 
-// Initialize Socket.IO with simplified handlers (use explicit allowlist because Socket.IO doesn't accept a function origin)
-const io: any = initializeSocket(server, allowedOrigins);
+// Initialize Socket.IO with simplified handlers and robust CORS validation
+const io: any = initializeSocket(server, {
+  origins: baseOrigins,
+  allowPrivateNetwork,
+});
 
 // Make io available to routes
 app.set("io", io);
