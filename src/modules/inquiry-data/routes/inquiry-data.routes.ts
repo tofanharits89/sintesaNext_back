@@ -1,6 +1,10 @@
 import express from "express";
-import { authenticate } from '../../../middleware/auth.js';
-import { postInquiryQuery, getInquiryHealth } from '../controllers/inquiry-data.controller.js';
+import { authenticate } from "../../../middleware/auth";
+import {
+  postInquiryQuery,
+  previewConvertedQuery,
+  getInquiryHealth,
+} from "../controllers/inquiry-data.controller";
 
 const router = express.Router();
 
@@ -13,5 +17,7 @@ router.get("/query", getInquiryHealth);
 // Execute query with pagination / download
 router.post("/query", postInquiryQuery);
 
-export default router;
+// Preview converted query
+router.post("/query/preview", previewConvertedQuery);
 
+export default router;

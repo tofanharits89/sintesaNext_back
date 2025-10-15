@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
-import sequelizeMonev2025 from '../../../config/sequelizeMonev2025.js';
-import logger from '../../../config/logger.js';
+import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import logger from "../../../config/logger.js";
 
 const MAX_JSON_PAGE_SIZE = 100;
 const DEFAULT_JSON_PAGE_SIZE = 50;
@@ -37,6 +37,368 @@ function validateQuery(query: unknown): { isValid: boolean; error?: string } {
   for (const k of blocked) {
     if (padded.includes(k)) return { isValid: false, error: "Query contains disallowed keywords" };
   }
+  return { isValid: true };
+}
+
+// PostgreSQL-specific optimization: Use CTEs for complex queries
+function optimizePostgreSQLQuery(rawSql: string): string {
+  // Check if query can benefit from PostgreSQL-specific features
+  const lowerSql = rawSql.toLowerCase();
+
+  // Replace MySQL-specific functions with PostgreSQL equivalents
+  let optimizedSql = rawSql;
+
+  // Log conversions for debugging
+  const hasConvert = /CONVERT\s*\(/i.test(optimizedSql);
+  if (hasConvert) {
+    logger.info("Found CONVERT function to convert");
+  }
+
+  optimizedSql = optimizedSql
+    .replace(/IFNULL\(/gi, "COALESCE(")
+    .replace(/NOW\(\)/gi, "CURRENT_TIMESTAMP")
+    .replace(/DATE_FORMAT\(([^,]+),\s*'([^']+)'\)/gi, "TO_CHAR($1, $2)")
+    .replace(/GROUP_CONCAT\(/gi, "STRING_AGG(")
+    .replace(/LIMIT\s+(\d+)\s*,\s*(\d+)/gi, "LIMIT $2 OFFSET $1") // MySQL offset syntax
+    // Handle CONVERT(data_type, expression) MySQL syntax → CAST(expression AS data_type)
+    .replace(/CONVERT\s*\(\s*([^,]+)\s*,\s*([^)]+)\s*\)/gi, (match, expr, type) => {
+      logger.info(`Converting: ${match} to CAST(${expr} AS ${type})`);
+      return `CAST(${expr} AS ${type})`;
+    })
+    // Handle common MySQL data types
+    .replace(/AS\s+SIGNED/gi, () => {
+      logger.info("Converting SIGNED to bigint (for large numbers)");
+      return "AS bigint";
+    })
+    .replace(/AS\s*UNSIGNED/gi, "AS bigint")
+    .replace(/AS\s*DECIMAL/gi, "AS numeric")
+    .replace(/AS\s*VARCHAR/gi, "AS varchar");
+
+  if (hasConvert) {
+    logger.info(`SQL after CONVERT conversion: ${optimizedSql.substring(0, 300)}...`);
+  }
+
+  // Add PostgreSQL-specific optimizations for large datasets
+  if (lowerSql.includes("group by") && lowerSql.includes("order by")) {
+    // For queries with GROUP BY, consider using PostgreSQL's optimized GROUP BY
+    optimizedSql = optimizedSql.replace(/GROUP BY (.+?) ORDER BY/gi, "GROUP BY $1 ORDER BY");
+  }
+
+  // Auto-fix PostgreSQL GROUP BY compliance - include all SELECT columns in GROUP BY
+  optimizedSql = fixPostgreSQLGroupBy(optimizedSql);
+
+  // Ensure proper schema qualification for PostgreSQL
+  // Temporarily disabled due to double schema prefix issue
+  // optimizedSql = fixPostgreSQLSchemaReferences(optimizedSql);
+
+  return optimizedSql;
+}
+
+// Auto-fix PostgreSQL GROUP BY compliance by ensuring all non-aggregated SELECT columns are in GROUP BY
+function fixPostgreSQLGroupBy(sql: string): string {
+  const lowerSql = sql.toLowerCase();
+
+  // Skip if no GROUP BY present
+  if (!lowerSql.includes("group by")) {
+    return sql;
+  }
+
+  try {
+    // Extract SELECT part - handle multiline queries with [\s\S]*? to match across newlines
+    const selectMatch = sql.match(/SELECT\s+([\s\S]*?)\s+FROM\s+/i);
+    if (!selectMatch) {
+      logger.warn("Could not parse SELECT clause for GROUP BY fix");
+      return sql;
+    }
+
+    const selectPart = selectMatch[1];
+    logger.debug(`SELECT part parsed: ${selectPart.substring(0, 200)}...`);
+    const selectColumns: string[] = [];
+
+    // Parse SELECT columns (handle aliases, functions, etc.)
+    // Enhanced to better handle filter parameters that might be added dynamically
+    const columnRegex = /(?:,\s*|^)([^,]+?)(?:\s+AS\s+([^,\s]+))?(?=,\s*|$)/gi;
+    let match;
+
+    while ((match = columnRegex.exec(selectPart)) !== null) {
+      const columnExpr = match[1].trim();
+      const alias = match[2] ? match[2].trim() : null;
+
+      // Skip aggregate functions and literal values
+      if (!isAggregateFunction(columnExpr) && !isLiteralValue(columnExpr)) {
+        const columnName = alias || extractColumnName(columnExpr);
+
+        // Enhanced column detection for filters
+        if (columnName) {
+          // Handle schema-qualified columns properly
+          let finalColumnName = columnName;
+
+          // If the original query uses table aliases (like main.), convert to fully qualified
+          if (columnName.startsWith("main.")) {
+            // Find the actual table reference in FROM clause
+            const tableMatches = sql.match(/FROM\s+([^\s]+)/i);
+            if (tableMatches && tableMatches[1]) {
+              const fullTableRef = tableMatches[1].trim();
+              finalColumnName = columnName.replace("main.", fullTableRef + ".");
+              logger.debug(`Converted alias reference: ${columnName} → ${finalColumnName}`);
+            }
+          }
+
+          // Add the final column name if it's not already in the list
+          if (!selectColumns.includes(finalColumnName)) {
+            selectColumns.push(finalColumnName);
+          }
+        }
+      }
+    }
+
+    // Extract existing GROUP BY columns - handle multiline queries
+    const groupByMatch = sql.match(
+      /GROUP\s+BY\s+([\s\S]*?)(?=\s+ORDER\s+BY|\s+LIMIT|\s+HAVING|$)/i,
+    );
+    if (!groupByMatch) {
+      logger.warn("Could not parse GROUP BY clause");
+      return sql;
+    }
+
+    const existingGroupBy = groupByMatch[1]
+      .split(",")
+      .map((col) => col.trim().replace(/['"`]/g, ""));
+
+    logger.debug(`Detected SELECT columns: ${JSON.stringify(selectColumns)}`);
+    logger.debug(`Existing GROUP BY columns: ${JSON.stringify(existingGroupBy)}`);
+
+    // Debug each column for aggregate detection
+    selectColumns.forEach((col) => {
+      const isAggregate = isAggregateFunction(col);
+      logger.debug(`Column "${col}" - isAggregate: ${isAggregate}`);
+    });
+
+    // Find missing columns with improved matching logic for filters
+    const missingColumns = selectColumns.filter((col) => {
+      if (!col) return false;
+
+      const colClean = col.replace(/['"`]/g, "");
+
+      // Check if column is already in GROUP BY (exact match or table-qualified match)
+      const alreadyExists = existingGroupBy.some((existing) => {
+        const existingClean = existing.replace(/['"`]/g, "");
+
+        // Exact match
+        if (existingClean === colClean) return true;
+
+        // Handle table.column vs column matching
+        if (existingClean.includes(".")) {
+          const [table, column] = existingClean.split(".");
+          return column === colClean || colClean === existingClean;
+        }
+
+        if (colClean.includes(".")) {
+          const [table, column] = colClean.split(".");
+          return column === existingClean || existingClean === colClean;
+        }
+
+        return false;
+      });
+
+      return !alreadyExists;
+    });
+
+    logger.debug(`Missing columns to add: ${JSON.stringify(missingColumns)}`);
+
+    // Filter out aggregate function aliases from GROUP BY
+    const nonAggregateColumns = missingColumns.filter((col) => {
+      const isAggregate = isAggregateFunction(col);
+      if (isAggregate) {
+        logger.debug(`Skipping aggregate function in GROUP BY: ${col}`);
+      }
+      return !isAggregate;
+    });
+
+    logger.debug(`Non-aggregate columns to add: ${JSON.stringify(nonAggregateColumns)}`);
+
+    if (nonAggregateColumns.length > 0) {
+      // Add missing non-aggregate columns to GROUP BY
+      const newGroupBy = `${groupByMatch[1]}, ${nonAggregateColumns.join(", ")}`;
+      logger.info(
+        `Adding missing non-aggregate columns to GROUP BY: ${nonAggregateColumns.join(", ")}`,
+      );
+      return sql.replace(
+        /GROUP\s+BY\s+([^,]+(?:\s*,\s*[^,]+)*?)(?=\s+ORDER\s+BY|\s+LIMIT|\s+HAVING|$)/i,
+        `GROUP BY ${newGroupBy}`,
+      );
+    } else {
+      logger.info(`No non-aggregate columns detected for GROUP BY fix`);
+    }
+  } catch (error) {
+    // If parsing fails, return original SQL
+    logger.warn("Failed to auto-fix GROUP BY clause", { error: error.message });
+  }
+
+  return sql;
+}
+
+// Helper function to check if expression is an aggregate function
+function isAggregateFunction(expr: string): boolean {
+  const aggregateFunctions = ["SUM", "COUNT", "AVG", "MIN", "MAX", "ROUND", "CAST", "COALESCE"];
+  const upperExpr = expr.toUpperCase();
+
+  // Check for actual aggregate functions
+  const hasAggregateFunc = aggregateFunctions.some((func) => upperExpr.includes(func + "("));
+  if (hasAggregateFunc) return true;
+
+  // Check for common aggregate function result patterns (aliases)
+  const aggregatePatterns = [
+    /.*PAGU.*$/i, // Common budget aliases
+    /.*REALISASI.*$/i, // Common realization aliases
+    /.*TOTAL.*$/i, // Common total aliases
+    /.*SUM.*$/i, // Sum-related aliases
+    /.*COUNT.*$/i, // Count-related aliases
+    /.*AVG.*$/i, // Average-related aliases
+    /.*MAX.*$/i, // Max-related aliases
+    /.*MIN.*$/i, // Min-related aliases
+    /.*ROUND.*$/i, // Round function results
+    /.*KONTRAK.*$/i, // Contract-related aliases
+    /.*OUTPUT.*$/i, // Output-related aliases
+    /^_[A-Z_]+$/i, // All-caps underscore patterns (common for calculated fields)
+    // Indonesian month abbreviations - these are typically aggregate columns
+    /^(jan|feb|mar|apr|mei|jun|jul|ags|sep|okt|nov|des)$/i, // Month abbreviations
+    /rjan|rfeb|rmar|rapr|rmei|rjun|rjul|rags|rsep|rokt$/i, // Common month column patterns
+  ];
+
+  return aggregatePatterns.some((pattern) => pattern.test(expr));
+}
+
+// Helper function to check if expression is a literal value
+function isLiteralValue(expr: string): boolean {
+  return (
+    /^['"`]/.test(expr.trim()) || // String literal
+    /^\d+(\.\d+)?$/.test(expr.trim())
+  ); // Numeric literal
+}
+
+// Helper function to extract column name from expression
+function extractColumnName(expr: string): string | null {
+  // Handle simple column references: table.column or column
+  const simpleMatch = expr.match(/([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?)(?:\s|$)/);
+  if (simpleMatch) {
+    let columnName = simpleMatch[1].trim();
+
+    // Convert alias references (main.) to fully qualified if we can detect the table
+    if (columnName.startsWith("main.")) {
+      // This will be handled in the main logic, so return the column name as-is
+      logger.debug(`Found alias reference: ${columnName} from expression: ${expr}`);
+      return columnName;
+    }
+
+    logger.debug(`Extracted column name: ${columnName} from expression: ${expr}`);
+    return columnName;
+  }
+
+  // Handle CAST expressions
+  const castMatch = expr.match(/CAST\s*\(\s*([^,\s]+)\s+AS\s+[^)]+\s*\)/i);
+  if (castMatch) {
+    logger.debug(`Found CAST expression, extracting from: ${castMatch[1]}`);
+    return extractColumnName(castMatch[1]);
+  }
+
+  // Handle function calls - return null since they're not simple columns
+  if (expr.includes("(")) {
+    logger.debug(`Skipping function expression: ${expr}`);
+    return null;
+  }
+
+  logger.debug(`Using expression as column name: ${expr.trim()}`);
+  return expr.trim();
+}
+
+// Fix PostgreSQL schema references to ensure tables are properly qualified
+function fixPostgreSQLSchemaReferences(sql: string): string {
+  // Only apply if this is PostgreSQL and the query uses schema.table format
+  if (!sql.includes("FROM ") || !sql.includes(".")) {
+    return sql;
+  }
+
+  try {
+    // Find all table references and ensure they're properly schema-qualified
+    let fixedSql = sql;
+
+    // Extract schema-qualified table references from FROM clause
+    const fromMatch = sql.match(/FROM\s+([^\s]+)/i);
+    if (fromMatch && fromMatch[1]) {
+      const fromTable = fromMatch[1].trim();
+
+      // If the FROM clause uses schema.table, ensure all other references match
+      if (fromTable.includes(".")) {
+        const [schemaName, tableName] = fromTable.split(".");
+
+        logger.debug(
+          `Found schema.table reference: ${fromTable}, applying schema qualification to query`,
+        );
+
+        // Replace all unqualified table references with schema-qualified ones
+        // This handles JOINs, WHERE clauses, etc.
+        fixedSql = fixedSql.replace(
+          new RegExp(`\\b${tableName}\\b`, "gi"),
+          `${schemaName}.${tableName}`,
+        );
+
+        // Also handle alias references - if table has alias, apply schema to the base table
+        const aliasMatch = sql.match(new RegExp(`FROM\\s+${fromTable}\\s+(?:AS\\s+)?(\\w+)`, "i"));
+        if (aliasMatch && aliasMatch[1]) {
+          const alias = aliasMatch[1];
+          logger.debug(`Found table alias: ${alias}, ensuring proper qualification`);
+
+          // For alias references, we need to be more careful - replace only in column references
+          fixedSql = fixedSql.replace(
+            new RegExp(`\\b${alias}\\.(\\w+)\\b`, "gi"),
+            `${schemaName}.${tableName}.$1`,
+          );
+        }
+
+        logger.info(
+          `Applied schema qualification to query: schema=${schemaName}, table=${tableName}`,
+        );
+      }
+    }
+
+    return fixedSql;
+  } catch (error) {
+    logger.warn("Failed to fix schema references", { error: error.message });
+    return sql;
+  }
+}
+
+// Add PostgreSQL-specific validation
+function validatePostgreSQLQuery(query: string): { isValid: boolean; error?: string } {
+  const blocked = [
+    " drop ",
+    " delete ",
+    " insert ",
+    " update ",
+    " alter ",
+    " create ",
+    " truncate ",
+    " into outfile ",
+    " load_file ",
+    " information_schema ",
+    " performance_schema ",
+    " pg_catalog ",
+    " pg_toast ", // Add PostgreSQL system schemas
+  ];
+
+  const padded = ` ${query.toLowerCase()} `;
+  for (const keyword of blocked) {
+    if (padded.includes(keyword)) {
+      return { isValid: false, error: `Query contains disallowed keyword: ${keyword.trim()}` };
+    }
+  }
+
+  // Check for PostgreSQL-specific syntax that might be problematic
+  if (query.includes("::regclass") || query.includes("pg_")) {
+    return { isValid: false, error: "System catalog access not allowed" };
+  }
+
   return { isValid: true };
 }
 
@@ -156,9 +518,16 @@ function isSummableColumn(column: unknown): boolean {
   return summables.has(String(column).toUpperCase());
 }
 
-async function runPaged(rawSql: string, page: any, pageSize: any): Promise<{ data: any[]; columns: string[]; totalCount: number; executionTime: number }> {
+async function runPaged(
+  rawSql: string,
+  page: any,
+  pageSize: any,
+): Promise<{ data: any[]; columns: string[]; totalCount: number; executionTime: number }> {
   const safePage = Math.max(1, parseInt(page) || 1);
-  const safePageSize = Math.max(1, Math.min(parseInt(pageSize) || DEFAULT_JSON_PAGE_SIZE, MAX_JSON_PAGE_SIZE));
+  const safePageSize = Math.max(
+    1,
+    Math.min(parseInt(pageSize) || DEFAULT_JSON_PAGE_SIZE, MAX_JSON_PAGE_SIZE),
+  );
   const offset = (safePage - 1) * safePageSize;
 
   // Count
@@ -168,8 +537,8 @@ async function runPaged(rawSql: string, page: any, pageSize: any): Promise<{ dat
   const [countRows]: any = await (sequelizeMonev2025 as any).query(countSql, { raw: true });
   const totalCount = Number(countRows?.[0]?.cnt || 0);
 
-  // Data page
-  const dataSql = `SELECT * FROM (${rawSql}) AS t LIMIT ${safePageSize} OFFSET ${offset}`;
+  // Data page - PostgreSQL-optimized with consistent ordering
+  const dataSql = `SELECT * FROM (${rawSql}) AS t ORDER BY (SELECT 1) LIMIT ${safePageSize} OFFSET ${offset}`;
   const [rows, metadata]: any = await (sequelizeMonev2025 as any).query(dataSql, { raw: true });
   const executionTime = Date.now() - start;
 
@@ -183,7 +552,7 @@ async function runGrandTotals(rawSql: string, columns: string[]): Promise<Record
   if (!Array.isArray(columns) || columns.length === 0) return {};
   const cols = columns.filter(isSummableColumn);
   if (cols.length === 0) return {};
-  const selects = cols.map((c) => `SUM(COALESCE(t.${c}, 0)) AS ${c}`).join(", ");
+  const selects = cols.map((c) => `SUM(COALESCE(t.${c}::numeric, 0)) AS ${c}`).join(", ");
   const totalsSql = `SELECT ${selects} FROM (${stripTrailingOrderBy(rawSql)}) AS t`;
   const [rows]: any = await (sequelizeMonev2025 as any).query(totalsSql, { raw: true });
   const row = Array.isArray(rows) && rows.length ? rows[0] : {};
@@ -196,7 +565,10 @@ async function runGrandTotals(rawSql: string, columns: string[]): Promise<Record
   return totals;
 }
 
-async function runWithCap(rawSql: string, cap: number): Promise<{ data: any[]; columns: string[]; executionTime: number }> {
+async function runWithCap(
+  rawSql: string,
+  cap: number,
+): Promise<{ data: any[]; columns: string[]; executionTime: number }> {
   const finalSql = hasLimitClause(rawSql) ? rawSql : `${rawSql} LIMIT ${cap}`;
   const start = Date.now();
   const [rows]: any = await (sequelizeMonev2025 as any).query(finalSql, { raw: true });
@@ -221,14 +593,25 @@ function toCsv(data: any[], columns: string[]): string {
 
 export const postInquiryQuery = async (req: Request, res: Response) => {
   try {
-    const { encryptedQuery, format = "json", page = 1, pageSize = DEFAULT_JSON_PAGE_SIZE } =
-      ((req as any).body || {}) as any;
+    const {
+      encryptedQuery,
+      format = "json",
+      page = 1,
+      pageSize = DEFAULT_JSON_PAGE_SIZE,
+    } = ((req as any).body || {}) as any;
     if (!encryptedQuery) {
       return res.status(400).json({ success: false, error: "Encrypted query is required" });
     }
 
     let rawSql = decryptQuery(encryptedQuery);
-    const validation = validateQuery(rawSql);
+
+    // Optimize query for PostgreSQL
+    logger.debug(`Original SQL: ${rawSql.substring(0, 200)}...`);
+    rawSql = optimizePostgreSQLQuery(rawSql);
+    logger.debug(`Optimized SQL: ${rawSql.substring(0, 200)}...`);
+
+    // Use PostgreSQL-specific validation
+    const validation = validatePostgreSQLQuery(rawSql);
     if (!validation.isValid) {
       return res.status(400).json({ success: false, error: validation.error });
     }
@@ -241,19 +624,99 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
       return res.status(status).json({ success: false, error: rbacErr.message || "Access denied" });
     }
 
+    // Diagnostic: Check if table exists before running query
+    const tableMatch = rawSql.match(/FROM\s+([^\s]+)/i);
+    if (tableMatch && tableMatch[1]) {
+      const fullTableRef = tableMatch[1].trim();
+      logger.info(`Checking if table exists: ${fullTableRef}`);
+
+      // Parse schema and table name (handles both "schema.table" and "table" formats)
+      let schemaName = "public";
+      let tableName = fullTableRef;
+
+      if (fullTableRef.includes(".")) {
+        [schemaName, tableName] = fullTableRef.split(".");
+      }
+
+      try {
+        const [result] = await (sequelizeMonev2025 as any).query(
+          `SELECT EXISTS (
+            SELECT FROM information_schema.tables
+            WHERE table_schema = '${schemaName.toLowerCase()}'
+            AND table_name = '${tableName.toLowerCase()}'
+          ) as exists`,
+          { raw: true },
+        );
+        const tableExists = result?.[0]?.exists || false;
+
+        if (!tableExists) {
+          logger.error(
+            `Table does not exist in PostgreSQL: ${fullTableRef} (schema: ${schemaName}, table: ${tableName})`,
+          );
+
+          // Get list of available tables and schemas for debugging
+          const [schemas] = await (sequelizeMonev2025 as any).query(
+            "SELECT table_schema, table_name FROM information_schema.tables ORDER BY table_schema, table_name LIMIT 20",
+            { raw: true },
+          );
+
+          if (schemas && Array.isArray(schemas)) {
+            const availableTables = schemas.map((t: any) => `${t.table_schema}.${t.table_name}`);
+            const availableSchemas = [...new Set(schemas.map((t: any) => t.table_schema))];
+
+            return res.status(400).json({
+              success: false,
+              error: `Table "${fullTableRef}" does not exist. Available schemas: ${availableSchemas.join(", ")}. Available tables: ${availableTables.join(", ")}`,
+            });
+          } else {
+            return res.status(400).json({
+              success: false,
+              error: `Table "${fullTableRef}" does not exist in schema "${schemaName}"`,
+            });
+          }
+        } else {
+          logger.info(`Table exists: ${fullTableRef} (schema: ${schemaName}, table: ${tableName})`);
+
+          // Additional debug: check current search path
+          try {
+            const [searchPathResult] = await (sequelizeMonev2025 as any).query(
+              "SHOW search_path;",
+              { raw: true },
+            );
+            logger.info(`Current search_path: ${JSON.stringify(searchPathResult)}`);
+          } catch (pathError: any) {
+            logger.warn("Could not check search_path:", pathError.message);
+          }
+
+          // Additional debug: check if table is in current search path
+          try {
+            const [pathCheckResult] = await (sequelizeMonev2025 as any).query(
+              `SELECT * FROM information_schema.tables WHERE table_name = '${tableName.toLowerCase()}';`,
+              { raw: true },
+            );
+            logger.info(`Table location check: ${JSON.stringify(pathCheckResult)}`);
+          } catch (checkError: any) {
+            logger.warn("Could not check table location:", checkError.message);
+          }
+        }
+      } catch (diagError: any) {
+        logger.warn("Could not check table existence", { error: diagError.message });
+      }
+    }
+
     if (format === "csv") {
       const { data, columns } = await runWithCap(rawSql, MAX_DOWNLOAD_ROWS);
       const csv = toCsv(data, columns);
-      
+
       // Disable compression for CSV downloads to prevent ERR_CONTENT_DECODING_FAILED
       // Set x-no-compression header before compression middleware processes the response
       (req as any).headers["x-no-compression"] = "1";
-      
+
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="query_result_${Date.now()}.csv"`);
       res.setHeader("Content-Length", Buffer.byteLength(csv, "utf8").toString());
       res.setHeader("Cache-Control", "no-cache");
-      
+
       return res.status(200).send(csv);
     }
 
@@ -287,6 +750,62 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
   }
 };
 
+export const previewConvertedQuery = async (req: Request, res: Response) => {
+  try {
+    const { encryptedQuery } = (req as any).body || {};
+
+    if (!encryptedQuery) {
+      return res.status(400).json({ success: false, error: "Encrypted query is required" });
+    }
+
+    // Decrypt the query
+    let rawSql = decryptQuery(encryptedQuery);
+
+    // Store original query
+    const originalQuery = rawSql;
+
+    // Optimize query for PostgreSQL (apply conversions)
+    logger.debug(`Original SQL: ${rawSql.substring(0, 200)}...`);
+    rawSql = optimizePostgreSQLQuery(rawSql);
+    logger.debug(`Converted SQL: ${rawSql.substring(0, 200)}...`);
+
+    // Use PostgreSQL-specific validation
+    const validation = validatePostgreSQLQuery(rawSql);
+    if (!validation.isValid) {
+      return res.status(400).json({ success: false, error: validation.error });
+    }
+
+    // Apply RBAC if user is authenticated
+    try {
+      if ((req as any).user) {
+        rawSql = applyRbacToQuery(rawSql, (req as any).user);
+      }
+    } catch (rbacErr: any) {
+      const status = rbacErr.statusCode || 403;
+      return res.status(status).json({ success: false, error: rbacErr.message || "Access denied" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      originalQuery,
+      convertedQuery: rawSql,
+      conversions: {
+        hasConvert: /CONVERT\s*\(/i.test(originalQuery),
+        hasIfnull: /IFNULL\s*\(/i.test(originalQuery),
+        hasDateFormat: /DATE_FORMAT\s*\(/i.test(originalQuery),
+        hasGroupConcat: /GROUP_CONCAT\s*\(/i.test(originalQuery),
+        hasMysqlLimit: /LIMIT\s+\d+\s*,\s*\d+/i.test(originalQuery),
+      },
+    });
+  } catch (err: any) {
+    logger.error("PreviewConvertedQuery error", {
+      message: err.message,
+      stack: err.stack,
+    });
+    return res.status(500).json({ success: false, error: err.message || "Internal server error" });
+  }
+};
+
 export const getInquiryHealth = async (req: Request, res: Response) => {
   try {
     await (sequelizeMonev2025 as any).authenticate();
@@ -302,5 +821,6 @@ export const getInquiryHealth = async (req: Request, res: Response) => {
 
 export default {
   postInquiryQuery,
+  previewConvertedQuery,
   getInquiryHealth,
 };

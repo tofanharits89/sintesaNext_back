@@ -245,7 +245,7 @@ function createApp(
     }
     try {
       // Test Redis connection via simplified cache
-      await cache.get('health-check-test');
+      await cache.get("health-check-test");
       redisOk = true;
     } catch (e: any) {
       checks.redisError = e?.message || String(e);
