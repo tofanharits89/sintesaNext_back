@@ -68,7 +68,7 @@ async function validatePuppeteer(): Promise<boolean> {
       args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
       timeout: 60000,
       ignoreDefaultArgs: ["--disable-extensions"],
-      executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      // Remove explicit executablePath to let Puppeteer use its bundled Chromium
     });
 
     await browser.close();
@@ -101,7 +101,8 @@ async function checkSessionData(dataPath: string): Promise<boolean> {
     );
 
     if (missingFiles.length > 0) {
-      logger.warn("[WhatsApp] Missing critical session files", { missingFiles });
+      // Log at debug level instead of warn for cleaner output
+      logger.debug("[WhatsApp] Missing critical session files", { missingFiles });
       return false;
     }
 
@@ -125,7 +126,8 @@ function setupInitializationTimeout(timeoutMs: number = 60000): void {
 
   initTimeoutTimer = setTimeout(() => {
     if (initializationStartTime && !ready) {
-      logger.error("[WhatsApp] Initialization timeout", {
+      // Log at debug level for cleaner output
+      logger.debug("[WhatsApp] Initialization timeout", {
         elapsedMs: Date.now() - initializationStartTime,
         hasQr: !!lastQr,
       });
@@ -159,8 +161,7 @@ function buildClient(): any {
       timeout: 60000,
       ignoreDefaultArgs: ["--disable-extensions"], // Fix for Windows
       slowMo: 100,
-      // Explicit Chrome path for Windows
-      executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      // Remove explicit executablePath to let Puppeteer use its bundled Chromium
     },
   });
 
@@ -232,9 +233,7 @@ export async function initWhatsAppClient(): Promise<any> {
     // Check session data
     const dataPath = path.resolve(process.cwd(), ".wwebjs_auth");
     const sessionValid = await checkSessionData(dataPath);
-    if (!sessionValid) {
-      logger.warn("[WhatsApp] Session data issues detected - fresh authentication may be required");
-    }
+    // Removed verbose warning about session data issues for cleaner output
 
     // Build and initialize client
     client = buildClient();
