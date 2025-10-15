@@ -1,8 +1,8 @@
 import { Request, Response } from "express";
 import { Op } from "sequelize";
-import Carisatker from '../../../models/Carisatker.js';
-import logger from '../../../config/logger.js';
-import sequelize from '../../../config/sequelize.js';
+import Carisatker from "../../../models/Carisatker.js";
+import logger from "../../../config/logger.js";
+import sequelize from "../../../config/sequelize.js";
 
 // Dynamically detect available columns to maximize returned fields
 let CACHED_ATTRIBUTES: string[] | null = null;
@@ -11,12 +11,12 @@ async function getAvailableAttributes(): Promise<string[]> {
   try {
     // PostgreSQL compatible: use information_schema instead of describeTable
     const [results] = await sequelize.query(`
-      SELECT column_name 
-      FROM information_schema.columns 
+      SELECT column_name
+      FROM information_schema.columns
       WHERE table_name = 'carisatker'
       ORDER BY ordinal_position
     `);
-    const dbCols = (results as any[]).map(r => r.column_name);
+    const dbCols = (results as any[]).map((r) => r.column_name);
     const modelCols = Object.keys((Carisatker as any).rawAttributes || {});
     const attrs = modelCols.filter((c) => dbCols.includes(c));
     CACHED_ATTRIBUTES = attrs.length ? attrs : modelCols;
@@ -46,37 +46,55 @@ export const getAllCarisatker = async (req: Request | any, res: Response | any) 
     // Debug logging for test environment
     if (process.env.NODE_ENV === "test") {
       console.log(`[CONTROLLER DEBUG] getAllCarisatker called`);
-      console.log(`[CONTROLLER DEBUG] req.user:`, (req as any).user ? 'exists' : 'undefined');
+      console.log(`[CONTROLLER DEBUG] req.user:`, (req as any).user ? "exists" : "undefined");
       console.log(`[CONTROLLER DEBUG] Headers:`, Object.keys(req.headers));
     }
 
-    const { search, limit = 20 } = req.query || {};
+    const { search } = req.query || {};
 
     // Build where clause for search
     const whereClause: any = {};
     if (search) {
+      // PostgreSQL-compatible case-insensitive search using ILIKE
       whereClause[Op.or] = [
-        { kdsatker: { [Op.like]: `%${search}%` } },
-        { nmsatker: { [Op.like]: `%${search}%` } },
+        { kdsatker: { [Op.iLike]: `%${search}%` } }, // PostgreSQL ILIKE for case-insensitive search
+        { nmsatker: { [Op.iLike]: `%${search}%` } }, // PostgreSQL ILIKE for case-insensitive search
       ];
-    }
 
-    // Parse limit and ensure it's within reasonable bounds
-    const parsedLimit = Math.min(parseInt(String(limit)) || 20, 100);
+      // Debug logging for search
+      (logger as any).debug(`[carisatker] Search query for "${search}":`, {
+        searchTerm: search,
+        whereClause: JSON.stringify(whereClause, null, 2),
+      });
+    }
 
     const attributes = await getAvailableAttributes();
     const carisatkerData = await (Carisatker as any).findAll({
       attributes,
       where: whereClause,
-      limit: parsedLimit,
       order: [["kdsatker", "ASC"]],
     });
 
-    (logger as any).info(`Retrieved ${carisatkerData.length} carisatker records`, {
+    // Enhanced logging for debugging search issues
+    (logger as any).info(`[carisatker] Retrieved ${carisatkerData.length} carisatker records`, {
       search,
-      limit: parsedLimit,
+      resultCount: carisatkerData.length,
+      unlimited: true,
       userId: (req as any).user?.id,
     });
+
+    // Log first few results for debugging
+    if (search && carisatkerData.length > 0) {
+      (logger as any).debug(
+        `[carisatker] First 3 results for search "${search}":`,
+        carisatkerData.slice(0, 3).map((item: any) => ({
+          kdsatker: item.kdsatker,
+          nmsatker: item.nmsatker,
+        })),
+      );
+    } else if (search && carisatkerData.length === 0) {
+      (logger as any).warn(`[carisatker] No results found for search "${search}"`);
+    }
 
     return res.json({
       success: true,
@@ -149,4 +167,3 @@ export const getCarisatkerByCode = async (req: Request | any, res: Response | an
     });
   }
 };
-
