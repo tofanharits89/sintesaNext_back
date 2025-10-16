@@ -129,17 +129,55 @@ export class MessageService {
         throw senderError;
       }
 
-      // Check for duplicate message
+      // Check for duplicate message by hash
       if (messageHash) {
         const existingMessage = await this.findByHash(messageHash);
         if (existingMessage) {
-          logger.debug("Duplicate message detected", { messageHash });
+          logger.debug("Duplicate message detected by hash", { messageHash });
           throw this.errorHandler.createError(
             this.errorHandler.errorCodes.DUPLICATE_MESSAGE,
             "Duplicate message detected",
             { messageHash, senderId },
           );
         }
+      }
+
+      // Additional check: Look for potential duplicates with same content and sender within last 5 minutes
+      // This catches cases where different message hashes are generated for the same logical message
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+      const [potentialDuplicates] = await sequelize.query(
+        `SELECT id, message_hash, created_at 
+         FROM messages 
+         WHERE conversation_id = :conversationId 
+           AND sender_id = :senderId 
+           AND content = :content
+           AND created_at > :fiveMinutesAgo
+         ORDER BY created_at DESC 
+         LIMIT 1`,
+        {
+          replacements: { 
+            conversationId, 
+            senderId, 
+            content: content.trim(), 
+            fiveMinutesAgo 
+          },
+          type: QueryTypes.SELECT,
+        },
+      ) as any[];
+
+      if (potentialDuplicates && potentialDuplicates.length > 0) {
+        const duplicate = potentialDuplicates[0];
+        logger.debug("Potential duplicate message detected by content and time", { 
+          duplicateId: duplicate.id,
+          senderId,
+          content: content.trim(),
+          timeDiff: Date.now() - new Date(duplicate.created_at).getTime()
+        });
+        throw this.errorHandler.createError(
+          this.errorHandler.errorCodes.DUPLICATE_MESSAGE,
+          "Duplicate message detected (similar message sent recently)",
+          { duplicateId: duplicate.id, senderId, content: content.trim() },
+        );
       }
 
       // Create the message with atomic sequence generation
@@ -158,14 +196,40 @@ export class MessageService {
 
         const sequence = results.next_sequence;
 
-        // Create message with sequence
+        // Fix: Determine sender_type consistently by checking the user's actual role from database
+        // This prevents duplicate messages with different sender types
+        let consistentSenderType: "user" | "admin" = "user"; // default
+        try {
+          // Get the user's actual role from database to ensure consistency
+          const [userResults] = await sequelize.query(
+            `SELECT role FROM users WHERE id = :senderId LIMIT 1`,
+            {
+              replacements: { senderId },
+              transaction: t,
+              type: QueryTypes.SELECT,
+            },
+          ) as any[];
+          
+          if (userResults && userResults.length > 0) {
+            const userRole = userResults[0].role;
+            consistentSenderType = isAdmin(userRole) ? "admin" : "user";
+          } else {
+            // Fallback to provided senderRole if user not found
+            consistentSenderType = isAdmin(senderRole) ? "admin" : "user";
+          }
+        } catch (error) {
+          // If database query fails, fall back to provided senderRole
+          consistentSenderType = isAdmin(senderRole) ? "admin" : "user";
+        }
+
+        // Create message with consistent sender_type
         return await Message.create(
           {
             id: uuidv4(),
             conversation_id: conversationId,
             sender_id: senderId,
             recipient_id: recipientId,
-            sender_type: isAdmin(senderRole) ? "admin" : "user",
+            sender_type: consistentSenderType,
             content: content.trim(),
             timestamp: new Date(),
             sequence,
@@ -192,6 +256,10 @@ export class MessageService {
         messageId: message.id,
         conversationId,
         sequence: message.sequence,
+        senderId,
+        senderType: message.sender_type,
+        contentLength: content.length,
+        messageHash: messageHash || 'none'
       });
 
       return {
@@ -543,9 +611,23 @@ export class MessageService {
         throw userError;
       }
 
-      // Get unread message IDs for this user in the conversation
-      const [unreadMessages] = await sequelize.query(
+      // Get unread message IDs for this user in the conversation (dialect-aware)
+      const isPostgres =
+        typeof (sequelize as any).getDialect === "function" &&
+        (sequelize as any).getDialect() === "postgres";
+      const sql = isPostgres
+        ? `
+        SELECT id
+        FROM messages
+        WHERE conversation_id = :convId
+          AND sender_id <> :userId
+          AND (
+            read_status IS NULL
+            OR NOT (read_status::jsonb ? :userId)
+          )
+        ORDER BY sequence ASC
         `
+        : `
         SELECT id
         FROM messages
         WHERE conversation_id = :convId
@@ -553,12 +635,13 @@ export class MessageService {
           AND (
             read_status IS NULL
             OR read_status = ''
-            OR JSON_EXTRACT(CAST(read_status AS JSON), '$."{userId}"') IS NULL
+            OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
           )
         ORDER BY sequence ASC
-        `,
-        { replacements: { convId: conversationId, userId: userId.toString() } },
-      ) as any[];
+        `;
+      const [unreadMessages] = (await sequelize.query(sql, {
+        replacements: { convId: conversationId, userId: userId.toString() },
+      })) as any[];
 
       const messageIds = Array.isArray(unreadMessages) ? unreadMessages.map((r: any) => r.id) : [];
 

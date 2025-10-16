@@ -12,7 +12,11 @@ export class ConversationRepository {
     });
   }
 
-  async getConversationsWithPagination(conversationIds: string[], limit: number, cursor?: string): Promise<ConversationRow[]> {
+  async getConversationsWithPagination(
+    conversationIds: string[],
+    limit: number,
+    cursor?: string,
+  ): Promise<ConversationRow[]> {
     const where: any = { id: { [Op.in]: conversationIds } };
     if (cursor) where.last_message_at = { [Op.lt]: new Date(cursor) };
 
@@ -24,7 +28,10 @@ export class ConversationRepository {
     });
   }
 
-  async getOtherParticipants(conversationIds: string[], userId: string): Promise<Record<string, any>> {
+  async getOtherParticipants(
+    conversationIds: string[],
+    userId: string,
+  ): Promise<Record<string, any>> {
     const partRows = await (ConversationParticipant as any).findAll({
       where: { conversation_id: { [Op.in]: conversationIds } },
       attributes: ["conversation_id", "user_id"],
@@ -42,14 +49,14 @@ export class ConversationRepository {
 
   async getLastMessages(conversationIds: string[]): Promise<Record<string, any>> {
     const [rows] = await (sequelize as any).query(
-      `SELECT c.id AS conv_id, m.id AS msg_id, m.content AS msg_content, 
+      `SELECT c.id AS conv_id, m.id AS msg_id, m.content AS msg_content,
               m.created_at AS msg_created_at, m.sender_type AS msg_sender_type,
               u.id AS sender_id, u.username AS sender_username, u.name AS sender_name
        FROM conversations c
        LEFT JOIN messages m ON m.id = c.last_message_id
        LEFT JOIN users u ON u.id = m.sender_id
        WHERE c.id IN (:convIds)`,
-      { replacements: { convIds: conversationIds } }
+      { replacements: { convIds: conversationIds } },
     );
 
     const result: Record<string, any> = {};
@@ -67,12 +74,15 @@ export class ConversationRepository {
     return result;
   }
 
-  async getUnreadCounts(conversationIds: string[], userId: string): Promise<Record<string, number>> {
+  async getUnreadCounts(
+    conversationIds: string[],
+    userId: string,
+  ): Promise<Record<string, number>> {
     try {
       const [rows] = await (sequelize as any).query(
         `SELECT conversation_id, unread_count FROM unread_counters
          WHERE user_id = :userId AND conversation_id IN (:convIds)`,
-        { replacements: { userId, convIds: conversationIds } }
+        { replacements: { userId, convIds: conversationIds } },
       );
 
       const result: Record<string, number> = {};
@@ -81,17 +91,28 @@ export class ConversationRepository {
       });
       return result;
     } catch {
+      const isPostgres =
+        typeof (sequelize as any).getDialect === "function" &&
+        (sequelize as any).getDialect() === "postgres";
+
+      // Dialect-specific JSON key-missing check
+      const readKeyMissingLiteral = isPostgres
+        ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
+        : (sequelize as any).literal(
+            `JSON_EXTRACT(CAST(read_status AS JSON), '$.\"${userId}\"') IS NULL`,
+          );
+
       const unreadCounts = await (Message as any).findAll({
-        attributes: ["conversation_id", [(sequelize as any).fn("COUNT", (sequelize as any).col("id")), "unread_count"]],
+        attributes: [
+          "conversation_id",
+          [(sequelize as any).fn("COUNT", (sequelize as any).col("id")), "unread_count"],
+        ],
         where: {
           conversation_id: { [Op.in]: conversationIds },
           recipient_id: userId,
+          // boolean-safe across dialects
           is_deleted: false,
-          [Op.or]: [
-            { read_status: null },
-            { read_status: {} },
-            (sequelize as any).literal(`JSON_EXTRACT(read_status, '$.\"${userId}\"') IS NULL`),
-          ],
+          [Op.or]: [{ read_status: null }, { read_status: {} }, readKeyMissingLiteral],
         },
         group: ["conversation_id"],
         raw: true,

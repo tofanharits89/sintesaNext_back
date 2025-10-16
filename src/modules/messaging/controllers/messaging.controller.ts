@@ -2,25 +2,31 @@ import { Request, Response } from "express";
 import { v4 as uuidv4 } from "uuid";
 import crypto from "crypto";
 import { Op } from "sequelize";
-import sequelize from '../../../config/sequelize.js';
-import { Conversation, Message, ConversationParticipant, User } from '../../../models/index.js';
-import logger from '../../../config/logger.js';
+import sequelize from "../../../config/sequelize.js";
+import { Conversation, Message, ConversationParticipant, User } from "../../../models/index.js";
+import logger from "../../../config/logger.js";
 import {
   sanitizePaginationParams,
   sanitizeConversationId,
   sanitizeMessageIds,
   sanitizeMessageContent,
   sanitizeUserId,
-} from '../../../utils/inputSanitization.js';
-import { buildConversationDto, buildLastMessageFromRow, parseStatusField, isAdmin, canMessageRole } from '../../../utils/messagingShared.js';
+} from "../../../utils/inputSanitization.js";
+import {
+  buildConversationDto,
+  buildLastMessageFromRow,
+  parseStatusField,
+  isAdmin,
+  canMessageRole,
+} from "../../../utils/messagingShared.js";
 import {
   recalculateUnreadCount,
   syncUnreadCount,
   decrementUnreadCount,
   initializeUnreadCounters,
   incrementUnreadCount,
-} from '../../../utils/unreadCountManager.js';
-import { rateLimiter } from '../../../services/rateLimitService.js';
+} from "../../../utils/unreadCountManager.js";
+import { rateLimiter } from "../../../services/rateLimitService.js";
 
 // Timing utilities for slow query logging (preserved behavior)
 const SLOW_QUERY_MS = Number(process.env.MESSAGING_SLOW_MS ?? 300);
@@ -149,7 +155,10 @@ export const getConversations = async (req: Request | any, res: Response | any) 
       if (Array.isArray(rows) && rows.length > 0) {
         usedDenorm = true;
         (rows as any[]).forEach((r) => {
-          unreadCountMap[(r as any).conversation_id] = Math.max(0, Number((r as any).unread_count) || 0);
+          unreadCountMap[(r as any).conversation_id] = Math.max(
+            0,
+            Number((r as any).unread_count) || 0,
+          );
         });
       }
     } catch (e) {
@@ -164,8 +173,8 @@ export const getConversations = async (req: Request | any, res: Response | any) 
            FROM messages
            WHERE conversation_id IN (:convIds)
              AND recipient_id = :userId
-             AND is_read = 0
-             AND is_deleted = 0
+             AND is_read = false
+             AND is_deleted = false
            GROUP BY conversation_id`,
           {
             replacements: { convIds: conversationIds, userId },
@@ -181,7 +190,9 @@ export const getConversations = async (req: Request | any, res: Response | any) 
           if (!(convId in unreadCountMap)) unreadCountMap[convId] = 0;
         });
       } catch (error: any) {
-        (logger as any).warn("Failed to compute unread counts using is_read field", { error: error?.message });
+        (logger as any).warn("Failed to compute unread counts using is_read field", {
+          error: error?.message,
+        });
         conversationIds.forEach((convId) => {
           unreadCountMap[convId] = 0;
         });
@@ -192,6 +203,16 @@ export const getConversations = async (req: Request | any, res: Response | any) 
     if (!usedDenorm) {
       let unreadCounts: any[] = [];
       try {
+        const isPostgres =
+          typeof (sequelize as any).getDialect === "function" &&
+          (sequelize as any).getDialect() === "postgres";
+
+        const readKeyMissingLiteral = isPostgres
+          ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
+          : (sequelize as any).literal(
+              `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
+            );
+
         unreadCounts = await (Message as any).findAll({
           attributes: [
             "conversation_id",
@@ -201,11 +222,7 @@ export const getConversations = async (req: Request | any, res: Response | any) 
             conversation_id: { [Op.in]: conversationIds },
             recipient_id: userId,
             is_deleted: false,
-            [Op.or]: [
-              { read_status: null },
-              { read_status: {} },
-              (sequelize as any).literal(`JSON_EXTRACT(read_status, '$."${userId}"') IS NULL`),
-            ],
+            [Op.or]: [{ read_status: null }, { read_status: {} }, readKeyMissingLiteral],
           },
           group: ["conversation_id"],
           raw: true,
@@ -349,23 +366,47 @@ export const getUnreadCount = async (req: Request | any, res: Response | any) =>
                 });
               }
             }
-            if (needsSync) (logger as any).info("[getUnreadCount] Corrected stale unread counts", { userId, total });
+            if (needsSync)
+              (logger as any).info("[getUnreadCount] Corrected stale unread counts", {
+                userId,
+                total,
+              });
           }
 
           const durationMs = msSince(t0);
           if (durationMs > SLOW_QUERY_MS) {
-            (logger as any).warn("[getUnreadCount] slow response (denorm)", { userId, durationMs, total });
+            (logger as any).warn("[getUnreadCount] slow response (denorm)", {
+              userId,
+              durationMs,
+              total,
+            });
           }
           return res.json({ success: true, data: { total, byConversation } });
         }
       } catch (e: any) {
-        (logger as any).debug("unread_counters table not available, computing on the fly", { error: e?.message });
+        (logger as any).debug("unread_counters table not available, computing on the fly", {
+          error: e?.message,
+        });
       }
     }
 
     // Fallback: compute unread with improved JSON handling
     if (!usedDenorm && accessibleConvIds.length > 0) {
       let unreadCounts: any[] = [];
+      // Dialect-specific JSON checks prepared once for both branches
+      const isPostgres =
+        typeof (sequelize as any).getDialect === "function" &&
+        (sequelize as any).getDialect() === "postgres";
+      const openedKeyMissingLiteral = isPostgres
+        ? (sequelize as any).literal(`(opened_status::jsonb ->> '${userId}') IS NULL`)
+        : (sequelize as any).literal(
+            `JSON_EXTRACT(CAST(opened_status AS JSON), '$."${userId}"') IS NULL`,
+          );
+      const readKeyMissingLiteral = isPostgres
+        ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
+        : (sequelize as any).literal(
+            `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
+          );
       try {
         // Try opened_status first (preferred method)
         unreadCounts = await (Message as any).findAll({
@@ -377,11 +418,7 @@ export const getUnreadCount = async (req: Request | any, res: Response | any) =>
             conversation_id: { [Op.in]: accessibleConvIds },
             recipient_id: userId,
             is_deleted: false,
-            [Op.or]: [
-              { opened_status: null },
-              { opened_status: {} },
-              (sequelize as any).literal(`JSON_EXTRACT(opened_status, '$."${userId}"') IS NULL`),
-            ],
+            [Op.or]: [{ opened_status: null }, { opened_status: {} }, openedKeyMissingLiteral],
           },
           group: ["conversation_id"],
           raw: true,
@@ -398,17 +435,16 @@ export const getUnreadCount = async (req: Request | any, res: Response | any) =>
               conversation_id: { [Op.in]: accessibleConvIds },
               recipient_id: userId,
               is_deleted: false,
-              [Op.or]: [
-                { read_status: null },
-                { read_status: {} },
-                (sequelize as any).literal(`JSON_EXTRACT(read_status, '$."${userId}"') IS NULL`),
-              ],
+              [Op.or]: [{ read_status: null }, { read_status: {} }, readKeyMissingLiteral],
             },
             group: ["conversation_id"],
             raw: true,
           });
         } catch (readError: any) {
-          (logger as any).warn("Both opened_status and read_status queries failed", { openedError, readError });
+          (logger as any).warn("Both opened_status and read_status queries failed", {
+            openedError,
+            readError,
+          });
           unreadCounts = [];
         }
       }
@@ -428,7 +464,11 @@ export const getUnreadCount = async (req: Request | any, res: Response | any) =>
 
     const durationMs = msSince(t0);
     if (durationMs > SLOW_QUERY_MS) {
-      (logger as any).warn("[getUnreadCount] slow response (computed)", { userId, durationMs, total });
+      (logger as any).warn("[getUnreadCount] slow response (computed)", {
+        userId,
+        durationMs,
+        total,
+      });
     }
 
     return res.json({ success: true, data: { total, byConversation } });
@@ -468,7 +508,7 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
     if (!senderId) {
       logger.error("Invalid user session in sendMessage REST API", {
         hasUser: !!(req as any).user,
-        userId: senderId
+        userId: senderId,
       });
       return res.status(401).json({ success: false, error: "Invalid user session" });
     }
@@ -501,10 +541,16 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
     try {
       content = sanitizeMessageContent(rawContent);
       recipientId = rawRecipientId ? (sanitizeUserId(rawRecipientId) as any) : null;
-      conversationId = rawConversationId ? (sanitizeConversationId(rawConversationId) as any) : null;
+      conversationId = rawConversationId
+        ? (sanitizeConversationId(rawConversationId) as any)
+        : null;
       logger.debug("Sanitized inputs", { content: content?.length, recipientId, conversationId });
     } catch (e: any) {
-      logger.error("Input sanitization failed", { error: e?.message, rawRecipientId, rawConversationId });
+      logger.error("Input sanitization failed", {
+        error: e?.message,
+        rawRecipientId,
+        rawConversationId,
+      });
       return res.status(400).json({ success: false, error: e?.message });
     }
 
@@ -512,15 +558,17 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
       return res.status(400).json({ success: false, error: "Message content is required" });
     }
     if (!recipientId && !conversationId) {
-      return res.status(400).json({ success: false, error: "Either recipientId or conversationId is required" });
+      return res
+        .status(400)
+        .json({ success: false, error: "Either recipientId or conversationId is required" });
     }
 
     // Additional validation for recipientId when provided
-    if (recipientId && (typeof recipientId !== 'string' || recipientId.trim() === '')) {
+    if (recipientId && (typeof recipientId !== "string" || recipientId.trim() === "")) {
       logger.error("Invalid recipientId provided in REST API", {
         recipientId,
         recipientIdType: typeof recipientId,
-        senderId
+        senderId,
       });
       return res.status(400).json({ success: false, error: "Invalid recipient ID" });
     }
@@ -545,7 +593,9 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
     // Deduplication by message hash
     const finalMessageHash = messageHash || generateMessageHash(content, senderId, clientTimestamp);
     if (finalMessageHash) {
-      const existingMessage = await (Message as any).findOne({ where: { message_hash: finalMessageHash } });
+      const existingMessage = await (Message as any).findOne({
+        where: { message_hash: finalMessageHash },
+      });
       if (existingMessage) {
         const fullMessage = await (Message as any).findByPk(existingMessage.id, {
           include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
@@ -575,7 +625,9 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
       recipient = await (User as any).findByPk(recipientId);
       if (!recipient) return res.status(400).json({ success: false, error: "Recipient not found" });
       if (!canMessageRole((req as any).user.role, (recipient as any).role)) {
-        return res.status(403).json({ success: false, error: "You can only send messages to admin users" });
+        return res
+          .status(403)
+          .json({ success: false, error: "You can only send messages to admin users" });
       }
     }
 
@@ -583,14 +635,18 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
     let conversation: any;
     if (conversationId) {
       conversation = await (Conversation as any).findByPk(conversationId);
-      if (!conversation) return res.status(404).json({ success: false, error: "Conversation not found" });
+      if (!conversation)
+        return res.status(404).json({ success: false, error: "Conversation not found" });
       const isParticipant = await (ConversationParticipant as any).findOne({
         where: { conversation_id: conversationId, user_id: senderId },
       });
-      if (!isParticipant) return res.status(403).json({ success: false, error: "Access denied to this conversation" });
+      if (!isParticipant)
+        return res
+          .status(403)
+          .json({ success: false, error: "Access denied to this conversation" });
     } else {
       const existingParticipants = await (ConversationParticipant as any).findAll({
-        attributes: ['conversation_id'],
+        attributes: ["conversation_id"],
         where: { user_id: { [Op.in]: [senderId, recipientId] } },
         group: ["conversation_id"],
         having: (sequelize as any).literal("COUNT(DISTINCT user_id) = 2"),
@@ -598,7 +654,9 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
         raw: true,
       });
       if (existingParticipants.length > 0) {
-        conversation = await (Conversation as any).findByPk((existingParticipants as any)[0].conversation_id);
+        conversation = await (Conversation as any).findByPk(
+          (existingParticipants as any)[0].conversation_id,
+        );
       } else {
         // Validate required IDs before creating conversation
         if (!senderId || !recipientId) {
@@ -608,20 +666,34 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
 
         const newId = uuidv4();
         logger.debug("Creating new conversation", { newId, senderId, recipientId });
-        
+
         // Create conversation with participant columns
-        conversation = await (Conversation as any).create({ 
+        conversation = await (Conversation as any).create({
           id: newId,
           participant1_id: senderId,
-          participant2_id: recipientId
+          participant2_id: recipientId,
         });
         const senderIsAdmin = ["super_admin", "co_admin"].includes((req as any).user.role);
         const recipientRole = (recipient as any)?.role || "user";
         await (ConversationParticipant as any).bulkCreate([
-          { id: uuidv4(), conversation_id: conversation.id, user_id: senderId, user_type: senderIsAdmin ? "admin" : "user" },
-          { id: uuidv4(), conversation_id: conversation.id, user_id: recipientId, user_type: ["super_admin", "co_admin"].includes(recipientRole) ? "admin" : "user" },
+          {
+            id: uuidv4(),
+            conversation_id: conversation.id,
+            user_id: senderId,
+            user_type: senderIsAdmin ? "admin" : "user",
+          },
+          {
+            id: uuidv4(),
+            conversation_id: conversation.id,
+            user_id: recipientId,
+            user_type: ["super_admin", "co_admin"].includes(recipientRole) ? "admin" : "user",
+          },
         ]);
-        logger.debug("Created conversation participants", { conversationId: conversation.id, senderId, recipientId });
+        logger.debug("Created conversation participants", {
+          conversationId: conversation.id,
+          senderId,
+          recipientId,
+        });
       }
     }
 
@@ -632,41 +704,110 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
         where: { conversation_id: conversationId },
         attributes: ["user_id"],
       });
-      actualRecipientId = (participants as any[]).find((p: any) => p.user_id !== senderId)?.user_id || null;
+      actualRecipientId =
+        (participants as any[]).find((p: any) => p.user_id !== senderId)?.user_id || null;
     }
-    if (!actualRecipientId) return res.status(400).json({ success: false, error: "Could not determine recipient" });
+    if (!actualRecipientId)
+      return res.status(400).json({ success: false, error: "Could not determine recipient" });
+
+    // Prevent duplicate: if exact same message exists within 2 seconds, return it
+    try {
+      const twoSecondsAgo = new Date(Date.now() - 2000);
+      const [recentDuplicates] = await (sequelize as any).query(
+        `SELECT id FROM messages
+         WHERE conversation_id = ?
+         AND sender_id = ?
+         AND content = ?
+         AND created_at > ?
+         LIMIT 1`,
+        {
+          replacements: [conversation.id, senderId, content.trim(), twoSecondsAgo],
+          type: (sequelize as any).QueryTypes.SELECT,
+        },
+      );
+
+      if (Array.isArray(recentDuplicates) && recentDuplicates.length > 0) {
+        const existingId = (recentDuplicates as any)[0].id;
+        logger.warn("Duplicate message prevented via REST", { existingId, tempId });
+        const fullMessage = await (Message as any).findByPk(existingId, {
+          include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
+        });
+        const recipientUser = await (User as any).findByPk(actualRecipientId, {
+          attributes: ["id", "username", "name", "role"],
+          raw: true,
+        });
+        return res.status(200).json({
+          success: true,
+          data: {
+            message: {
+              id: (fullMessage as any).id,
+              content: (fullMessage as any).content,
+              timestamp: (fullMessage as any).created_at,
+              sender: (fullMessage as any).sender,
+              senderType: (fullMessage as any).sender_type,
+              conversationId: conversation.id,
+              sequence: (fullMessage as any).sequence,
+              tempId,
+            },
+            conversationId: conversation.id,
+            otherParticipant: recipientUser,
+            isDuplicate: true,
+          },
+        });
+      }
+    } catch (dedupError) {
+      logger.debug("Duplicate check error in REST (non-blocking)", {
+        error: (dedupError as any).message,
+      });
+    }
 
     // Create the message with atomic sequence generation
-    logger.debug("Starting message creation transaction", { conversationId: conversation.id, senderId, content: content.substring(0, 20) });
-    const message = await (sequelize as any).transaction(async (t: any) => {
-      const [results] = await (sequelize as any).query(
-        `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence 
-         FROM messages 
-         WHERE conversation_id = :conversationId`,
-        { replacements: { conversationId: conversation.id }, transaction: t, type: (sequelize as any).QueryTypes.SELECT },
-      );
-      const sequence = (results as any).next_sequence;
-      const newMessage = await (Message as any).create(
-        {
-          id: uuidv4(),
-          conversation_id: conversation.id,
-          sender_id: senderId,
-          recipient_id: actualRecipientId,
-          sender_type: isAdmin((req as any).user.role) ? "admin" : "user",
-          content: content.trim(),
-          sequence,
-          message_hash: finalMessageHash,
-          client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,
-          read_status: { [senderId]: new Date().toISOString() },
-        },
-        { transaction: t },
-      );
-      logger.debug("Message created successfully", { messageId: newMessage.id, content: content.substring(0, 20) });
-      return newMessage;
-    }).catch((error: any) => {
-      logger.error("Transaction failed during message creation", { error: error?.message, conversationId: conversation.id });
-      throw error;
+    logger.debug("Starting message creation transaction", {
+      conversationId: conversation.id,
+      senderId,
+      content: content.substring(0, 20),
     });
+    const message = await (sequelize as any)
+      .transaction(async (t: any) => {
+        const [results] = await (sequelize as any).query(
+          `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence
+         FROM messages
+         WHERE conversation_id = :conversationId`,
+          {
+            replacements: { conversationId: conversation.id },
+            transaction: t,
+            type: (sequelize as any).QueryTypes.SELECT,
+          },
+        );
+        const sequence = (results as any).next_sequence;
+        const newMessage = await (Message as any).create(
+          {
+            id: uuidv4(),
+            conversation_id: conversation.id,
+            sender_id: senderId,
+            recipient_id: actualRecipientId,
+            sender_type: isAdmin((req as any).user.role) ? "admin" : "user",
+            content: content.trim(),
+            sequence,
+            message_hash: finalMessageHash,
+            client_timestamp: clientTimestamp ? new Date(clientTimestamp) : null,
+            read_status: { [senderId]: new Date().toISOString() },
+          },
+          { transaction: t },
+        );
+        logger.debug("Message created successfully", {
+          messageId: newMessage.id,
+          content: content.substring(0, 20),
+        });
+        return newMessage;
+      })
+      .catch((error: any) => {
+        logger.error("Transaction failed during message creation", {
+          error: error?.message,
+          conversationId: conversation.id,
+        });
+        throw error;
+      });
 
     // Update conversation denormalized fields
     await (conversation as any).update({
@@ -682,13 +823,14 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
       if (Math.random() < 0.05) {
         const actualCount = await recalculateUnreadCount(conversation.id, actualRecipientId);
         const [denormRows] = await (sequelize as any).query(
-          `SELECT unread_count FROM unread_counters 
+          `SELECT unread_count FROM unread_counters
            WHERE conversation_id = :convId AND user_id = :userId`,
           { replacements: { convId: conversation.id, userId: actualRecipientId } },
         );
-        const denormCount = (Array.isArray(denormRows) && denormRows.length > 0)
-          ? (Number((denormRows as any)[0].unread_count) || 0)
-          : 0;
+        const denormCount =
+          Array.isArray(denormRows) && denormRows.length > 0
+            ? Number((denormRows as any)[0].unread_count) || 0
+            : 0;
         if (Math.abs(actualCount - denormCount) > 1) {
           await syncUnreadCount(conversation.id, actualRecipientId);
           (logger as any).warn("[sendMessage] Periodic sync detected inconsistency", {
@@ -700,13 +842,27 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
         }
       }
     } catch (e: any) {
-      (logger as any).debug("unread_counters table not updated on send (likely absent)", { error: e?.message });
+      (logger as any).debug("unread_counters table not updated on send (likely absent)", {
+        error: e?.message,
+      });
     }
 
     // Load message with sender info
     const fullMessage = await (Message as any).findByPk((message as any).id, {
       include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
     });
+
+    // Fetch recipient info for new conversations
+    let recipientInfo = null;
+    if (actualRecipientId) {
+      const recipientUser = await (User as any).findByPk(actualRecipientId, {
+        attributes: ["id", "username", "name", "role"],
+        raw: true,
+      });
+      if (recipientUser) {
+        recipientInfo = recipientUser;
+      }
+    }
 
     return res.status(201).json({
       success: true,
@@ -722,13 +878,17 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
           tempId,
         },
         conversationId: conversation.id,
+        otherParticipant: recipientInfo,
       },
     });
   } catch (error: any) {
     (logger as any).error("Error sending message:", error);
     return res.status(500).json({
       success: false,
-      error: process.env.NODE_ENV === "production" ? "Failed to send message" : `Failed to send message: ${error?.message}`,
+      error:
+        process.env.NODE_ENV === "production"
+          ? "Failed to send message"
+          : `Failed to send message: ${error?.message}`,
     });
   }
 };
@@ -741,7 +901,10 @@ export const getMessages = async (req: Request | any, res: Response | any) => {
     const t0 = nowNs();
     const { conversationId } = (req as any).params;
     const userId = (req as any).user.id;
-    const { page, limit } = sanitizePaginationParams((req as any).query?.page, (req as any).query?.limit);
+    const { page, limit } = sanitizePaginationParams(
+      (req as any).query?.page,
+      (req as any).query?.limit,
+    );
     const offset = (page - 1) * limit;
     const before = (req as any).query?.before as string | undefined; // ISO timestamp or date string
 
@@ -752,49 +915,61 @@ export const getMessages = async (req: Request | any, res: Response | any) => {
       return res.status(403).json({ success: false, error: "Access denied to this conversation" });
     }
 
-    const whereClause: any = { 
-      conversation_id: conversationId
+    const whereClause: any = {
+      conversation_id: conversationId,
     };
     if (before) whereClause.created_at = { [Op.lt]: new Date(before) };
 
     logger.debug("Fetching messages with query", { whereClause, limit, offset, conversationId });
-    
+
     // Debug: Check what messages exist vs what we're querying
     const totalCount = await (Message as any).count({ where: { conversation_id: conversationId } });
     logger.debug("Total messages in DB for conversation", { conversationId, totalCount });
-    
 
-    
     const messages = await (Message as any).findAndCountAll({
       where: whereClause,
       order: [["created_at", "DESC"]],
       limit,
       offset,
     });
-    
-    // Add default sender info without additional queries
+
+    // Fetch sender info for all messages (batch query to avoid N+1)
+    const senderIds = new Set(messages.rows.map((m: any) => m.sender_id));
+    const senders =
+      senderIds.size > 0
+        ? await (User as any).findAll({
+            where: { id: { [Op.in]: Array.from(senderIds) } },
+            attributes: ["id", "username", "name", "role"],
+            raw: true,
+          })
+        : [];
+
+    const senderMap = new Map(senders.map((s: any) => [s.id, s]));
+
+    // Add real sender info
     for (const message of messages.rows) {
-      message.sender = {
+      const senderInfo = senderMap.get(message.sender_id);
+      message.sender = senderInfo || {
         id: message.sender_id,
-        username: "User",
-        name: "User",
-        role: "user"
+        username: "Unknown",
+        name: "Unknown",
+        role: "user",
       };
     }
-    
-    logger.debug("Messages query result", { 
-      count: messages.count, 
+
+    logger.debug("Messages query result", {
+      count: messages.count,
       returned: messages.rows.length,
       conversationId,
       userId,
       limit,
       offset,
-      messageIds: messages.rows.map((m: any) => ({ 
-        id: m.id, 
+      messageIds: messages.rows.map((m: any) => ({
+        id: m.id,
         content: m.content?.substring(0, 20),
         sender_id: m.sender_id,
-        has_sender: !!m.sender
-      }))
+        has_sender: !!m.sender,
+      })),
     });
 
     const formattedMessages = (messages.rows as any[]).map((message: any) => {
@@ -804,7 +979,10 @@ export const getMessages = async (req: Request | any, res: Response | any) => {
       const deliveredCheckUserId = isSender ? otherUserId : userId;
 
       const readStatus = (message.read_status || {}) as Record<string, string | null | undefined>;
-      const deliveredStatus = (message.delivered_status || {}) as Record<string, string | null | undefined>;
+      const deliveredStatus = (message.delivered_status || {}) as Record<
+        string,
+        string | null | undefined
+      >;
 
       return {
         id: message.id,
@@ -830,7 +1008,10 @@ export const getMessages = async (req: Request | any, res: Response | any) => {
         hasBefore: !!before,
       });
     } else {
-      (logger as any).debug("[getMessages] timing", { durationMs, returned: formattedMessages.length });
+      (logger as any).debug("[getMessages] timing", {
+        durationMs,
+        returned: formattedMessages.length,
+      });
     }
 
     return res.json({
@@ -842,7 +1023,10 @@ export const getMessages = async (req: Request | any, res: Response | any) => {
           limit,
           total: messages.count,
           hasMore: offset + limit < messages.count,
-          nextBefore: formattedMessages.length > 0 ? formattedMessages[formattedMessages.length - 1].timestamp : null,
+          nextBefore:
+            formattedMessages.length > 0
+              ? formattedMessages[formattedMessages.length - 1].timestamp
+              : null,
         },
       },
     });
@@ -905,13 +1089,14 @@ export const markAsRead = async (req: Request | any, res: Response | any) => {
         try {
           const actualCount = await recalculateUnreadCount(conversationId, userId);
           const [denormRows] = await (sequelize as any).query(
-            `SELECT unread_count FROM unread_counters 
+            `SELECT unread_count FROM unread_counters
              WHERE conversation_id = :convId AND user_id = :userId`,
             { replacements: { convId: conversationId, userId } },
           );
-          const denormCount = (Array.isArray(denormRows) && denormRows.length > 0)
-            ? (Number((denormRows as any)[0].unread_count) || 0)
-            : 0;
+          const denormCount =
+            Array.isArray(denormRows) && denormRows.length > 0
+              ? Number((denormRows as any)[0].unread_count) || 0
+              : 0;
           if (actualCount !== denormCount) {
             await syncUnreadCount(conversationId, userId);
             (logger as any).warn("[markAsRead] Periodic sync detected inconsistency", {
@@ -959,6 +1144,12 @@ export const markAsRead = async (req: Request | any, res: Response | any) => {
 };
 
 /**
+ * Import validation service for unread count validation
+ */
+import { UnreadValidationService } from "../services/unreadValidationService.js";
+import { SequenceService } from "../services/sequenceService.js";
+
+/**
  * Admin endpoint to check unread count consistency
  * Behavior preserved from src/controllers/messagingController.js
  */
@@ -986,13 +1177,14 @@ export const checkUnreadConsistency = async (req: Request | any, res: Response |
     for (const convId of targetConvIds) {
       try {
         const [denormRows] = await (sequelize as any).query(
-          `SELECT unread_count FROM unread_counters 
+          `SELECT unread_count FROM unread_counters
            WHERE conversation_id = :convId AND user_id = :userId`,
           { replacements: { convId, userId } },
         );
-        const denormCount = (Array.isArray(denormRows) && denormRows.length > 0)
-          ? (Number((denormRows as any)[0].unread_count) || 0)
-          : 0;
+        const denormCount =
+          Array.isArray(denormRows) && denormRows.length > 0
+            ? Number((denormRows as any)[0].unread_count) || 0
+            : 0;
 
         const actualCount = await recalculateUnreadCount(convId, userId);
 
@@ -1033,5 +1225,176 @@ export const checkUnreadConsistency = async (req: Request | any, res: Response |
   } catch (error: any) {
     (logger as any).error("Error checking unread consistency:", error);
     return res.status(500).json({ success: false, error: "Failed to check consistency" });
+  }
+};
+
+/**
+ * Validate unread count for specific conversation
+ */
+export const validateUnreadCount = async (req: Request | any, res: Response | any) => {
+  try {
+    const userId = (req as any).user.id;
+    const { conversationId } = (req as any).params;
+
+    // Verify access
+    const hasAccess = await isUserParticipant(conversationId, userId);
+    if (!hasAccess) {
+      return res.status(403).json({ success: false, error: "Access denied to this conversation" });
+    }
+
+    const result = await UnreadValidationService.validateConversation(userId, conversationId);
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error: any) {
+    logger.error("Error validating unread count:", error);
+    return res.status(500).json({ success: false, error: "Failed to validate unread count" });
+  }
+};
+
+/**
+ * Validate all unread counts for user
+ */
+export const validateUserUnreadCounts = async (req: Request | any, res: Response | any) => {
+  try {
+    const userId = (req as any).user.id;
+
+    const result = await UnreadValidationService.validateUserConversations(userId);
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error: any) {
+    logger.error("Error validating user unread counts:", error);
+    return res.status(500).json({ success: false, error: "Failed to validate unread counts" });
+  }
+};
+
+/**
+ * Fix unread count for conversation (admin endpoint)
+ */
+export const fixUnreadCount = async (req: Request | any, res: Response | any) => {
+  try {
+    const userId = (req as any).user.id;
+    const { conversationId } = (req as any).params;
+
+    // Verify access
+    const hasAccess = await isUserParticipant(conversationId, userId);
+    if (!hasAccess) {
+      return res.status(403).json({ success: false, error: "Access denied to this conversation" });
+    }
+
+    const result = await UnreadValidationService.fixUnreadCount(userId, conversationId);
+
+    logger.info("Fixed unread count", {
+      userId,
+      conversationId,
+      corrected: result.corrected,
+      previousCount: result.previousCount,
+      newCount: result.newCount,
+    });
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error: any) {
+    logger.error("Error fixing unread count:", error);
+    return res.status(500).json({ success: false, error: "Failed to fix unread count" });
+  }
+};
+
+/**
+ * Get messages by sequence range (Phase 4 - Sequence-based ordering)
+ * Ensures consistent message ordering independent of network state
+ */
+export const getMessagesBySequence = async (req: Request | any, res: Response | any) => {
+  try {
+    const { conversationId } = (req as any).params;
+    const userId = (req as any).user.id;
+    const { fromSequence, limit, descending } = (req as any).query;
+
+    // Verify access
+    const hasAccess = await isUserParticipant(conversationId, userId);
+    if (!hasAccess) {
+      return res.status(403).json({ success: false, error: "Access denied to this conversation" });
+    }
+
+    const result = await SequenceService.getMessagesBySequence(conversationId, userId, {
+      fromSequence: fromSequence ? Number(fromSequence) : 0,
+      limit: limit ? Math.min(Number(limit), 100) : 25,
+      descending: descending === "true",
+    });
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error: any) {
+    logger.error("Error getting messages by sequence:", error);
+    return res.status(500).json({ success: false, error: "Failed to fetch messages" });
+  }
+};
+
+/**
+ * Get next unread sequence for conversation
+ */
+export const getNextUnreadSequence = async (req: Request | any, res: Response | any) => {
+  try {
+    const { conversationId } = (req as any).params;
+    const userId = (req as any).user.id;
+
+    // Verify access
+    const hasAccess = await isUserParticipant(conversationId, userId);
+    if (!hasAccess) {
+      return res.status(403).json({ success: false, error: "Access denied to this conversation" });
+    }
+
+    const nextSequence = await SequenceService.getNextUnreadSequence(conversationId, userId);
+
+    return res.json({
+      success: true,
+      data: { nextUnreadSequence: nextSequence },
+    });
+  } catch (error: any) {
+    logger.error("Error getting next unread sequence:", error);
+    return res.status(500).json({ success: false, error: "Failed to get unread sequence" });
+  }
+};
+
+/**
+ * Validate sequence continuity (admin endpoint)
+ */
+export const validateSequenceContinuity = async (req: Request | any, res: Response | any) => {
+  try {
+    const { conversationId } = (req as any).params;
+    const userId = (req as any).user.id;
+
+    // Verify access
+    const hasAccess = await isUserParticipant(conversationId, userId);
+    if (!hasAccess) {
+      return res.status(403).json({ success: false, error: "Access denied to this conversation" });
+    }
+
+    const result = await SequenceService.validateSequenceContinuity(conversationId);
+
+    if (!result.isContinuous && result.gaps.length > 0) {
+      logger.warn("Sequence continuity issue detected", {
+        conversationId,
+        gaps: result.gaps,
+        details: result.details,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error: any) {
+    logger.error("Error validating sequence continuity:", error);
+    return res.status(500).json({ success: false, error: "Failed to validate sequences" });
   }
 };

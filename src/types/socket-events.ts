@@ -282,6 +282,7 @@ export const SOCKET_EVENTS = {
   MESSAGE_DELETE: "message:delete",
   MESSAGE_DELETED: "message:deleted",
   MESSAGE_DELIVERED: "message:delivered",
+  MESSAGE_ACKNOWLEDGED: "message:acknowledged",
   MESSAGE_ERROR: "message:error",
 
   // Conversation Events

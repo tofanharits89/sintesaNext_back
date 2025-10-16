@@ -47,13 +47,13 @@ function createApp(
   const MAX_REQ = Number.parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || "450", 10);
 
   // Compression middleware configuration
-  const compressionOptions = {
+  const compressionOptions: Parameters<typeof compression>[0] = {
     // Fallback to gzip/deflate
     level: 6, // gzip compression level (1-9)
     threshold: 1024, // Only compress responses > 1KB
-    filter: (req: Request, res: Response) => {
+    filter: (req: any, res: any) => {
       // Don't compress if client doesn't accept encoding
-      if (req.headers["x-no-compression"]) {
+      if ((req.headers as any)["x-no-compression"]) {
         return false;
       }
       // Use compression filter function

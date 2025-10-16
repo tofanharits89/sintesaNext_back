@@ -2,7 +2,12 @@ import { Op } from "sequelize";
 import sequelize from "../config/sequelize.js";
 import { Message, ConversationParticipant } from "../models/index.js";
 import logger from "../config/logger.js";
-import { recalculateUnreadCount, syncUnreadCount, incrementUnreadCount, decrementUnreadCount } from "../utils/unreadCountManager.js";
+import {
+  recalculateUnreadCount,
+  syncUnreadCount,
+  incrementUnreadCount,
+  decrementUnreadCount,
+} from "../utils/unreadCountManager.js";
 
 /**
  * Unread Count Service - Handles all unread count calculations
@@ -37,7 +42,11 @@ export class UnreadCountService {
       // Try denormalized counters first
       const denormResult = await this.getDenormalizedCounts(userId, accessibleConvIds);
       if (denormResult.used) {
-        await this.performConsistencyCheck(userId, accessibleConvIds, denormResult.result.byConversation);
+        await this.performConsistencyCheck(
+          userId,
+          accessibleConvIds,
+          denormResult.result.byConversation,
+        );
         return denormResult.result;
       }
 
@@ -52,7 +61,10 @@ export class UnreadCountService {
   /**
    * Get unread counts for specific conversations
    */
-  static async getConversationUnreadCounts(userId: string, conversationIds: string[]): Promise<UnreadCountMap> {
+  static async getConversationUnreadCounts(
+    userId: string,
+    conversationIds: string[],
+  ): Promise<UnreadCountMap> {
     if (conversationIds.length === 0) {
       return {};
     }
@@ -62,7 +74,7 @@ export class UnreadCountService {
       const denormCounts = await this.tryDenormalizedCounts(userId, conversationIds);
       if (denormCounts) {
         // Ensure all conversations have counts
-        conversationIds.forEach(convId => {
+        conversationIds.forEach((convId) => {
           if (!(convId in denormCounts)) {
             denormCounts[convId] = 0;
           }
@@ -76,7 +88,9 @@ export class UnreadCountService {
       logger.error("Error in getConversationUnreadCounts:", error);
       // Return empty counts on error
       const result: UnreadCountMap = {};
-      conversationIds.forEach(convId => { result[convId] = 0; });
+      conversationIds.forEach((convId) => {
+        result[convId] = 0;
+      });
       return result;
     }
   }
@@ -84,7 +98,11 @@ export class UnreadCountService {
   /**
    * Increment unread count for a conversation
    */
-  static async incrementUnreadCount(conversationId: string, userId: string, amount: number = 1): Promise<void> {
+  static async incrementUnreadCount(
+    conversationId: string,
+    userId: string,
+    amount: number = 1,
+  ): Promise<void> {
     try {
       await incrementUnreadCount(conversationId, userId, amount);
     } catch (error) {
@@ -92,7 +110,7 @@ export class UnreadCountService {
         conversationId,
         userId,
         amount,
-        error: error instanceof Error ? error.message : 'Unknown error'
+        error: error instanceof Error ? error.message : "Unknown error",
       });
     }
   }
@@ -100,7 +118,11 @@ export class UnreadCountService {
   /**
    * Decrement unread count for a conversation
    */
-  static async decrementUnreadCount(conversationId: string, userId: string, amount: number = 1): Promise<void> {
+  static async decrementUnreadCount(
+    conversationId: string,
+    userId: string,
+    amount: number = 1,
+  ): Promise<void> {
     try {
       await decrementUnreadCount(conversationId, userId, amount);
     } catch (error) {
@@ -108,7 +130,7 @@ export class UnreadCountService {
         conversationId,
         userId,
         amount,
-        error: error instanceof Error ? error.message : 'Unknown error'
+        error: error instanceof Error ? error.message : "Unknown error",
       });
     }
   }
@@ -120,7 +142,7 @@ export class UnreadCountService {
     try {
       const accessibleConvIds = await this.getUserAccessibleConversations(userId);
       const targetConvIds = conversationId
-        ? accessibleConvIds.filter(id => id === conversationId)
+        ? accessibleConvIds.filter((id) => id === conversationId)
         : accessibleConvIds.slice(0, 10); // Sample first 10
 
       const results = [];
@@ -142,12 +164,12 @@ export class UnreadCountService {
             denormalizedCount: denormCount,
             actualCount,
             isConsistent,
-            difference: actualCount - denormCount
+            difference: actualCount - denormCount,
           });
         } catch (error) {
           results.push({
             conversationId: convId,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : "Unknown error",
           });
         }
       }
@@ -156,7 +178,7 @@ export class UnreadCountService {
         userId,
         totalConversationsChecked: targetConvIds.length,
         totalInconsistencies,
-        results
+        results,
       };
     } catch (error) {
       logger.error("Error in checkConsistency:", error);
@@ -179,7 +201,10 @@ export class UnreadCountService {
   /**
    * Try to get counts from denormalized table
    */
-  private static async tryDenormalizedCounts(userId: string, conversationIds: string[]): Promise<UnreadCountMap | null> {
+  private static async tryDenormalizedCounts(
+    userId: string,
+    conversationIds: string[],
+  ): Promise<UnreadCountMap | null> {
     try {
       const [rows] = await sequelize.query(
         `SELECT conversation_id, unread_count
@@ -187,8 +212,8 @@ export class UnreadCountService {
          WHERE user_id = :userId AND conversation_id IN (:convIds)`,
         {
           replacements: { userId, convIds: conversationIds },
-          type: (sequelize as any).QueryTypes.SELECT
-        }
+          type: (sequelize as any).QueryTypes.SELECT,
+        },
       );
 
       const rowsArray = Array.isArray(rows) ? rows : [];
@@ -200,7 +225,10 @@ export class UnreadCountService {
         return counts;
       }
     } catch (error) {
-      logger.debug("Denormalized counts not available:", error instanceof Error ? error.message : 'Unknown error');
+      logger.debug(
+        "Denormalized counts not available:",
+        error instanceof Error ? error.message : "Unknown error",
+      );
     }
     return null;
   }
@@ -208,12 +236,15 @@ export class UnreadCountService {
   /**
    * Get counts from denormalized table with result wrapper
    */
-  private static async getDenormalizedCounts(userId: string, conversationIds: string[]): Promise<{ used: boolean; result: UnreadCountResult }> {
+  private static async getDenormalizedCounts(
+    userId: string,
+    conversationIds: string[],
+  ): Promise<{ used: boolean; result: UnreadCountResult }> {
     const denormCounts = await this.tryDenormalizedCounts(userId, conversationIds);
 
     if (denormCounts) {
       // Ensure all conversations have counts
-      conversationIds.forEach(convId => {
+      conversationIds.forEach((convId) => {
         if (!(convId in denormCounts)) {
           denormCounts[convId] = 0;
         }
@@ -223,7 +254,7 @@ export class UnreadCountService {
 
       return {
         used: true,
-        result: { total, byConversation: denormCounts }
+        result: { total, byConversation: denormCounts },
       };
     }
 
@@ -233,19 +264,22 @@ export class UnreadCountService {
   /**
    * Get denormalized count for a single conversation
    */
-  private static async getDenormalizedCount(conversationId: string, userId: string): Promise<number> {
+  private static async getDenormalizedCount(
+    conversationId: string,
+    userId: string,
+  ): Promise<number> {
     try {
       const [rows] = await sequelize.query(
         `SELECT unread_count FROM unread_counters
          WHERE conversation_id = :convId AND user_id = :userId`,
         {
           replacements: { convId: conversationId, userId },
-          type: (sequelize as any).QueryTypes.SELECT
-        }
+          type: (sequelize as any).QueryTypes.SELECT,
+        },
       );
 
       const rowsArray = Array.isArray(rows) ? rows : [];
-      return (rowsArray.length > 0)
+      return rowsArray.length > 0
         ? Math.max(0, Number((rowsArray[0] as any).unread_count) || 0)
         : 0;
     } catch (error) {
@@ -256,7 +290,10 @@ export class UnreadCountService {
   /**
    * Compute unread counts using database queries
    */
-  private static async getComputedCounts(userId: string, conversationIds: string[]): Promise<UnreadCountResult> {
+  private static async getComputedCounts(
+    userId: string,
+    conversationIds: string[],
+  ): Promise<UnreadCountResult> {
     const byConversation = await this.computeUnreadCounts(userId, conversationIds);
     const total = Object.values(byConversation).reduce((sum, count) => sum + count, 0);
 
@@ -266,13 +303,24 @@ export class UnreadCountService {
   /**
    * Compute unread counts for conversations
    */
-  private static async computeUnreadCounts(userId: string, conversationIds: string[]): Promise<UnreadCountMap> {
+  private static async computeUnreadCounts(
+    userId: string,
+    conversationIds: string[],
+  ): Promise<UnreadCountMap> {
     const counts: UnreadCountMap = {};
 
     // Try different methods for computing unread counts
 
     // Method 1: Try using opened_status field
+    const isPostgres =
+      typeof (sequelize as any).getDialect === "function" &&
+      (sequelize as any).getDialect() === "postgres";
     try {
+      const openedKeyMissingLiteral = isPostgres
+        ? (sequelize as any).literal(`(opened_status::jsonb ->> '${userId}') IS NULL`)
+        : (sequelize as any).literal(
+            `JSON_EXTRACT(CAST(opened_status AS JSON), '$.\"${userId}\"') IS NULL`,
+          );
       const unreadCounts = await Message.findAll({
         attributes: [
           "conversation_id",
@@ -281,11 +329,7 @@ export class UnreadCountService {
         where: {
           conversation_id: { [Op.in]: conversationIds },
           recipient_id: userId,
-          [Op.or]: [
-            { opened_status: null },
-            { opened_status: {} },
-            (sequelize as any).literal(`JSON_EXTRACT(opened_status, '$."${userId}"') IS NULL`),
-          ],
+          [Op.or]: [{ opened_status: null }, { opened_status: {} }, openedKeyMissingLiteral],
         },
         group: ["conversation_id"],
         raw: true,
@@ -299,6 +343,11 @@ export class UnreadCountService {
 
       // Method 2: Try using read_status field
       try {
+        const readKeyMissingLiteral = isPostgres
+          ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
+          : (sequelize as any).literal(
+              `JSON_EXTRACT(CAST(read_status AS JSON), '$.\"${userId}\"') IS NULL`,
+            );
         const unreadCounts = await Message.findAll({
           attributes: [
             "conversation_id",
@@ -307,11 +356,7 @@ export class UnreadCountService {
           where: {
             conversation_id: { [Op.in]: conversationIds },
             recipient_id: userId,
-            [Op.or]: [
-              { read_status: null },
-              { read_status: {} },
-              (sequelize as any).literal(`JSON_EXTRACT(read_status, '$."${userId}"') IS NULL`),
-            ],
+            [Op.or]: [{ read_status: null }, { read_status: {} }, readKeyMissingLiteral],
           },
           group: ["conversation_id"],
           raw: true,
@@ -330,8 +375,8 @@ export class UnreadCountService {
              FROM messages
              WHERE conversation_id IN (:convIds)
                AND recipient_id = :userId
-               AND is_read = 0
-               AND is_deleted = 0
+               AND is_read = false
+               AND is_deleted = false
              GROUP BY conversation_id`,
             {
               replacements: { convIds: conversationIds, userId },
@@ -350,7 +395,7 @@ export class UnreadCountService {
     }
 
     // Ensure all conversations have counts
-    conversationIds.forEach(convId => {
+    conversationIds.forEach((convId) => {
       if (!(convId in counts)) {
         counts[convId] = 0;
       }
@@ -365,7 +410,7 @@ export class UnreadCountService {
   private static async performConsistencyCheck(
     userId: string,
     conversationIds: string[],
-    denormCounts: UnreadCountMap
+    denormCounts: UnreadCountMap,
   ): Promise<void> {
     // Only perform consistency check on sample (10% chance)
     if (Math.random() > this.CONSISTENCY_CHECK_SAMPLE_RATE) {
@@ -373,7 +418,10 @@ export class UnreadCountService {
     }
 
     logger.debug("Performing consistency check", { userId });
-    const sampleConvIds = conversationIds.slice(0, Math.min(this.MAX_SAMPLE_SIZE, conversationIds.length));
+    const sampleConvIds = conversationIds.slice(
+      0,
+      Math.min(this.MAX_SAMPLE_SIZE, conversationIds.length),
+    );
     let needsSync = false;
 
     for (const convId of sampleConvIds) {
@@ -386,7 +434,7 @@ export class UnreadCountService {
             userId,
             conversationId: convId,
             denormCount,
-            actualCount
+            actualCount,
           });
 
           await syncUnreadCount(convId, userId);
@@ -397,7 +445,7 @@ export class UnreadCountService {
         logger.error("Sync error during consistency check", {
           userId,
           convId,
-          error: error instanceof Error ? error.message : 'Unknown error'
+          error: error instanceof Error ? error.message : "Unknown error",
         });
       }
     }
