@@ -409,20 +409,6 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         tempId: data.tempId,
       };
 
-      // Phase 4: Send acknowledgment to sender
-      if (ackHandler) {
-        ackHandler.sendAcknowledgment({
-          messageId: message.id,
-          clientId: data.tempId,
-          serverId: message.id,
-          sequence: message.sequence,
-          timestamp: new Date().getTime(),
-          type: "acknowledged",
-          userId: senderId,
-          conversationId: conversation.id,
-        });
-      }
-
       // Broadcast to both sender and recipient so both see the conversation update
       // This ensures the sender's percakapan (conversations list) reflects the new conversation immediately
       const messageEvent = {
@@ -494,30 +480,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
     }
   });
 
-  // Phase 4: Handle delivery confirmation
-  socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, (data) => {
-    if (data?.messageId && data?.conversationId) {
-      try {
-        if (ackHandler) {
-          ackHandler.handleDeliveryConfirmation(socket, {
-            messageId: data.messageId,
-            conversationId: data.conversationId,
-            deliveredAt: data.deliveredAt || new Date().getTime(),
-          });
-        } else {
-          // Fallback if ackHandler not initialized
-          socket.to(data.conversationId).emit(SOCKET_EVENTS.MESSAGE_DELIVERED, {
-            messageId: data.messageId,
-            conversationId: data.conversationId,
-            deliveredBy: socket.user.id,
-            deliveredAt: data.deliveredAt || new Date().toISOString(),
-          });
-        }
-      } catch (error) {
-        logger.error("Error handling delivery confirmation:", error);
-      }
-    }
-  });
+
 
   // Handle message read - simplified
   socket.on(SOCKET_EVENTS.MESSAGE_READ, (data) => {
