@@ -590,9 +590,12 @@ export const sendMessage = async (req: Request | any, res: Response | any) => {
       if (!isParticipant) return res.status(403).json({ success: false, error: "Access denied to this conversation" });
     } else {
       const existingParticipants = await (ConversationParticipant as any).findAll({
+        attributes: ['conversation_id'],
         where: { user_id: { [Op.in]: [senderId, recipientId] } },
         group: ["conversation_id"],
         having: (sequelize as any).literal("COUNT(DISTINCT user_id) = 2"),
+        subQuery: false,
+        raw: true,
       });
       if (existingParticipants.length > 0) {
         conversation = await (Conversation as any).findByPk((existingParticipants as any)[0].conversation_id);
