@@ -168,7 +168,7 @@ export const getConversations = async (req: Request | any, res: Response | any) 
     // Fallback: compute unread using is_read boolean field
     if (!usedDenorm && conversationIds.length > 0) {
       try {
-        const [unreadRows] = await (sequelize as any).query(
+        const unreadRows = (await (sequelize as any).query(
           `SELECT conversation_id, COUNT(*) as unread_count
            FROM messages
            WHERE conversation_id IN (:convIds)
@@ -180,8 +180,8 @@ export const getConversations = async (req: Request | any, res: Response | any) 
             replacements: { convIds: conversationIds, userId },
             type: (sequelize as any).QueryTypes.SELECT,
           },
-        );
-        (unreadRows as any[]).forEach((item) => {
+        )) as any[];
+        (unreadRows || []).forEach((item: any) => {
           const c = (item as any).conversation_id;
           const n = Math.max(0, parseInt((item as any).unread_count) || 0);
           unreadCountMap[c] = n;

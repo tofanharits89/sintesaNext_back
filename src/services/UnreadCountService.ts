@@ -370,7 +370,7 @@ export class UnreadCountService {
 
         // Method 3: Try using is_read boolean field
         try {
-          const [unreadRows] = await sequelize.query(
+          const unreadRows = (await sequelize.query(
             `SELECT conversation_id, COUNT(*) as unread_count
              FROM messages
              WHERE conversation_id IN (:convIds)
@@ -382,10 +382,9 @@ export class UnreadCountService {
               replacements: { convIds: conversationIds, userId },
               type: (sequelize as any).QueryTypes.SELECT,
             },
-          );
+          )) as any[];
 
-          const unreadRowsArray = Array.isArray(unreadRows) ? unreadRows : [];
-          unreadRowsArray.forEach((item: any) => {
+          (unreadRows || []).forEach((item: any) => {
             counts[item.conversation_id] = Math.max(0, parseInt(item.unread_count) || 0);
           });
         } catch (error) {
