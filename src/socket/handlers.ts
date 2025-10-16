@@ -252,9 +252,12 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         // Find or create conversation with recipient
         const { Op } = await import("sequelize");
         const existingParticipants = await (ConversationParticipant as any).findAll({
+          attributes: ['conversation_id'],
           where: { user_id: { [Op.in]: [senderId, recipientId] } },
           group: ["conversation_id"],
           having: (sequelize as any).literal("COUNT(DISTINCT user_id) = 2"),
+          subQuery: false,
+          raw: true,
         });
         
         if (existingParticipants.length > 0) {
