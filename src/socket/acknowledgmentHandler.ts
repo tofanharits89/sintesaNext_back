@@ -82,9 +82,11 @@ export class AcknowledgmentHandler {
     },
   ): void {
     try {
-      logger.debug('[AckHandler] Received delivery confirmation', {
+      logger.info('[AckHandler] Received delivery confirmation from frontend', {
         messageId: data.messageId,
         userId: socket.user.id,
+        conversationId: data.conversationId,
+        hadPendingAck: this.pendingAcks.has(data.messageId),
       });
 
       // Emit delivery event to sender (through conversation room)
@@ -96,8 +98,15 @@ export class AcknowledgmentHandler {
       });
 
       // Cleanup pending ack
+      const hadAck = this.pendingAcks.has(data.messageId);
       this.pendingAcks.delete(data.messageId);
       this.clearAckTimeout(data.messageId);
+      
+      logger.info('[AckHandler] Cleared pending ack', {
+        messageId: data.messageId,
+        hadAck,
+        remainingPending: this.pendingAcks.size,
+      });
     } catch (error) {
       logger.error('[AckHandler] Error handling delivery confirmation:', error);
     }
@@ -150,10 +159,12 @@ export class AcknowledgmentHandler {
     const timeout = setTimeout(() => {
       const ack = this.pendingAcks.get(messageId);
       if (ack) {
-        logger.warn('[AckHandler] Acknowledgment timeout', {
+        logger.warn('[AckHandler] Acknowledgment timeout - client did not respond to delivery confirmation', {
           messageId,
           type: ack.type,
           userId: ack.userId,
+          conversationId: ack.conversationId,
+          note: 'Frontend should send MESSAGE_DELIVERED back within 10 seconds',
         });
         this.pendingAcks.delete(messageId);
       }
