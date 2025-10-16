@@ -1,1 +1,2 @@
-export { default } from "./errorHandlingService.js";
+export { default, StandardizedError } from "./errorHandlingService.js";
+export * from "./errorHandlingService.js";

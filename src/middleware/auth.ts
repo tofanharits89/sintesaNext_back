@@ -74,10 +74,15 @@ export const authenticate = async (
         sessionCache.get(`token_active:${tokenHash}`)
       ]);
 
+      // CRITICAL DEBUG: Log session cache state for debugging 401 issues
+      const debugTokenSlice = tokenHash.slice(0, 12);
+      const debugCurrentSlice = currentSessionHash ? currentSessionHash.slice(0, 12) : 'null';
+      logger.debug(`[Auth Session Cache] userId=${payload.userId}, path=${req.path}, userSessionHash=${debugCurrentSlice}..., tokenActive=${activeUserId}, tokenHash=${debugTokenSlice}...`);
+
       // First check: Is this token still marked as active?
       if (!activeUserId || activeUserId !== String(user.id)) {
         logger.warn(
-          `[Auth] Token not active for user ${payload.userId}: tokenActive=${activeUserId}, user=${user.id}`,
+          `[Auth] Token not active for user ${payload.userId}: tokenActive=${activeUserId}, user=${user.id}, path=${req.path}`,
         );
         return next(new AuthenticationError("Session invalidated"));
       }
@@ -85,7 +90,7 @@ export const authenticate = async (
       // Second check: Is this the current session for this user?
       if (!currentSessionHash || currentSessionHash !== tokenHash) {
         logger.warn(
-          `[Auth] Session mapping mismatch for user ${payload.userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
+          `[Auth] Session mapping mismatch for user ${payload.userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}..., path=${req.path}`,
         );
         // Proactively clean up stale token
         await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
@@ -113,7 +118,7 @@ export const authenticate = async (
         return next(new AuthenticationError("Session invalidated"));
       }
     } catch (e: any) {
-      logger.warn(`Session mapping check failed: ${e.message}`);
+      logger.warn(`Session mapping check failed: ${e.message}, path=${req.path}`);
       return next(new AuthenticationError("Authentication failed"));
     }
 

@@ -136,7 +136,7 @@ export const login = async (req: Request, res: Response) => {
       const { Session } = await import("../../../models/index.js");
       const { getSessionConfig } = await import("../../../config/sessionConfig.js");
 
-      const roleConfig = getSessionConfig(user.role);
+      const roleConfig = getSessionConfig(user.role, rememberMe);
       const absoluteTimeout = rememberMe
         ? roleConfig.absoluteSessionTimeout * 2 // Double timeout for remember me
         : roleConfig.absoluteSessionTimeout;
@@ -195,6 +195,9 @@ export const login = async (req: Request, res: Response) => {
       // Set active session mapping in cache for single-session enforcement (no DB read on requests)
       // CRITICAL: These cache writes MUST complete before sending response to prevent race conditions
       try {
+        // Log cache write configuration
+        logger.info(`[Login Cache Setup] userId=${user.id}, tokenHash=${tokenHash.slice(0,12)}..., ttl=${roleConfig.accessTokenTTL}s`);
+        
         // Use Promise.all to ensure all cache writes complete atomically
         await Promise.all([
           sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
@@ -218,12 +221,12 @@ export const login = async (req: Request, res: Response) => {
         const verifyUserSession = await sessionCache.get(`user_session:${user.id}`);
         const verifyTokenActive = await sessionCache.get(`token_active:${tokenHash}`);
         
-        if (verifyUserSession !== tokenHash || verifyTokenActive !== user.id) {
-          logger.error(`❌ Cache verification failed for user ${user.id}: userSession=${verifyUserSession?.slice(0,12)}, tokenActive=${verifyTokenActive}`);
+        if (verifyUserSession !== tokenHash || verifyTokenActive !== String(user.id)) {
+          logger.error(`❌ Cache verification failed for user ${user.id}: userSession=${verifyUserSession?.slice(0,12)}, tokenActive=${verifyTokenActive}, expected_id=${user.id}`);
           throw new AuthenticationError("Session cache verification failed");
         }
         
-        logger.info(`✅ Session cache verified for user ${user.id}`);
+        logger.info(`✅ Session cache verified for user ${user.id}: userSession=${verifyUserSession.slice(0,12)}..., tokenActive=${verifyTokenActive}`);
       } catch (cacheErr: any) {
         logger.error(`❌ CRITICAL: Failed to set user_session mapping for ${user.id}: ${cacheErr.message}`);
         // IMPORTANT: Fail the login if cache writes fail to prevent session mismatch

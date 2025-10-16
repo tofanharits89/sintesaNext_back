@@ -201,49 +201,152 @@ function joinUserRooms(socket: AuthenticatedSocket, user: any) {
  * Setup simplified message handlers
  */
 function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
-  // Handle new message - simplified logic
+  // Handle new message - NOW WITH DATABASE PERSISTENCE
   socket.on(SOCKET_EVENTS.MESSAGE_SEND, async (data, callback) => {
     try {
-      // Basic validation with middleware
-      if (!data?.recipientId || !data?.content) {
+      // Import models at handler level to avoid circular dependencies
+      const { Message, Conversation, ConversationParticipant, User } = await import("../models/index.js");
+      const { v4: uuidv4 } = await import("uuid");
+      const sequelize = (await import("../config/sequelize.js")).default;
+      
+      // Validation
+      if (!data?.content || (!data?.recipientId && !data?.conversationId)) {
         return callback?.({ success: false, error: "Invalid message data" });
       }
       
-      const messageData = {
-        id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-        conversation_id: data.conversationId || `conv_${socket.user.id}_${data.recipientId}`,
-        sender_id: socket.user.id,
-        recipient_id: data.recipientId,
-        content: data.content.trim(),
-        type: data.type || "text",
-        created_at: new Date().toISOString(),
-        sender: {
-          id: socket.user.id,
-          username: socket.user.username,
-          name: socket.user.name,
-        },
-      };
+      const senderId = socket.user.id;
+      const content = String(data.content).trim();
+      const recipientId = data.recipientId ? String(data.recipientId) : null;
+      const conversationId = data.conversationId ? String(data.conversationId) : null;
       
-      // Send to recipient
-      socket.to(`user:${data.recipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, {
-        message: messageData,
-        conversationId: messageData.conversation_id,
+      if (!content) {
+        return callback?.({ success: false, error: "Message content cannot be empty" });
+      }
+
+      // Find or create conversation
+      let conversation: any = null;
+      let actualRecipientId: string | null = recipientId;
+
+      if (conversationId) {
+        // Use existing conversation
+        conversation = await (Conversation as any).findByPk(conversationId);
+        if (!conversation) {
+          return callback?.({ success: false, error: "Conversation not found" });
+        }
+        // Verify sender is a participant
+        const isParticipant = await (ConversationParticipant as any).findOne({
+          where: { conversation_id: conversationId, user_id: senderId },
+        });
+        if (!isParticipant) {
+          return callback?.({ success: false, error: "Access denied to this conversation" });
+        }
+        // Determine recipient from other participant
+        if (!actualRecipientId) {
+          const participants = await (ConversationParticipant as any).findAll({
+            where: { conversation_id: conversationId },
+            attributes: ["user_id"],
+          });
+          actualRecipientId = (participants as any[]).find((p: any) => p.user_id !== senderId)?.user_id || null;
+        }
+      } else if (recipientId) {
+        // Find or create conversation with recipient
+        const { Op } = await import("sequelize");
+        const existingParticipants = await (ConversationParticipant as any).findAll({
+          where: { user_id: { [Op.in]: [senderId, recipientId] } },
+          group: ["conversation_id"],
+          having: (sequelize as any).literal("COUNT(DISTINCT user_id) = 2"),
+        });
+        
+        if (existingParticipants.length > 0) {
+          conversation = await (Conversation as any).findByPk((existingParticipants as any)[0].conversation_id);
+        } else {
+          // Create new conversation
+          const newId = uuidv4();
+          conversation = await (Conversation as any).create({
+            id: newId,
+            participant1_id: senderId,
+            participant2_id: recipientId,
+          });
+          await (ConversationParticipant as any).bulkCreate([
+            { id: uuidv4(), conversation_id: conversation.id, user_id: senderId },
+            { id: uuidv4(), conversation_id: conversation.id, user_id: recipientId },
+          ]);
+        }
+        actualRecipientId = recipientId;
+      }
+
+      if (!conversation || !actualRecipientId) {
+        return callback?.({ success: false, error: "Could not determine conversation or recipient" });
+      }
+
+      // **CRITICAL: SAVE MESSAGE TO DATABASE**
+      const message = await (sequelize as any).transaction(async (t: any) => {
+        const [results] = await (sequelize as any).query(
+          `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence 
+           FROM messages 
+           WHERE conversation_id = :conversationId`,
+          { replacements: { conversationId: conversation.id }, transaction: t, type: (sequelize as any).QueryTypes.SELECT },
+        );
+        const sequence = (results as any).next_sequence;
+        
+        const newMessage = await (Message as any).create(
+          {
+            id: uuidv4(),
+            conversation_id: conversation.id,
+            sender_id: senderId,
+            recipient_id: actualRecipientId,
+            sender_type: socket.user.role === "admin" ? "admin" : "user",
+            content: content,
+            sequence,
+            client_timestamp: data.clientTimestamp ? new Date(data.clientTimestamp) : null,
+            read_status: { [senderId]: new Date().toISOString() },
+          },
+          { transaction: t },
+        );
+        return newMessage;
       });
-      
+
+      // Update conversation metadata
+      await (conversation as any).update({
+        last_message_at: new Date(),
+        last_message_id: message.id,
+        updated_at: new Date(),
+      });
+
+      // Get full message with sender info
+      const fullMessage = await (Message as any).findByPk(message.id, {
+        include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
+      });
+
+      const messageResponse = {
+        id: fullMessage.id,
+        content: fullMessage.content,
+        timestamp: fullMessage.created_at,
+        conversationId: conversation.id,
+        sender: fullMessage.sender,
+        senderType: fullMessage.sender_type,
+        tempId: data.tempId,
+      };
+
+      // Broadcast to recipient
+      socket.to(`user:${actualRecipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, {
+        message: messageResponse,
+        conversationId: conversation.id,
+      });
+
       // Acknowledge to sender
       callback?.({
         success: true,
         data: {
-          message: messageData,
-          conversationId: messageData.conversation_id,
+          message: messageResponse,
+          conversationId: conversation.id,
         },
       });
-      
-      // Update conversation room
-      updateConversationParticipants(io, messageData.conversation_id, messageData);
+
+      logger.debug("Message saved via socket", { messageId: message.id, conversationId: conversation.id });
       
     } catch (error) {
-      logger.error("Error sending message:", error);
+      logger.error("Error sending message via socket:", error);
       callback?.({ success: false, error: "Failed to send message" });
     }
   });
