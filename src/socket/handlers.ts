@@ -10,6 +10,7 @@ import logger from "../config/logger.js";
 import { SOCKET_EVENTS } from "../types/socket-events.js";
 import { SessionService } from "../modules/auth/services/session.service.js";
 import { getBlockStatus } from "../middleware/ipBlocker.js";
+import AcknowledgmentHandler from "./acknowledgmentHandler.js";
 
 type AuthenticatedSocket = Socket & {
   user: {
@@ -23,6 +24,7 @@ type AuthenticatedSocket = Socket & {
 // Connection tracking
 const connectedUsers = new Map<string, AuthenticatedSocket>();
 const conversationRooms = new Map<string, Set<string>>(); // conversationId -> Set of socketIds
+let ackHandler: AcknowledgmentHandler | null = null; // Acknowledgment handler (Phase 4)
 
 /**
  * Middleware for authentication
@@ -331,22 +333,41 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         tempId: data.tempId,
       };
 
-      // Broadcast to recipient
-      socket.to(`user:${actualRecipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, {
+      // Phase 4: Send acknowledgment to sender
+      if (ackHandler) {
+        ackHandler.sendAcknowledgment({
+          messageId: message.id,
+          clientId: data.tempId,
+          serverId: message.id,
+          sequence: message.sequence,
+          timestamp: new Date().getTime(),
+          type: 'acknowledged',
+          userId: senderId,
+          conversationId: conversation.id,
+        });
+      }
+
+      // Broadcast to both sender and recipient so both see the conversation update
+      // This ensures the sender's percakapan (conversations list) reflects the new conversation immediately
+      const messageEvent = {
         message: messageResponse,
         conversationId: conversation.id,
-      });
+      };
+      
+      io.to(`user:${senderId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
+      socket.to(`user:${actualRecipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
 
-      // Acknowledge to sender
+      // Acknowledge to sender (callback)
       callback?.({
         success: true,
         data: {
           message: messageResponse,
           conversationId: conversation.id,
+          sequence: message.sequence,
         },
       });
 
-      logger.debug("Message saved via socket", { messageId: message.id, conversationId: conversation.id });
+      logger.debug("Message saved via socket", { messageId: message.id, conversationId: conversation.id, sequence: message.sequence });
       
     } catch (error) {
       logger.error("Error sending message via socket:", error);
@@ -394,15 +415,62 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
     }
   });
   
+  // Phase 4: Handle delivery confirmation
+  socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, (data) => {
+    if (data?.messageId && data?.conversationId) {
+      try {
+        if (ackHandler) {
+          ackHandler.handleDeliveryConfirmation(socket, {
+            messageId: data.messageId,
+            conversationId: data.conversationId,
+            deliveredAt: data.deliveredAt || new Date().getTime(),
+          });
+        } else {
+          // Fallback if ackHandler not initialized
+          socket.to(data.conversationId).emit(SOCKET_EVENTS.MESSAGE_DELIVERED, {
+            messageId: data.messageId,
+            conversationId: data.conversationId,
+            deliveredBy: socket.user.id,
+            deliveredAt: data.deliveredAt || new Date().toISOString(),
+          });
+        }
+      } catch (error) {
+        logger.error("Error handling delivery confirmation:", error);
+      }
+    }
+  });
+  
   // Handle message read - simplified
   socket.on(SOCKET_EVENTS.MESSAGE_READ, (data) => {
-    if (data?.messageId && data?.conversationId) {
-      socket.to(data.conversationId).emit(SOCKET_EVENTS.MESSAGE_READ, {
-        messageId: data.messageId,
-        conversationId: data.conversationId,
-        userId: socket.user.id,
-        readAt: new Date().toISOString(),
-      });
+    if (data?.messageIds || data?.messageId) {
+      const messageIds = Array.isArray(data.messageIds)
+        ? data.messageIds
+        : data.messageId
+          ? [data.messageId]
+          : [];
+      const conversationId = data.conversationId;
+
+      if (messageIds.length > 0 && conversationId) {
+        try {
+          if (ackHandler) {
+            ackHandler.handleReadConfirmation(socket, {
+              messageIds,
+              conversationId,
+              readAt: data.readAt || new Date().getTime(),
+            });
+          } else {
+            // Fallback if ackHandler not initialized
+            socket.to(conversationId).emit(SOCKET_EVENTS.MESSAGE_READ, {
+              messageIds,
+              conversationId,
+              readBy: socket.user.id,
+              readAt: data.readAt || new Date().toISOString(),
+            });
+          }
+        } catch (error) {
+          logger.error("Error handling read confirmation:", error);
+        }
+      }
     }
   });
 
@@ -497,6 +565,10 @@ function updateConversationParticipants(io: Server, conversationId: string, mess
 export function setupSocketHandlers(io: Server) {
   logger.info("Setting up simplified socket handlers with middleware");
   
+  // Phase 4: Initialize acknowledgment handler
+  ackHandler = new AcknowledgmentHandler(io);
+  logger.info("Acknowledgment handler initialized");
+  
   // Apply global middleware
   io.use(ipBlockMiddleware);
   io.use(authMiddleware);
@@ -536,4 +608,17 @@ export function getConnectionStats() {
  */
 export function isUserConnected(userId: string): boolean {
   return connectedUsers.has(userId);
+}
+
+/**
+ * Get acknowledgment handler stats (Phase 4 - for monitoring)
+ */
+export function getAcknowledgmentStats() {
+  if (!ackHandler) {
+    return { pendingAcknowledgments: 0 };
+  }
+  
+  return {
+    pendingAcknowledgments: ackHandler.getPendingCount(),
+  };
 }
