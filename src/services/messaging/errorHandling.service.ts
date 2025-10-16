@@ -1,1 +1,2 @@
-export { default } from "./errorHandlingService.js";
+export { default } from "../../modules/messaging/services/errorHandlingService.js";
+export * from "../../modules/messaging/services/errorHandlingService.js";

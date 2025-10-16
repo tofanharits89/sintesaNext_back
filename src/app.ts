@@ -1,20 +1,10 @@
 import { validateSecrets } from "./config/secrets.js";
-import express, { Request, Response, NextFunction } from "express";
-import cors from "cors";
-import { baseHelmet } from "./config/security.js";
-import morgan from "morgan";
-import dotenv from "dotenv";
-import cookieParser from "cookie-parser";
-
+import express from "express";
 import compression from "compression";
 
-// Import configurations
-import logger from "./config/logger.js";
 import { buildCorsOptions } from "./config/cors.js";
 
-// Import error handling middleware
 import errorHandler, {
-  addRequestId,
   notFoundHandler,
   csrfErrorHandler,
   rateLimitErrorHandler,
@@ -22,40 +12,14 @@ import errorHandler, {
   fileUploadErrorHandler,
 } from "./middleware/errorHandler.js";
 
-// Import cache middleware
-import { staticCache, noCache } from "./middleware/cacheMiddleware.js";
 import { redisRequestCache } from "./middleware/redisRequestCache.js";
 import { generalRateLimit } from "./middleware/rateLimitMiddleware.js";
-import { cache } from "./services/cache.js";
-import { checkIPBlock } from "./middleware/ipBlocker.js";
-import {
-  securityHeadersMiddleware,
-  authSecurityHeaders,
-  cspReportHandler,
-} from "./middleware/securityHeaders.js";
-import { inputSanitizationMiddleware } from "./middleware/inputSanitizationMiddleware.js";
+import { cspReportHandler } from "./middleware/securityHeaders.js";
 import { createUnifiedCsrfMiddleware } from "./middleware/unifiedCsrf.js";
-import { authenticate } from "./middleware/auth.js";
-import { requireAdmin } from "./middleware/auth.js";
 
-// Import routes
-import authRoutes from "./routes/authRoutes.js";
-import authHealthRoutes from "./routes/auth-health.js";
-import healthRoutes from "./routes/health.js";
-import diagnosticsRoutes from "./routes/diagnostics.routes.js"; // New diagnostics routes
-import userRoutes from "./routes/userRoutes.js";
-import messagingRoutes from "./routes/messagingRoutes.js";
-import analyticsRoutes from "./routes/analytics.js";
-import notificationRoutes from "./routes/notificationRoutes.js";
-import cacheRoutes from "./routes/cacheRoutes.js";
-import cacheDebugRoutes from "./routes/cache-debug.routes.js";
-import carisatkerRoutes from "./routes/carisatkerRoutes.js";
-import inquiryDataRoutes from "./routes/inquiryDataRoutes.js";
-import savedQueryRoutes from "./routes/savedQueryRoutes.js";
-import dashboardRoutes from "./routes/dashboardRoutes.js";
-import supplierAnalyticsRoutes from "./routes/supplierAnalyticsRoutes.js";
-import transferDaerahRoutes from "./routes/transferDaerahRoutes.js";
-import whatsappRoutes from "./routes/whatsappRoutes.js";
+import { applyCoreMiddleware } from "./setup/applyCoreMiddleware.js";
+import { registerHealthEndpoints } from "./setup/registerHealthEndpoints.js";
+import { registerApiRoutes } from "./setup/registerApiRoutes.js";
 
 // Note: dotenv is loaded in server.ts before this module is imported
 
@@ -106,106 +70,30 @@ function createApp(
     prepend(app);
   }
 
-  // Apply middleware
-  app.use(baseHelmet());
-  app.use(cors(corsOptions));
-  // Apply compression middleware early for optimal performance
-  app.use(compression(compressionOptions));
-  // Parse cookies before CSRF middleware
-  app.use(cookieParser());
-  app.use(express.json({ limit: "10mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "10mb" }));
-
-  // SECURITY FIX (Issue #10): Input sanitization middleware
-  // Sanitize all incoming data (body, query, params) to prevent XSS, injection attacks
-  // Applied after body parsing but before any route handlers
-  app.use(inputSanitizationMiddleware());
-
-  // Add request ID for tracking
-  app.use(addRequestId);
-
-  // Security headers middleware (add comprehensive security headers)
-  app.use(securityHeadersMiddleware);
-
-  // IP blocking middleware (check for blocked IPs early)
-  app.use(checkIPBlock);
-
-  // Duration tracking middleware for request timing
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    const start = process.hrtime.bigint();
-    res.on("finish", () => {
-      const end = process.hrtime.bigint();
-      const durationMs = Number(end - start) / 1_000_000;
-      // Store for morgan and potential downstream consumers
-      (res.locals as any).durationMs = durationMs;
-    });
-    next();
-  });
-  // Logging middleware
-  // Add request-id token and use a custom format to include it for correlation
-  morgan.token("id", (req: any) => (req as any).id || "-");
-  morgan.token("dur", (_req, res) => {
-    const v = (res as any).locals?.durationMs;
-    return typeof v === "number" ? v.toFixed(2) : "-";
-  });
-  const morganFormat =
-    ':remote-addr - :remote-user [:date[clf]] ":method :url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent" req_id=:id dur_ms=:dur';
-  app.use(morgan(morganFormat, { stream: (logger as any).stream }));
+  applyCoreMiddleware(app, { corsOptions, compressionOptions });
 
   // Apply Redis-backed rate limiting to API routes
   // SECURITY: Tiered rate limiting for different endpoint types
 
-  // CRITICAL: Strict rate limiting for authentication endpoints (always enabled)
-  // These limits apply even in development to prevent brute force attacks
-  const authLoginRateLimit = generalRateLimit("auth-login", 60, 15); // 15 attempts per minute
-  // In development, increase refresh rate limit to avoid blocking during debugging
-  const refreshLimit = NODE_ENV === "development" ? 100 : 30;
-  const authRefreshRateLimit = generalRateLimit("auth-refresh", 60, refreshLimit); // refreshes per minute
-  const authRegisterRateLimit = generalRateLimit("auth-register", 300, 15); // 15 registrations per 5 minutes
+  const authRateLimiters = {
+    login: generalRateLimit("auth-login", 60, 15),
+    refresh: generalRateLimit("auth-refresh", 60, NODE_ENV === "development" ? 100 : 30),
+    register: generalRateLimit("auth-register", 300, 15),
+  };
 
-  // Apply strict auth rate limits (ALWAYS enabled, even in development)
-  AUTH_BASES.forEach((base) => {
-    app.use(`${base}/auth/login`, authLoginRateLimit);
-    app.use(`${base}/auth/refresh`, authRefreshRateLimit);
-    app.use(`${base}/auth/register`, authRegisterRateLimit);
-  });
-
-  // Moderate rate limiting for general API endpoints (production only)
-  // In development, we want to allow auto-retries to succeed without hitting rate limits
-  if (NODE_ENV === "production") {
-    app.use(
-      API_PREFIX,
-      generalRateLimit(
-        "api",
-        Math.max(1, Math.floor(WINDOW_SECONDS)),
-        Math.max(1, Math.floor(MAX_REQ)),
-      ),
-    );
-  }
+  const generalApiRateLimit =
+    NODE_ENV === "production"
+      ? generalRateLimit(
+          "api",
+          Math.max(1, Math.floor(WINDOW_SECONDS)),
+          Math.max(1, Math.floor(MAX_REQ)),
+        )
+      : null;
 
   // CSRF Protection - use unified implementation that fixes synchronization issues
   // SECURITY FIX (Issue #9): Enable CSRF in development to catch bugs early
   // Only disable in test environment or when explicitly disabled via CSRF_ENABLED=false
   const SHOULD_USE_CSRF = NODE_ENV !== "test" && process.env.CSRF_ENABLED !== "false";
-
-  // Expose a route to fetch CSRF token for the frontend (no cache for security)
-  app.get(`${API_PREFIX}/csrf-token`, noCache, async (req: Request, res: Response) => {
-    try {
-      if (SHOULD_USE_CSRF) {
-        // Use unified CSRF implementation
-        const { generateCSRFResponse } = await import("./utils/csrfUnified.js");
-        const response = await generateCSRFResponse(req, res);
-        res.status(200).json(response);
-      } else {
-        // In tests, provide a stable dummy token to keep integration tests simple
-        const token = "test-csrf-token";
-        res.status(200).json({ success: true, token, expiresIn: 28800 });
-      }
-    } catch (e) {
-      logger.error("[CSRF] Token generation failed:", e);
-      res.status(500).json({ success: false, message: "Failed to generate CSRF token" });
-    }
-  });
 
   // CSP Report endpoint (before CSRF protection)
   app.post(
@@ -214,89 +102,10 @@ function createApp(
     cspReportHandler,
   );
 
-  // Health check endpoint with caching (before CSRF protection)
-  const healthHandler = (req: Request, res: Response) => {
-    res.status(200).json({
-      status: "healthy",
-      timestamp: new Date().toISOString(),
-      uptime: process.uptime(),
-      environment: NODE_ENV,
-    });
-  };
-  app.get("/health", healthHandler);
-  app.get("/api/health", healthHandler);
-
-  // Liveness probe - light-weight, no external deps
-  app.get("/healthz", (req: Request, res: Response) => {
-    res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
-  });
-
-  // Readiness probe - checks DB and Redis
-  app.get("/readyz", async (_req: Request, res: Response) => {
-    const checks: Record<string, any> = { ts: new Date().toISOString() };
-    let dbOk = false;
-    let redisOk = false;
-    try {
-      const mod = await import("./config/sequelize.js");
-      const { testConnection } = mod as any;
-      dbOk = typeof testConnection === "function" ? await testConnection() : false;
-    } catch (e: any) {
-      checks.dbError = e?.message || String(e);
-    }
-    try {
-      // Test Redis connection via simplified cache
-      await cache.get("health-check-test");
-      redisOk = true;
-    } catch (e: any) {
-      checks.redisError = e?.message || String(e);
-    }
-    const ready = dbOk && redisOk;
-    res
-      .status(ready ? 200 : 503)
-      .json({ status: ready ? "ready" : "not_ready", db: dbOk, redis: redisOk, ...checks });
-  });
-
-  // Root endpoint with static caching (before CSRF protection)
-  app.get("/", staticCache(), (req: Request, res: Response) => {
-    // Root endpoint accessed
-    res.json({
-      name: "Sintesa Backend API",
-      version: "1.0.0",
-      status: "running",
-      timestamp: new Date().toISOString(),
-    });
-  });
-
-  // Simple test endpoint without middleware (before CSRF protection)
-  app.get("/test-simple", (req: Request, res: Response) => {
-    // Simple test endpoint accessed
-    res.json({ message: "Simple test", timestamp: new Date().toISOString() });
-  });
-
-  // Test endpoint for compression and caching (before CSRF protection)
-  app.get("/test-compression", staticCache(), (req: Request, res: Response) => {
-    // Test compression endpoint accessed
-    const largeData = {
-      message: "This is a test endpoint for compression and caching",
-      data: Array.from({ length: 100 }, (_, i) => ({
-        id: i + 1,
-        name: `Item ${i + 1}`,
-        description: `This is a detailed description for item ${i + 1} with lots of text to make the response larger and trigger compression. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.`,
-        timestamp: new Date().toISOString(),
-        metadata: {
-          category: `Category ${(i % 5) + 1}`,
-          tags: [`tag${i}`, `tag${i + 1}`, `tag${i + 2}`],
-          properties: {
-            color: `#${Math.floor(Math.random() * 16777215).toString(16)}`,
-            size: Math.floor(Math.random() * 100) + 1,
-            weight: Math.floor(Math.random() * 1000) + 1,
-          },
-        },
-      })),
-      timestamp: new Date().toISOString(),
-      totalItems: 100,
-    };
-    res.json(largeData);
+  registerHealthEndpoints(app, {
+    apiPrefix: API_PREFIX,
+    environment: NODE_ENV,
+    shouldUseCsrf: SHOULD_USE_CSRF,
   });
 
   // Apply unified CSRF protection to both versioned and unversioned API routes
@@ -328,82 +137,17 @@ function createApp(
     exemptPaths: csrfExemptPaths,
   });
 
-  app.use("/api", csrfProtection);
+  const redisCacheMiddleware = NODE_ENV !== "test" ? redisRequestCache() : null;
 
-  if (!API_PREFIX.startsWith("/api")) {
-    app.use(API_PREFIX, csrfProtection);
-  }
-
-  if (NODE_ENV !== "test") {
-    app.use(API_PREFIX, redisRequestCache());
-  }
-
-  // API Routes
-  try {
-    // Public health check - no auth required
-    app.use(`${API_PREFIX}/health`, healthRoutes);
-
-    // Admin-only diagnostic routes
-    app.use(`${API_PREFIX}/admin/diagnostics`, authenticate, requireAdmin, diagnosticsRoutes);
-
-    // Apply extra security headers to auth routes (versioned only)
-    AUTH_BASES.forEach((base) => {
-      app.use(`${base}/auth`, authSecurityHeaders, authHealthRoutes);
-      app.use(`${base}/auth`, authSecurityHeaders, authRoutes);
-    });
-    app.use(`${API_PREFIX}/users`, userRoutes);
-    app.use(`${API_PREFIX}/notifications`, notificationRoutes);
-    app.use(`${API_PREFIX}/messaging`, messagingRoutes);
-    app.use(`${API_PREFIX}/analytics`, analyticsRoutes);
-    app.use(`${API_PREFIX}/supplier-analytics`, supplierAnalyticsRoutes);
-    app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
-    app.use(`${API_PREFIX}/transfer-daerah`, transferDaerahRoutes);
-    app.use(
-      `${API_PREFIX}/carisatker`,
-      (req, res, next) => {
-        if (process.env.NODE_ENV === "test") {
-          console.log(
-            `[ROUTE DEBUG] Hitting ${API_PREFIX}/carisatker route: ${req.method} ${req.originalUrl}`,
-          );
-        }
-        next();
-      },
-      carisatkerRoutes,
-    );
-    app.use(`${API_PREFIX}/inquiry-data`, inquiryDataRoutes);
-    app.use(`${API_PREFIX}/saved-queries`, savedQueryRoutes);
-    app.use(`${API_PREFIX}/whatsapp`, whatsappRoutes);
-    // Mount cache routes for all environments
-    app.use(`${API_PREFIX}/cache`, cacheRoutes);
-
-    // Mount cache debug routes (admin/developer only)
-    app.use(`${API_PREFIX}/debug/cache`, cacheDebugRoutes);
-
-    // In tests, also expose unprefixed '/cache' for compatibility with test suite expectations
-    if (NODE_ENV === "test") {
-      app.use(`/cache`, cacheRoutes);
-      app.use(`/debug/cache`, cacheDebugRoutes);
-    }
-    // Add alias route for frontend compatibility
-    app.use(
-      `${API_PREFIX}/satker`,
-      (req, res, next) => {
-        if (process.env.NODE_ENV === "test") {
-          console.log(
-            `[ROUTE DEBUG] Hitting ${API_PREFIX}/satker alias route: ${req.method} ${req.originalUrl}`,
-          );
-        }
-        next();
-      },
-      carisatkerRoutes,
-    );
-  } catch (e) {
-    if (process.env.NODE_ENV === "test") {
-      // Surface route mounting failures clearly in Jest output
-      console.error("[TestInit] Route mounting failed:", e);
-    }
-    throw e;
-  }
+  registerApiRoutes(app, {
+    apiPrefix: API_PREFIX,
+    authBases: AUTH_BASES,
+    environment: NODE_ENV,
+    authRateLimiters,
+    generalApiRateLimit,
+    redisCacheMiddleware,
+    csrfProtection,
+  });
 
   // Allow caller to inject late middleware (e.g., CSP additions)
   if (typeof append === "function") {

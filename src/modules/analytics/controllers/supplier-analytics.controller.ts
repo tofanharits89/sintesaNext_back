@@ -56,17 +56,17 @@ export const getDashboard = async (req: Request, res: Response) => {
     const { year } = (req as any).query as { year?: string };
     const yearNum = year && /^\d{4}$/.test(year) ? parseInt(year, 10) : undefined;
     const whereClause = yearNum
-      ? `WHERE (TAHUN = :yearStr OR (TANGGAL_KONTRAK IS NOT NULL AND YEAR(TANGGAL_KONTRAK) = :yearNum))`
+      ? `WHERE ("TAHUN" = :yearStr OR ("TANGGAL_KONTRAK" IS NOT NULL AND EXTRACT(YEAR FROM "TANGGAL_KONTRAK")::INTEGER = :yearNum))`
       : ``;
     const replacements = yearNum ? { yearStr: String(yearNum), yearNum } : undefined;
 
     // Basic totals using known columns
     const totalsSql = `
       SELECT 
-        COUNT(DISTINCT NAMA_VENDOR) AS total_vendors,
-        COUNT(DISTINCT NOMOR_KONTRAK) AS total_kontrak_count,
-        COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak_value,
-        COALESCE(SUM(CASE WHEN NILAI_KONTRAK IS NOT NULL AND NILAI_KONTRAK > 0 THEN NILAI_SPM ELSE 0 END),0) AS total_spm_value
+        COUNT(DISTINCT "NAMA_VENDOR") AS total_vendors,
+        COUNT(DISTINCT "NOMOR_KONTRAK") AS total_kontrak_count,
+        COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak_value,
+        COALESCE(SUM(CASE WHEN "NILAI_KONTRAK" IS NOT NULL AND "NILAI_KONTRAK" > 0 THEN "NILAI_SPM" ELSE 0 END),0) AS total_spm_value
       FROM data_analytics.pa_supplier_tren
       ${whereClause}
     `;
@@ -86,23 +86,23 @@ export const getDashboard = async (req: Request, res: Response) => {
         SUM(CASE WHEN has_kontrak = 0 THEN 1 ELSE 0 END) AS vendor_non_kontraktual
       FROM (
         SELECT 
-          NAMA_VENDOR AS nama_vendor,
-          SUM(CASE WHEN NILAI_KONTRAK IS NOT NULL AND NILAI_KONTRAK > 0 THEN 1 ELSE 0 END) AS has_kontrak
+          "NAMA_VENDOR" AS nama_vendor,
+          SUM(CASE WHEN "NILAI_KONTRAK" IS NOT NULL AND "NILAI_KONTRAK" > 0 THEN 1 ELSE 0 END) AS has_kontrak
         FROM data_analytics.pa_supplier_tren
         ${whereClause}
-        GROUP BY NAMA_VENDOR
+        GROUP BY "NAMA_VENDOR"
       ) v
     `;
     const [vendorCounts] = (await safeQuery<any>(vendorCountsSql, replacements)) || [{}];
 
     // Top 10 vendors by kontrak/spm
     const topVendorsSql = `
-      SELECT NPWP_SUPPLIER, COALESCE(NAMA_VENDOR, NPWP_SUPPLIER) AS nama_vendor,
-             COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-             COALESCE(SUM(CASE WHEN NILAI_KONTRAK IS NOT NULL AND NILAI_KONTRAK > 0 THEN NILAI_SPM ELSE 0 END),0) AS total_spm
+      SELECT "NPWP_SUPPLIER", COALESCE("NAMA_VENDOR", "NPWP_SUPPLIER") AS nama_vendor,
+             COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+             COALESCE(SUM(CASE WHEN "NILAI_KONTRAK" IS NOT NULL AND "NILAI_KONTRAK" > 0 THEN "NILAI_SPM" ELSE 0 END),0) AS total_spm
       FROM data_analytics.pa_supplier_tren
       ${whereClause}
-      GROUP BY NPWP_SUPPLIER, NAMA_VENDOR
+      GROUP BY "NPWP_SUPPLIER", "NAMA_VENDOR"
       ORDER BY total_kontrak DESC
       LIMIT 10
     `;
@@ -112,14 +112,14 @@ export const getDashboard = async (req: Request, res: Response) => {
 
     // Top 5 vendors by SPM where there is NO Kontrak (non-kontraktual)
     const nonKontraktualWhere = whereClause
-      ? `${whereClause} AND (NILAI_KONTRAK IS NULL OR NILAI_KONTRAK <= 0)`
-      : `WHERE (NILAI_KONTRAK IS NULL OR NILAI_KONTRAK <= 0)`;
+      ? `${whereClause} AND ("NILAI_KONTRAK" IS NULL OR "NILAI_KONTRAK" <= 0)`
+      : `WHERE ("NILAI_KONTRAK" IS NULL OR "NILAI_KONTRAK" <= 0)`;
     const topNonKontraktualSql = `
-      SELECT NPWP_SUPPLIER, COALESCE(NAMA_VENDOR, NPWP_SUPPLIER) AS nama_vendor,
-             COALESCE(SUM(NILAI_SPM),0) AS total_spm
+      SELECT "NPWP_SUPPLIER", COALESCE("NAMA_VENDOR", "NPWP_SUPPLIER") AS nama_vendor,
+             COALESCE(SUM("NILAI_SPM"),0) AS total_spm
       FROM data_analytics.pa_supplier_tren
       ${nonKontraktualWhere}
-      GROUP BY NPWP_SUPPLIER, NAMA_VENDOR
+      GROUP BY "NPWP_SUPPLIER", "NAMA_VENDOR"
       ORDER BY total_spm DESC
       LIMIT 5
     `;
@@ -127,16 +127,16 @@ export const getDashboard = async (req: Request, res: Response) => {
 
     // New: Top vendors by distinct count of NOMOR_KONTRAK (Kontraktual)
     const kontrakCountWhere = whereClause
-      ? `${whereClause} AND NOMOR_KONTRAK IS NOT NULL AND TRIM(NOMOR_KONTRAK) <> ''`
-      : `WHERE NOMOR_KONTRAK IS NOT NULL AND TRIM(NOMOR_KONTRAK) <> ''`;
+      ? `${whereClause} AND "NOMOR_KONTRAK" IS NOT NULL AND TRIM("NOMOR_KONTRAK") <> ''`
+      : `WHERE "NOMOR_KONTRAK" IS NOT NULL AND TRIM("NOMOR_KONTRAK") <> ''`;
     const topByKontrakCountSql = `
       SELECT 
-        NPWP_SUPPLIER,
-        COALESCE(NAMA_VENDOR, NPWP_SUPPLIER) AS nama_vendor,
-        COUNT(DISTINCT NOMOR_KONTRAK) AS kontrak_count
+        "NPWP_SUPPLIER",
+        COALESCE("NAMA_VENDOR", "NPWP_SUPPLIER") AS nama_vendor,
+        COUNT(DISTINCT "NOMOR_KONTRAK") AS kontrak_count
       FROM data_analytics.pa_supplier_tren
       ${kontrakCountWhere}
-      GROUP BY NPWP_SUPPLIER, NAMA_VENDOR
+      GROUP BY "NPWP_SUPPLIER", "NAMA_VENDOR"
       ORDER BY kontrak_count DESC
       LIMIT 5
     `;
@@ -144,16 +144,16 @@ export const getDashboard = async (req: Request, res: Response) => {
 
     // New: Top vendors by transaction count for Non-Kontraktual (rows without NOMOR_KONTRAK)
     const nonKontrakTxnWhere = whereClause
-      ? `${whereClause} AND (NOMOR_KONTRAK IS NULL OR TRIM(NOMOR_KONTRAK) = '')`
-      : `WHERE (NOMOR_KONTRAK IS NULL OR TRIM(NOMOR_KONTRAK) = '')`;
+      ? `${whereClause} AND ("NOMOR_KONTRAK" IS NULL OR TRIM("NOMOR_KONTRAK") = '')`
+      : `WHERE ("NOMOR_KONTRAK" IS NULL OR TRIM("NOMOR_KONTRAK") = '')`;
     const topNonKontraktualByTxnCountSql = `
       SELECT 
-        NPWP_SUPPLIER,
-        COALESCE(NAMA_VENDOR, NPWP_SUPPLIER) AS nama_vendor,
+        "NPWP_SUPPLIER",
+        COALESCE("NAMA_VENDOR", "NPWP_SUPPLIER") AS nama_vendor,
         COUNT(*) AS txn_count
       FROM data_analytics.pa_supplier_tren
       ${nonKontrakTxnWhere}
-      GROUP BY NPWP_SUPPLIER, NAMA_VENDOR
+      GROUP BY "NPWP_SUPPLIER", "NAMA_VENDOR"
       ORDER BY txn_count DESC
       LIMIT 5
     `;
@@ -163,29 +163,29 @@ export const getDashboard = async (req: Request, res: Response) => {
     // Attempt using TANGGAL_KONTRAK, else fallback to TAHUN only
     const trendByDateSql = `
       SELECT 
-        YEAR(TANGGAL_KONTRAK) AS tahun,
-        MONTH(TANGGAL_KONTRAK) AS bulan,
-        COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-        COALESCE(SUM(NILAI_SPM),0) AS total_spm
+        EXTRACT(YEAR FROM "TANGGAL_KONTRAK")::INTEGER AS tahun,
+        EXTRACT(MONTH FROM "TANGGAL_KONTRAK")::INTEGER AS bulan,
+        COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+        COALESCE(SUM("NILAI_SPM"),0) AS total_spm
       FROM data_analytics.pa_supplier_tren
-      WHERE TANGGAL_KONTRAK IS NOT NULL
-      ${yearNum ? 'AND YEAR(TANGGAL_KONTRAK) = :yearNum' : ''}
-      GROUP BY YEAR(TANGGAL_KONTRAK), MONTH(TANGGAL_KONTRAK)
-      ORDER BY YEAR(TANGGAL_KONTRAK) ASC, MONTH(TANGGAL_KONTRAK) ASC
+      WHERE "TANGGAL_KONTRAK" IS NOT NULL
+      ${yearNum ? 'AND EXTRACT(YEAR FROM "TANGGAL_KONTRAK")::INTEGER = :yearNum' : ''}
+      GROUP BY EXTRACT(YEAR FROM "TANGGAL_KONTRAK"), EXTRACT(MONTH FROM "TANGGAL_KONTRAK")
+      ORDER BY EXTRACT(YEAR FROM "TANGGAL_KONTRAK") ASC, EXTRACT(MONTH FROM "TANGGAL_KONTRAK") ASC
     `;
     let trend = await safeQuery<any>(trendByDateSql, replacements);
 
     if (!trend || trend.length === 0) {
       const trendByYearOnly = await safeQuery<any>(`
         SELECT 
-          TAHUN AS tahun,
+          "TAHUN" AS tahun,
           NULL AS bulan,
-          COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-          COALESCE(SUM(CASE WHEN NILAI_KONTRAK IS NOT NULL AND NILAI_KONTRAK > 0 THEN NILAI_SPM ELSE 0 END),0) AS total_spm
+          COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+          COALESCE(SUM(CASE WHEN "NILAI_KONTRAK" IS NOT NULL AND "NILAI_KONTRAK" > 0 THEN "NILAI_SPM" ELSE 0 END),0) AS total_spm
         FROM data_analytics.pa_supplier_tren
-        ${yearNum ? 'WHERE TAHUN = :yearStr' : ''}
-        GROUP BY TAHUN
-        ORDER BY TAHUN ASC
+        ${yearNum ? 'WHERE "TAHUN" = :yearStr' : ''}
+        GROUP BY "TAHUN"
+        ORDER BY "TAHUN" ASC
       `, replacements);
       trend = trendByYearOnly || [];
     }
@@ -227,31 +227,31 @@ export const getProfile = async (req: Request, res: Response) => {
 
     const aggSql = `
       SELECT 
-        NPWP_SUPPLIER,
-        COALESCE(MAX(NAMA_VENDOR), NPWP_SUPPLIER) AS nama_vendor,
+        "NPWP_SUPPLIER",
+        COALESCE(MAX("NAMA_VENDOR"), "NPWP_SUPPLIER") AS nama_vendor,
         COUNT(*) AS total_records,
-        COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-        COALESCE(SUM(NILAI_SPM),0) AS total_spm,
-        COUNT(DISTINCT KODE_SATKER) AS distinct_satker,
-        COUNT(DISTINCT KODE_KPPN) AS distinct_kppn
+        COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+        COALESCE(SUM("NILAI_SPM"),0) AS total_spm,
+        COUNT(DISTINCT "KODE_SATKER") AS distinct_satker,
+        COUNT(DISTINCT "KODE_KPPN") AS distinct_kppn
       FROM data_analytics.pa_supplier_tren
-      WHERE NPWP_SUPPLIER = :q OR NAMA_VENDOR LIKE :like
-      GROUP BY NPWP_SUPPLIER
+      WHERE "NPWP_SUPPLIER" = :q OR "NAMA_VENDOR" LIKE :like
+      GROUP BY "NPWP_SUPPLIER"
     `;
     const [agg] = (await safeQuery<any>(aggSql, replacements)) || [{}];
 
     // kontrak history by year/month if available
     let history = await safeQuery<any>(
       `SELECT 
-          NPWP_SUPPLIER,
-          YEAR(TANGGAL_KONTRAK) AS tahun,
-          MONTH(TANGGAL_KONTRAK) AS bulan,
-          COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-          COALESCE(SUM(NILAI_SPM),0) AS total_spm,
+          "NPWP_SUPPLIER",
+          EXTRACT(YEAR FROM "TANGGAL_KONTRAK")::INTEGER AS tahun,
+          EXTRACT(MONTH FROM "TANGGAL_KONTRAK")::INTEGER AS bulan,
+          COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+          COALESCE(SUM("NILAI_SPM"),0) AS total_spm,
           COUNT(*) AS records
         FROM data_analytics.pa_supplier_tren
-        WHERE NPWP_SUPPLIER = :q OR NAMA_VENDOR LIKE :like
-        GROUP BY NPWP_SUPPLIER, YEAR(TANGGAL_KONTRAK), MONTH(TANGGAL_KONTRAK)
+        WHERE "NPWP_SUPPLIER" = :q OR "NAMA_VENDOR" LIKE :like
+        GROUP BY "NPWP_SUPPLIER", EXTRACT(YEAR FROM "TANGGAL_KONTRAK"), EXTRACT(MONTH FROM "TANGGAL_KONTRAK")
         ORDER BY tahun ASC, bulan ASC`,
       replacements,
     );
@@ -259,15 +259,15 @@ export const getProfile = async (req: Request, res: Response) => {
     if (!history || history.length === 0) {
       history = await safeQuery<any>(
         `SELECT 
-            NPWP_SUPPLIER,
-            TAHUN AS tahun,
+            "NPWP_SUPPLIER",
+            "TAHUN" AS tahun,
             NULL AS bulan,
-            COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-            COALESCE(SUM(NILAI_SPM),0) AS total_spm,
+            COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+            COALESCE(SUM("NILAI_SPM"),0) AS total_spm,
             COUNT(*) AS records
           FROM data_analytics.pa_supplier_tren
-          WHERE NPWP_SUPPLIER = :q OR NAMA_VENDOR LIKE :like
-          GROUP BY NPWP_SUPPLIER, TAHUN
+          WHERE "NPWP_SUPPLIER" = :q OR "NAMA_VENDOR" LIKE :like
+          GROUP BY "NPWP_SUPPLIER", "TAHUN"
           ORDER BY tahun ASC`,
         replacements,
       );
@@ -276,8 +276,8 @@ export const getProfile = async (req: Request, res: Response) => {
     // Raw kontrak list (limited)
     const rawKontrak = await safeQuery<any>(
       `SELECT * FROM data_analytics.pa_supplier_tren
-       WHERE NPWP_SUPPLIER = :q OR NAMA_VENDOR LIKE :like
-       ORDER BY TANGGAL_KONTRAK DESC, NOMOR_KONTRAK DESC
+       WHERE "NPWP_SUPPLIER" = :q OR "NAMA_VENDOR" LIKE :like
+       ORDER BY "TANGGAL_KONTRAK" DESC, "NOMOR_KONTRAK" DESC
        LIMIT :limit`,
       replacements,
     );
@@ -310,12 +310,12 @@ export const getConcentration = async (req: Request, res: Response) => {
     const { level = "satker", top = 10 } = (req as any).query as { level?: string; top?: string };
     const topN = Math.min(50, Math.max(3, parseInt(String(top) || "10")));
 
-    const groupKey = level === "ba" ? "KODE_BA" : "KODE_SATKER";
+    const groupKey = level === "ba" ? "\"KODE_BA\"" : "\"KODE_SATKER\"";
     const sql = `
       SELECT ${groupKey} AS group_key,
-             COUNT(DISTINCT NPWP_SUPPLIER) AS vendor_count,
-             COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-             COALESCE(SUM(NILAI_SPM),0) AS total_spm
+             COUNT(DISTINCT "NPWP_SUPPLIER") AS vendor_count,
+             COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+             COALESCE(SUM("NILAI_SPM"),0) AS total_spm
       FROM data_analytics.pa_supplier_tren
       GROUP BY ${groupKey}
       ORDER BY total_kontrak DESC
@@ -349,12 +349,12 @@ export const getAnomalies = async (req: Request, res: Response) => {
 
     // Low realization vendors
     const lowRealization = (await safeQuery<any>(
-      `SELECT NPWP_SUPPLIER, COALESCE(MAX(NAMA_VENDOR), NPWP_SUPPLIER) AS nama_vendor,
-              COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-              COALESCE(SUM(NILAI_SPM),0) AS total_spm,
-              (CASE WHEN COALESCE(SUM(NILAI_KONTRAK),0) > 0 THEN COALESCE(SUM(NILAI_SPM),0)/COALESCE(SUM(NILAI_KONTRAK),0) ELSE 0 END) AS ratio
+      `SELECT "NPWP_SUPPLIER", COALESCE(MAX("NAMA_VENDOR"), "NPWP_SUPPLIER") AS nama_vendor,
+              COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+              COALESCE(SUM("NILAI_SPM"),0) AS total_spm,
+              (CASE WHEN COALESCE(SUM("NILAI_KONTRAK"),0) > 0 THEN COALESCE(SUM("NILAI_SPM"),0)/COALESCE(SUM("NILAI_KONTRAK"),0) ELSE 0 END) AS ratio
        FROM data_analytics.pa_supplier_tren
-       GROUP BY NPWP_SUPPLIER
+       GROUP BY "NPWP_SUPPLIER"
        HAVING total_kontrak >= :minK AND ratio < :ratio
        ORDER BY ratio ASC
        LIMIT 50`,
@@ -363,12 +363,12 @@ export const getAnomalies = async (req: Request, res: Response) => {
 
     // Fragmentation: many small contracts across satkers
     const fragmentation = (await safeQuery<any>(
-      `SELECT NPWP_SUPPLIER, COALESCE(MAX(NAMA_VENDOR), NPWP_SUPPLIER) AS nama_vendor,
+      `SELECT "NPWP_SUPPLIER", COALESCE(MAX("NAMA_VENDOR"), "NPWP_SUPPLIER") AS nama_vendor,
               COUNT(*) AS records,
-              COUNT(DISTINCT KODE_SATKER) AS distinct_satker,
-              AVG(NILAI_KONTRAK) AS avg_kontrak
+              COUNT(DISTINCT "KODE_SATKER") AS distinct_satker,
+              AVG("NILAI_KONTRAK") AS avg_kontrak
        FROM data_analytics.pa_supplier_tren
-       GROUP BY NPWP_SUPPLIER
+       GROUP BY "NPWP_SUPPLIER"
        HAVING distinct_satker >= 5 AND avg_kontrak < 100000000
        ORDER BY distinct_satker DESC, avg_kontrak ASC
        LIMIT 50`,
@@ -376,15 +376,15 @@ export const getAnomalies = async (req: Request, res: Response) => {
 
     // SPM > KONTRAK checks, approximate per vendor-month
     const spmGtKontrak = (await safeQuery<any>(
-      `SELECT NPWP_SUPPLIER,
-              COALESCE(MAX(NAMA_VENDOR), NPWP_SUPPLIER) AS nama_vendor,
-              COALESCE(YEAR(TANGGAL_KONTRAK), TAHUN) AS tahun,
-              COALESCE(MONTH(TANGGAL_KONTRAK), NULL) AS bulan,
-              SUM(NILAI_KONTRAK) AS total_kontrak,
-              SUM(NILAI_SPM) AS total_spm
+      `SELECT "NPWP_SUPPLIER",
+              COALESCE(MAX("NAMA_VENDOR"), "NPWP_SUPPLIER") AS nama_vendor,
+              COALESCE(EXTRACT(YEAR FROM "TANGGAL_KONTRAK")::INTEGER, "TAHUN") AS tahun,
+              EXTRACT(MONTH FROM "TANGGAL_KONTRAK")::INTEGER AS bulan,
+              SUM("NILAI_KONTRAK") AS total_kontrak,
+              SUM("NILAI_SPM") AS total_spm
        FROM data_analytics.pa_supplier_tren
-       GROUP BY NPWP_SUPPLIER, COALESCE(YEAR(TANGGAL_KONTRAK), TAHUN), COALESCE(MONTH(TANGGAL_KONTRAK), NULL)
-       HAVING total_spm > total_kontrak
+       GROUP BY "NPWP_SUPPLIER", COALESCE(EXTRACT(YEAR FROM "TANGGAL_KONTRAK")::INTEGER, "TAHUN"), EXTRACT(MONTH FROM "TANGGAL_KONTRAK")
+       HAVING SUM("NILAI_SPM") > SUM("NILAI_KONTRAK")
        ORDER BY tahun ASC, bulan ASC
        LIMIT 100`,
     )) || [];
@@ -400,12 +400,12 @@ export const getClusters = async (_req: Request, res: Response) => {
   try {
     // Heuristic grouping
     const rows = (await safeQuery<any>(
-      `SELECT NPWP_SUPPLIER, COALESCE(MAX(NAMA_VENDOR), NPWP_SUPPLIER) AS nama_vendor,
-              COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-              COALESCE(SUM(NILAI_SPM),0) AS total_spm,
-              COUNT(DISTINCT KDSATKER) AS distinct_satker
+      `SELECT "NPWP_SUPPLIER", COALESCE(MAX("NAMA_VENDOR"), "NPWP_SUPPLIER") AS nama_vendor,
+              COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+              COALESCE(SUM("NILAI_SPM"),0) AS total_spm,
+              COUNT(DISTINCT "KODE_SATKER") AS distinct_satker
        FROM data_analytics.pa_supplier_tren
-       GROUP BY NPWP_SUPPLIER`,
+       GROUP BY "NPWP_SUPPLIER"`,
     )) || [];
 
     const largeNational = rows.filter((r) => Number(r.total_kontrak) >= 1_000_000_000_000 || Number(r.distinct_satker) >= 20);
@@ -425,12 +425,12 @@ export const getClusters = async (_req: Request, res: Response) => {
 export const getNetwork = async (_req: Request, res: Response) => {
   try {
     const edges = (await safeQuery<any>(
-      `SELECT NPWP_SUPPLIER, COALESCE(MAX(NAMA_VENDOR), NPWP_SUPPLIER) AS nama_vendor,
-              KODE_SATKER, KODE_KPPN,
-              COALESCE(SUM(NILAI_KONTRAK),0) AS total_kontrak,
-              COALESCE(SUM(NILAI_SPM),0) AS total_spm
+      `SELECT "NPWP_SUPPLIER", COALESCE(MAX("NAMA_VENDOR"), "NPWP_SUPPLIER") AS nama_vendor,
+              "KODE_SATKER", "KODE_KPPN",
+              COALESCE(SUM("NILAI_KONTRAK"),0) AS total_kontrak,
+              COALESCE(SUM("NILAI_SPM"),0) AS total_spm
        FROM data_analytics.pa_supplier_tren
-       GROUP BY NPWP_SUPPLIER, KODE_SATKER, KODE_KPPN
+       GROUP BY "NPWP_SUPPLIER", "KODE_SATKER", "KODE_KPPN"
        ORDER BY total_kontrak DESC
        LIMIT 2000`,
     )) || [];
