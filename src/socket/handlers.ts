@@ -1,6 +1,6 @@
 /**
  * Simplified Socket.IO Event Handlers
- * 
+ *
  * Uses middleware pattern for event routing and validation
  * Reduces complexity from 717 lines to ~200 lines
  */
@@ -36,7 +36,7 @@ const authMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
 
     if (!token) {
       try {
-        const { extractAuthToken } = await import('../middleware/socketAuth.js');
+        const { extractAuthToken } = await import("../middleware/socketAuth.js");
         // Build a minimal req-like object for the extractor
         const reqLike: any = {
           headers: socket.handshake?.headers || {},
@@ -44,24 +44,24 @@ const authMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
         };
         token = extractAuthToken(reqLike);
         if (token) {
-          logger.debug('[Socket Auth] Token extracted via fallback (header/cookie)');
+          logger.debug("[Socket Auth] Token extracted via fallback (header/cookie)");
         }
       } catch (e) {
         // If import fails, continue without fallback (should not happen)
       }
     }
-    
+
     if (!token) {
       return next(new Error("Authentication required"));
     }
-    
+
     // Validate token and get user data
     const authResult = await SessionService.verifyAuthToken(token);
-    
+
     if (!authResult || !authResult.valid || !authResult.payload) {
       return next(new Error("Invalid authentication token"));
     }
-    
+
     // Map JWT payload to user object format
     const user = {
       id: authResult.payload.userId,
@@ -69,10 +69,10 @@ const authMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
       name: authResult.payload.username, // Use username as name for now
       role: authResult.payload.role,
     };
-    
+
     // Attach user to socket
     (socket as AuthenticatedSocket).user = user;
-    
+
     next();
   } catch (error) {
     logger.error("Socket authentication error:", error);
@@ -85,20 +85,21 @@ const authMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
  */
 const rateLimitMiddleware = (socket: Socket, next: (err?: Error) => void) => {
   const authenticatedSocket = socket as AuthenticatedSocket;
-  
+
   if (!authenticatedSocket.user) {
     return next(new Error("Authentication required"));
   }
-  
+
   // Simple rate limiting - could be enhanced with Redis
   const socketKey = `${authenticatedSocket.user.id}:${socket.id}`;
   const now = Date.now();
   const lastActivity = (socket as any)._lastActivity || 0;
-  
-  if (now - lastActivity < 100) { // 100ms per event
+
+  if (now - lastActivity < 100) {
+    // 100ms per event
     return next(new Error("Rate limit exceeded"));
   }
-  
+
   (socket as any)._lastActivity = now;
   next();
 };
@@ -108,19 +109,23 @@ const rateLimitMiddleware = (socket: Socket, next: (err?: Error) => void) => {
  */
 const ipBlockMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
   try {
-    const ipHeader = (socket.handshake.headers['x-forwarded-for'] as string) || '';
-    const forwardedIp = typeof ipHeader === 'string' ? ipHeader.split(',')[0].trim() : '';
-    const socketIp = forwardedIp || (socket.handshake.address as any) || (socket as any).request?.socket?.remoteAddress || 'unknown';
+    const ipHeader = (socket.handshake.headers["x-forwarded-for"] as string) || "";
+    const forwardedIp = typeof ipHeader === "string" ? ipHeader.split(",")[0].trim() : "";
+    const socketIp =
+      forwardedIp ||
+      (socket.handshake.address as any) ||
+      (socket as any).request?.socket?.remoteAddress ||
+      "unknown";
 
     const status = await getBlockStatus(socketIp);
     if (status.blocked) {
       const expiresAt = status.expiresAt || Date.now() + 3600 * 1000;
       const expiresIn = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
       logger.warn(`[Socket] Blocked IP attempted WS connect: ${socketIp}`, { expiresIn });
-      const err: any = new Error('IP_BLOCKED');
+      const err: any = new Error("IP_BLOCKED");
       err.data = {
-        code: 'IP_BLOCKED',
-        error: 'Access temporarily blocked due to suspicious activity',
+        code: "IP_BLOCKED",
+        error: "Access temporarily blocked due to suspicious activity",
         expiresAt,
         expiresIn,
       };
@@ -129,7 +134,7 @@ const ipBlockMiddleware = async (socket: Socket, next: (err?: Error) => void) =>
     return next();
   } catch (e) {
     // On error, be safe and block the connection
-    const err: any = new Error('IP_BLOCK_CHECK_FAILED');
+    const err: any = new Error("IP_BLOCK_CHECK_FAILED");
     return next(err);
   }
 };
@@ -145,10 +150,11 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
   // Store connection metadata
   (socket as any)._connectedAt = new Date().toISOString();
   (socket as any)._loginAt = new Date().toISOString();
-  (socket as any)._location = socket.handshake.headers['x-forwarded-for'] ||
-                         socket.handshake.headers['x-real-ip'] ||
-                         socket.handshake.address ||
-                         'Unknown';
+  (socket as any)._location =
+    socket.handshake.headers["x-forwarded-for"] ||
+    socket.handshake.headers["x-real-ip"] ||
+    socket.handshake.address ||
+    "Unknown";
 
   // Track connection
   connectedUsers.set(user.id, socket);
@@ -189,11 +195,11 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
 function joinUserRooms(socket: AuthenticatedSocket, user: any) {
   socket.join(`user:${user.id}`);
   socket.join(`role:${user.role}`);
-  
+
   if (user.kd_kanwil) {
     socket.join(`kanwil:${user.kanwil}`);
   }
-  
+
   if (user.kd_kppn) {
     socket.join(`kppn:${user.kppn}`);
   }
@@ -207,20 +213,22 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
   socket.on(SOCKET_EVENTS.MESSAGE_SEND, async (data, callback) => {
     try {
       // Import models at handler level to avoid circular dependencies
-      const { Message, Conversation, ConversationParticipant, User } = await import("../models/index.js");
+      const { Message, Conversation, ConversationParticipant, User } = await import(
+        "../models/index.js"
+      );
       const { v4: uuidv4 } = await import("uuid");
       const sequelize = (await import("../config/sequelize.js")).default;
-      
+
       // Validation
       if (!data?.content || (!data?.recipientId && !data?.conversationId)) {
         return callback?.({ success: false, error: "Invalid message data" });
       }
-      
+
       const senderId = socket.user.id;
       const content = String(data.content).trim();
       const recipientId = data.recipientId ? String(data.recipientId) : null;
       const conversationId = data.conversationId ? String(data.conversationId) : null;
-      
+
       if (!content) {
         return callback?.({ success: false, error: "Message content cannot be empty" });
       }
@@ -248,22 +256,25 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
             where: { conversation_id: conversationId },
             attributes: ["user_id"],
           });
-          actualRecipientId = (participants as any[]).find((p: any) => p.user_id !== senderId)?.user_id || null;
+          actualRecipientId =
+            (participants as any[]).find((p: any) => p.user_id !== senderId)?.user_id || null;
         }
       } else if (recipientId) {
         // Find or create conversation with recipient
         const { Op } = await import("sequelize");
         const existingParticipants = await (ConversationParticipant as any).findAll({
-          attributes: ['conversation_id'],
+          attributes: ["conversation_id"],
           where: { user_id: { [Op.in]: [senderId, recipientId] } },
           group: ["conversation_id"],
           having: (sequelize as any).literal("COUNT(DISTINCT user_id) = 2"),
           subQuery: false,
           raw: true,
         });
-        
+
         if (existingParticipants.length > 0) {
-          conversation = await (Conversation as any).findByPk((existingParticipants as any)[0].conversation_id);
+          conversation = await (Conversation as any).findByPk(
+            (existingParticipants as any)[0].conversation_id,
+          );
         } else {
           // Create new conversation
           const newId = uuidv4();
@@ -281,26 +292,90 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
       }
 
       if (!conversation || !actualRecipientId) {
-        return callback?.({ success: false, error: "Could not determine conversation or recipient" });
+        return callback?.({
+          success: false,
+          error: "Could not determine conversation or recipient",
+        });
+      }
+
+      // Prevent duplicate: if exact same message exists within 2 seconds, return it
+      try {
+        const twoSecondsAgo = new Date(Date.now() - 2000);
+        const [recentDuplicates] = await (sequelize as any).query(
+          `SELECT id FROM messages
+           WHERE conversation_id = ?
+           AND sender_id = ?
+           AND content = ?
+           AND created_at > ?
+           LIMIT 1`,
+          {
+            replacements: [conversation.id, senderId, content.trim(), twoSecondsAgo],
+            type: (sequelize as any).QueryTypes.SELECT,
+          },
+        );
+
+        if (Array.isArray(recentDuplicates) && recentDuplicates.length > 0) {
+          const existingId = (recentDuplicates as any)[0].id;
+          logger.warn("Duplicate message prevented", {
+            existingId,
+            tempId: data.tempId,
+            conversationId: conversation.id,
+          });
+          const fullMessage = await (Message as any).findByPk(existingId, {
+            include: [
+              { model: User, as: "sender", attributes: ["id", "username", "name", "role"] },
+              { model: User, as: "recipient", attributes: ["id", "username", "name", "role"] },
+            ],
+          });
+          return callback?.({
+            success: true,
+            data: {
+              message: {
+                id: fullMessage.id,
+                content: fullMessage.content,
+                timestamp: fullMessage.created_at,
+                conversationId: conversation.id,
+                sender: fullMessage.sender,
+                recipient: fullMessage.recipient,
+                senderType: fullMessage.sender_type,
+                tempId: data.tempId,
+              },
+              conversationId: conversation.id,
+              isDuplicate: true,
+            },
+          });
+        }
+      } catch (e) {
+        logger.debug("Duplicate check error (non-blocking)", { error: (e as any).message });
       }
 
       // **CRITICAL: SAVE MESSAGE TO DATABASE**
       const message = await (sequelize as any).transaction(async (t: any) => {
         const [results] = await (sequelize as any).query(
-          `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence 
-           FROM messages 
+          `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence
+           FROM messages
            WHERE conversation_id = :conversationId`,
-          { replacements: { conversationId: conversation.id }, transaction: t, type: (sequelize as any).QueryTypes.SELECT },
+          {
+            replacements: { conversationId: conversation.id },
+            transaction: t,
+            type: (sequelize as any).QueryTypes.SELECT,
+          },
         );
         const sequence = (results as any).next_sequence;
-        
+
         const newMessage = await (Message as any).create(
           {
             id: uuidv4(),
             conversation_id: conversation.id,
             sender_id: senderId,
             recipient_id: actualRecipientId,
-            sender_type: socket.user.role === "admin" ? "admin" : "user",
+            // Treat super_admin and co_admin as admin senders
+            sender_type:
+              socket.user?.role === "super_admin" ||
+              socket.user?.role === "co_admin" ||
+              socket.user?.role === "admin"
+                ? "admin"
+                : "user",
             content: content,
             sequence,
             client_timestamp: data.clientTimestamp ? new Date(data.clientTimestamp) : null,
@@ -318,7 +393,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         updated_at: new Date(),
       });
 
-      // Get full message with sender info
+      // Get full message with sender info (recipient association not defined in models)
       const fullMessage = await (Message as any).findByPk(message.id, {
         include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
       });
@@ -329,6 +404,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         timestamp: fullMessage.created_at,
         conversationId: conversation.id,
         sender: fullMessage.sender,
+        recipient: null, // Recipient info not loaded due to missing association
         senderType: fullMessage.sender_type,
         tempId: data.tempId,
       };
@@ -341,7 +417,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
           serverId: message.id,
           sequence: message.sequence,
           timestamp: new Date().getTime(),
-          type: 'acknowledged',
+          type: "acknowledged",
           userId: senderId,
           conversationId: conversation.id,
         });
@@ -353,7 +429,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         message: messageResponse,
         conversationId: conversation.id,
       };
-      
+
       io.to(`user:${senderId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
       socket.to(`user:${actualRecipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
 
@@ -367,29 +443,32 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         },
       });
 
-      logger.debug("Message saved via socket", { messageId: message.id, conversationId: conversation.id, sequence: message.sequence });
-      
+      logger.debug("Message saved via socket", {
+        messageId: message.id,
+        conversationId: conversation.id,
+        sequence: message.sequence,
+      });
     } catch (error) {
       logger.error("Error sending message via socket:", error);
       callback?.({ success: false, error: "Failed to send message" });
     }
   });
-  
+
   // Handle conversation join - simplified
   socket.on(SOCKET_EVENTS.CONVERSATION_JOIN, (data, callback) => {
     if (!data?.conversationId) {
       return callback?.({ success: false, error: "Conversation ID required" });
     }
-    
+
     socket.join(data.conversationId);
     trackConversationMembership(socket, data.conversationId, socket.user.id);
-    
+
     callback?.({
       success: true,
-      data: { conversationId: data.conversationId }
+      data: { conversationId: data.conversationId },
     });
   });
-  
+
   // Handle typing indicators - simplified
   socket.on(SOCKET_EVENTS.TYPING_START, (data) => {
     const conversationId = data.conversationId || data.recipientId;
@@ -402,7 +481,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
       });
     }
   });
-  
+
   socket.on(SOCKET_EVENTS.TYPING_STOP, (data) => {
     const conversationId = data.conversationId || data.recipientId;
     if (conversationId) {
@@ -414,7 +493,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
       });
     }
   });
-  
+
   // Phase 4: Handle delivery confirmation
   socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, (data) => {
     if (data?.messageId && data?.conversationId) {
@@ -439,7 +518,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
       }
     }
   });
-  
+
   // Handle message read - simplified
   socket.on(SOCKET_EVENTS.MESSAGE_READ, (data) => {
     if (data?.messageIds || data?.messageId) {
@@ -477,7 +556,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
   // Handle get online users request
   socket.on("users:get-online", (data, callback) => {
     try {
-      const onlineUsers = Array.from(connectedUsers.values()).map(connectedSocket => ({
+      const onlineUsers = Array.from(connectedUsers.values()).map((connectedSocket) => ({
         socketId: connectedSocket.id,
         user: {
           id: connectedSocket.user.id,
@@ -505,7 +584,6 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
           data: onlineUsers,
         });
       }
-
     } catch (error) {
       logger.error("[Socket] Error getting online users:", error);
       const errorResponse = {
@@ -526,7 +604,11 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
 /**
  * Track conversation membership
  */
-function trackConversationMembership(socket: AuthenticatedSocket, conversationId: string, userId: string) {
+function trackConversationMembership(
+  socket: AuthenticatedSocket,
+  conversationId: string,
+  userId: string,
+) {
   if (!conversationRooms.has(conversationId)) {
     conversationRooms.set(conversationId, new Set());
   }
@@ -564,27 +646,27 @@ function updateConversationParticipants(io: Server, conversationId: string, mess
  */
 export function setupSocketHandlers(io: Server) {
   logger.info("Setting up simplified socket handlers with middleware");
-  
+
   // Phase 4: Initialize acknowledgment handler
   ackHandler = new AcknowledgmentHandler(io);
   logger.info("Acknowledgment handler initialized");
-  
+
   // Apply global middleware
   io.use(ipBlockMiddleware);
   io.use(authMiddleware);
   io.use(rateLimitMiddleware);
-  
+
   // Connection handler
   io.on("connection", (socket: Socket) => {
     const authenticatedSocket = socket as AuthenticatedSocket;
     handleConnection(authenticatedSocket, io);
   });
-  
+
   // Error handling
   io.on("error", (error) => {
     logger.error("Socket.IO server error:", error);
   });
-  
+
   logger.info("Simplified socket handlers configured successfully");
 }
 
@@ -594,7 +676,7 @@ export function setupSocketHandlers(io: Server) {
 export function getConnectionStats() {
   return {
     totalConnections: connectedUsers.size,
-    connectedUsers: Array.from(connectedUsers.values()).map(socket => ({
+    connectedUsers: Array.from(connectedUsers.values()).map((socket) => ({
       id: socket.id,
       user: socket.user,
       connectedAt: (socket as any)._connectedAt,
@@ -617,7 +699,7 @@ export function getAcknowledgmentStats() {
   if (!ackHandler) {
     return { pendingAcknowledgments: 0 };
   }
-  
+
   return {
     pendingAcknowledgments: ackHandler.getPendingCount(),
   };

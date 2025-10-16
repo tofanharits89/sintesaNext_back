@@ -8,12 +8,16 @@ export function parseStatusField(raw: unknown): Record<string, any> {
     if (typeof raw === "string") {
       let parsed: any = JSON.parse(raw);
       if (typeof parsed === "string") {
-        try { parsed = JSON.parse(parsed); } catch {}
+        try {
+          parsed = JSON.parse(parsed);
+        } catch {}
       }
       return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, any>) : {};
     }
     return {};
-  } catch { return {}; }
+  } catch {
+    return {};
+  }
 }
 
 /** Build a consistent conversation DTO used by both REST and Socket. */
@@ -25,7 +29,14 @@ export function buildConversationDto(args: {
   lastMessageAt?: any;
   unreadCount?: number;
 }) {
-  const { conversationId, otherParticipant, lastMessage, updatedAt, lastMessageAt, unreadCount = 0 } = args;
+  const {
+    conversationId,
+    otherParticipant,
+    lastMessage,
+    updatedAt,
+    lastMessageAt,
+    unreadCount = 0,
+  } = args;
   const normalizedLast = lastMessage
     ? {
         id: (lastMessage as any).id,
@@ -53,7 +64,10 @@ export function buildLastMessageFromRow(row: any) {
     content: row.msg_content,
     created_at: row.msg_created_at,
     timestamp: row.msg_created_at, // Add timestamp field for frontend compatibility
-    sender: row.sender_id ? { id: row.sender_id, username: row.sender_username, name: row.sender_name } : null,
+    senderType: row.msg_sender_type,
+    sender: row.sender_id
+      ? { id: row.sender_id, username: row.sender_username, name: row.sender_name }
+      : null,
   };
 }
 
@@ -68,4 +82,3 @@ export function canMessageRole(senderRole?: string | null, recipientRole?: strin
   if (isAdmin(senderRole)) return true;
   return isAdmin(recipientRole || undefined);
 }
-

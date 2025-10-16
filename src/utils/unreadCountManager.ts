@@ -3,9 +3,9 @@
  * Centralized utility for managing unread message counts with consistency guarantees
  */
 
-import sequelize from '../config/sequelize.js';
-import { Op, QueryTypes } from 'sequelize';
-import logger from '../config/logger.js';
+import sequelize from "../config/sequelize.js";
+import { Op, QueryTypes } from "sequelize";
+import logger from "../config/logger.js";
 
 // Type definitions
 interface UnreadCountRow {
@@ -26,7 +26,7 @@ interface CountRow {
 export const incrementUnreadCount = async (
   conversationId: string,
   userId: string,
-  increment: number = 1
+  increment: number = 1,
 ): Promise<boolean> => {
   if (!conversationId || !userId || increment <= 0) {
     return false;
@@ -35,13 +35,13 @@ export const incrementUnreadCount = async (
   try {
     // Try to update existing counter
     const [, metadata] = await sequelize.query(
-      `UPDATE unread_counters 
+      `UPDATE unread_counters
        SET unread_count = unread_count + :increment, updated_at = NOW()
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId, increment },
         type: QueryTypes.UPDATE,
-      }
+      },
     );
     const affectedRows = (metadata as any).affectedRows || 0;
 
@@ -50,12 +50,12 @@ export const incrementUnreadCount = async (
       await sequelize.query(
         `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
          VALUES (UUID(), :conversationId, :userId, :increment, NOW(), NOW())
-         ON DUPLICATE KEY UPDATE 
+         ON DUPLICATE KEY UPDATE
          unread_count = unread_count + VALUES(unread_count),
          updated_at = VALUES(updated_at)`,
         {
           replacements: { conversationId, userId, increment },
-        }
+        },
       );
     }
 
@@ -64,11 +64,11 @@ export const incrementUnreadCount = async (
       userId,
       increment,
       affectedRows,
-      action: 'increment',
+      action: "increment",
     });
     return true;
   } catch (error: any) {
-    logger.debug('Failed to increment unread count (table may not exist)', {
+    logger.debug("Failed to increment unread count (table may not exist)", {
       error: error.message,
       conversationId,
       userId,
@@ -88,7 +88,7 @@ export const incrementUnreadCount = async (
 export const decrementUnreadCount = async (
   conversationId: string,
   userId: string,
-  decrement: number = 1
+  decrement: number = 1,
 ): Promise<boolean> => {
   if (!conversationId || !userId || decrement <= 0) {
     return false;
@@ -96,13 +96,13 @@ export const decrementUnreadCount = async (
 
   try {
     const [, metadata] = await sequelize.query(
-      `UPDATE unread_counters 
+      `UPDATE unread_counters
        SET unread_count = GREATEST(0, unread_count - :decrement), updated_at = NOW()
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId, decrement },
         type: QueryTypes.UPDATE,
-      }
+      },
     );
     const affectedRows = (metadata as any).affectedRows || 0;
 
@@ -111,11 +111,11 @@ export const decrementUnreadCount = async (
       userId,
       decrement,
       affectedRows,
-      action: 'decrement',
+      action: "decrement",
     });
     return affectedRows > 0;
   } catch (error: any) {
-    logger.debug('Failed to decrement unread count (table may not exist)', {
+    logger.debug("Failed to decrement unread count (table may not exist)", {
       error: error.message,
       conversationId,
       userId,
@@ -133,7 +133,7 @@ export const decrementUnreadCount = async (
  */
 export const resetUnreadCount = async (
   conversationId: string,
-  userId: string
+  userId: string,
 ): Promise<boolean> => {
   if (!conversationId || !userId) {
     return false;
@@ -141,13 +141,13 @@ export const resetUnreadCount = async (
 
   try {
     const [, metadata] = await sequelize.query(
-      `UPDATE unread_counters 
+      `UPDATE unread_counters
        SET unread_count = 0, updated_at = NOW()
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId },
         type: QueryTypes.UPDATE,
-      }
+      },
     );
     const affectedRows = (metadata as any).affectedRows || 0;
 
@@ -156,12 +156,12 @@ export const resetUnreadCount = async (
       await sequelize.query(
         `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
          VALUES (UUID(), :conversationId, :userId, 0, NOW(), NOW())
-         ON DUPLICATE KEY UPDATE 
+         ON DUPLICATE KEY UPDATE
          unread_count = 0,
          updated_at = NOW()`,
         {
           replacements: { conversationId, userId },
-        }
+        },
       );
     }
 
@@ -169,11 +169,11 @@ export const resetUnreadCount = async (
       conversationId,
       userId,
       affectedRows,
-      action: 'reset',
+      action: "reset",
     });
     return true;
   } catch (error: any) {
-    logger.debug('Failed to reset unread count (table may not exist)', {
+    logger.debug("Failed to reset unread count (table may not exist)", {
       error: error.message,
       conversationId,
       userId,
@@ -192,7 +192,7 @@ export const resetUnreadCount = async (
 export const getUnreadCount = async (
   conversationId: string,
   userId: string,
-  autoSync: boolean = true
+  autoSync: boolean = true,
 ): Promise<number> => {
   if (!conversationId || !userId) {
     return 0;
@@ -200,12 +200,12 @@ export const getUnreadCount = async (
 
   try {
     const rows = await sequelize.query<UnreadCountRow>(
-      `SELECT unread_count FROM unread_counters 
+      `SELECT unread_count FROM unread_counters
        WHERE conversation_id = :conversationId AND user_id = :userId`,
       {
         replacements: { conversationId, userId },
         type: QueryTypes.SELECT,
-      }
+      },
     );
 
     const storedCount = rows.length > 0 ? Math.max(0, Number(rows[0].unread_count) || 0) : 0;
@@ -221,7 +221,7 @@ export const getUnreadCount = async (
           userId,
           storedCount,
           actualCount,
-          action: 'auto_sync',
+          action: "auto_sync",
         });
 
         await syncUnreadCount(conversationId, userId);
@@ -231,7 +231,7 @@ export const getUnreadCount = async (
 
     return storedCount;
   } catch (error: any) {
-    logger.debug('Failed to get unread count (table may not exist)', {
+    logger.debug("Failed to get unread count (table may not exist)", {
       error: error.message,
       conversationId,
       userId,
@@ -250,7 +250,7 @@ export const getUnreadCount = async (
 export const initializeUnreadCounters = async (
   conversationId: string,
   senderId: string,
-  recipientId: string
+  recipientId: string,
 ): Promise<boolean> => {
   if (!conversationId || !senderId || !recipientId) {
     return false;
@@ -260,24 +260,24 @@ export const initializeUnreadCounters = async (
     // Initialize counters for both participants
     await sequelize.query(
       `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
-       VALUES 
+       VALUES
          (UUID(), :conversationId, :senderId, 0, NOW(), NOW()),
          (UUID(), :conversationId, :recipientId, 0, NOW(), NOW())
        ON DUPLICATE KEY UPDATE updated_at = NOW()`,
       {
         replacements: { conversationId, senderId, recipientId },
-      }
+      },
     );
 
     logger.info(`[UnreadCount] Initialized counters`, {
       conversationId,
       senderId,
       recipientId,
-      action: 'initialize',
+      action: "initialize",
     });
     return true;
   } catch (error: any) {
-    logger.debug('Failed to initialize unread counters (table may not exist)', {
+    logger.debug("Failed to initialize unread counters (table may not exist)", {
       error: error.message,
       conversationId,
       senderId,
@@ -295,40 +295,54 @@ export const initializeUnreadCounters = async (
  */
 export const recalculateUnreadCount = async (
   conversationId: string,
-  userId: string
+  userId: string,
 ): Promise<number> => {
   if (!conversationId || !userId) {
     return 0;
   }
 
   try {
-    // Use read_status JSON field to count unread messages
-    const jsonPath = `$."${userId}"`;
-    const query = `
-        SELECT COUNT(*) as count FROM messages 
-        WHERE conversation_id = ? 
-          AND recipient_id = ? 
+    // Use read_status JSON field to count unread messages (dialect-aware)
+    const isPostgres =
+      typeof (sequelize as any).getDialect === "function" &&
+      (sequelize as any).getDialect() === "postgres";
+
+    const query = isPostgres
+      ? `
+        SELECT COUNT(*) as count FROM messages
+        WHERE conversation_id = :conversationId
+          AND recipient_id = :userId
+          AND is_deleted = false
+          AND (
+            read_status IS NULL
+            OR NOT (read_status::jsonb ? :userId)
+          )
+        `
+      : `
+        SELECT COUNT(*) as count FROM messages
+        WHERE conversation_id = :conversationId
+          AND recipient_id = :userId
           AND is_deleted = 0
           AND (
             read_status IS NULL
             OR read_status = ''
-            OR JSON_EXTRACT(CAST(read_status AS JSON), ?) IS NULL
+            OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
           )
-      `;
+        `;
 
-    const rows = await sequelize.query<CountRow>(query, {
-      replacements: [conversationId, userId, jsonPath],
-      type: QueryTypes.SELECT,
+    const rows = await (sequelize as any).query(query, {
+      replacements: { conversationId, userId },
+      type: (sequelize as any).QueryTypes.SELECT,
     });
 
-    const actualCount = rows[0].count;
+    const actualCount = (rows as any)[0].count;
     logger.info(
-      `Recalculated unread count for conversation ${conversationId}, user ${userId}: ${actualCount} (using read_status_json)`
+      `Recalculated unread count for conversation ${conversationId}, user ${userId}: ${actualCount} (using read_status_json)`,
     );
 
     return actualCount;
   } catch (error: any) {
-    logger.warn('Failed to recalculate unread count', {
+    logger.warn("Failed to recalculate unread count", {
       error: error.message,
       conversationId,
       userId,
@@ -343,10 +357,7 @@ export const recalculateUnreadCount = async (
  * @param userId - The user ID
  * @returns Success status
  */
-export const syncUnreadCount = async (
-  conversationId: string,
-  userId: string
-): Promise<boolean> => {
+export const syncUnreadCount = async (conversationId: string, userId: string): Promise<boolean> => {
   if (!conversationId || !userId) {
     return false;
   }
@@ -357,23 +368,23 @@ export const syncUnreadCount = async (
     await sequelize.query(
       `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
        VALUES (UUID(), :conversationId, :userId, :actualCount, NOW(), NOW())
-       ON DUPLICATE KEY UPDATE 
+       ON DUPLICATE KEY UPDATE
        unread_count = VALUES(unread_count),
        updated_at = VALUES(updated_at)`,
       {
         replacements: { conversationId, userId, actualCount },
-      }
+      },
     );
 
     logger.info(`[UnreadCount] Synced to actual count`, {
       conversationId,
       userId,
       actualCount,
-      action: 'sync',
+      action: "sync",
     });
     return true;
   } catch (error: any) {
-    logger.debug('Failed to sync unread count', {
+    logger.debug("Failed to sync unread count", {
       error: error.message,
       conversationId,
       userId,

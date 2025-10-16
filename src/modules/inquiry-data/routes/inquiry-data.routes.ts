@@ -1,10 +1,10 @@
 import express from "express";
-import { authenticate } from "../../../middleware/auth";
+import { authenticate } from "../../../middleware/auth.js";
 import {
   postInquiryQuery,
   previewConvertedQuery,
   getInquiryHealth,
-} from "../controllers/inquiry-data.controller";
+} from "../controllers/inquiry-data.controller.js";
 
 const router = express.Router();
 

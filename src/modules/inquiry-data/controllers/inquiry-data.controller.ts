@@ -232,7 +232,9 @@ function fixPostgreSQLGroupBy(sql: string): string {
     }
   } catch (error) {
     // If parsing fails, return original SQL
-    logger.warn("Failed to auto-fix GROUP BY clause", { error: error.message });
+    logger.warn("Failed to auto-fix GROUP BY clause", {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 
   return sql;
@@ -364,7 +366,9 @@ function fixPostgreSQLSchemaReferences(sql: string): string {
 
     return fixedSql;
   } catch (error) {
-    logger.warn("Failed to fix schema references", { error: error.message });
+    logger.warn("Failed to fix schema references", {
+      error: error instanceof Error ? error.message : String(error),
+    });
     return sql;
   }
 }
