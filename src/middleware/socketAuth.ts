@@ -7,8 +7,8 @@
 
 import logger from "../config/logger.js";
 import { verifyAccessToken } from "../utils/jwt.js";
+import { hashToken } from "../utils/tokenHash.js";
 import { User } from "../models/index.js";
-import { createHash } from "crypto";
 import { sessionCache } from "../modules/auth/services/session/config.js";
 
 type AuthenticatedRequest = any & {
@@ -119,7 +119,7 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
     // Enforce single-session via cache mapping
     // CRITICAL: Check BOTH mappings - if either fails, reject immediately
     try {
-      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const tokenHash = hashToken(token);
       
       const [currentSessionHash, activeUserId] = await Promise.all([
         sessionCache.get(`user_session:${verification.payload.userId}`),

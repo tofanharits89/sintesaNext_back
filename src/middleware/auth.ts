@@ -5,8 +5,8 @@
  */
 
 import { Request, Response, NextFunction } from "express";
-import { createHash } from "crypto";
 import { verifyAccessToken, extractToken, JWTError } from "../utils/jwt.js";
+import { hashToken } from "../utils/tokenHash.js";
 import { User } from "../models/index.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import logger from "../config/logger.js";
@@ -54,7 +54,7 @@ export const authenticate = async (
     }
 
     // Generate token hash for session tracking
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const tokenHash = hashToken(token);
     (req as any).tokenHash = tokenHash;
 
     // Verify JWT token
@@ -187,7 +187,7 @@ export const logoutAuthenticate = async (
 
     if (token) {
       try {
-        const tokenHash = createHash("sha256").update(token).digest("hex");
+        const tokenHash = hashToken(token);
         (req as any).tokenHash = tokenHash;
 
         const { payload } = await verifyAccessToken(token);

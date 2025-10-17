@@ -28,7 +28,8 @@ declare module "../utils/jwt.js" {
 
 // Token utilities
 declare module "../utils/tokenHash.js" {
-  export function sha256Hex(input: string): string;
+  export function hashToken(token: string): string;
+  export function sha256Hex(input: string): string; // Backward compatibility alias
 }
 
 declare module "../utils/tokenExtractor.js" {
