@@ -262,6 +262,7 @@ function isAggregateFunction(expr: string): boolean {
     /.*ROUND.*$/i, // Round function results
     /.*KONTRAK.*$/i, // Contract-related aliases
     /.*OUTPUT.*$/i, // Output-related aliases
+    /.*BLOKIR.*$/i, // Blocked budget aliases
     /^_[A-Z_]+$/i, // All-caps underscore patterns (common for calculated fields)
     // Indonesian month abbreviations - these are typically aggregate columns
     /^(jan|feb|mar|apr|mei|jun|jul|ags|sep|okt|nov|des)$/i, // Month abbreviations
