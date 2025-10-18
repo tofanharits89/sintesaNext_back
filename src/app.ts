@@ -52,8 +52,8 @@ function createApp(
     level: 6, // gzip compression level (1-9)
     threshold: 1024, // Only compress responses > 1KB
     filter: (req: any, res: any) => {
-      // Don't compress if client doesn't accept encoding
-      if ((req.headers as any)["x-no-compression"]) {
+      // Allow route handlers to signal skipping compression via req.skipCompression
+      if ((req as any).skipCompression) {
         return false;
       }
       // Use compression filter function
