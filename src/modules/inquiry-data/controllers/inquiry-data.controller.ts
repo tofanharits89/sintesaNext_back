@@ -115,36 +115,72 @@ function fixPostgreSQLGroupBy(sql: string): string {
     logger.debug(`SELECT part parsed: ${selectPart.substring(0, 200)}...`);
     const selectColumns: string[] = [];
 
-    // Parse SELECT columns (handle aliases, functions, etc.)
-    // Enhanced to better handle filter parameters that might be added dynamically
-    const columnRegex = /(?:,\s*|^)([^,]+?)(?:\s+AS\s+([^,\s]+))?(?=,\s*|$)/gi;
-    let match;
+    // Parse SELECT columns (handle aliases, functions, etc.) with parentheses-aware splitting
+    const columnsRaw: string[] = [];
+    {
+      let buf = "";
+      let depth = 0;
+      let inSingle = false;
+      let inDouble = false;
+      for (let i = 0; i < selectPart.length; i++) {
+        const ch = selectPart[i];
+        if (ch === "'" && !inDouble) {
+          inSingle = !inSingle;
+          buf += ch;
+          continue;
+        }
+        if (ch === '"' && !inSingle) {
+          inDouble = !inDouble;
+          buf += ch;
+          continue;
+        }
+        if (!inSingle && !inDouble) {
+          if (ch === "(") depth++;
+          else if (ch === ")") depth = Math.max(0, depth - 1);
+          else if (ch === "," && depth === 0) {
+            if (buf.trim()) columnsRaw.push(buf.trim());
+            buf = "";
+            continue;
+          }
+        }
+        buf += ch;
+      }
+      if (buf.trim()) columnsRaw.push(buf.trim());
+    }
 
-    while ((match = columnRegex.exec(selectPart)) !== null) {
-      const columnExpr = match[1].trim();
-      const alias = match[2] ? match[2].trim() : null;
+    for (const col of columnsRaw) {
+      // Extract alias via "AS alias" at end (case-insensitive)
+      let alias: string | null = null;
+      let columnExpr = col;
+      const asMatch = col.match(/\s+AS\s+([^\s,]+)$/i);
+      if (asMatch && typeof asMatch.index === "number") {
+        alias = asMatch[1].trim();
+        columnExpr = col.slice(0, asMatch.index).trim();
+      }
 
       // Skip aggregate functions and literal values
       if (!isAggregateFunction(columnExpr) && !isLiteralValue(columnExpr)) {
-        const columnName = alias || extractColumnName(columnExpr);
+        // Prefer the underlying expression/column over the alias for GROUP BY purposes.
+        let finalColumnName: string | null = extractColumnName(columnExpr);
 
-        // Enhanced column detection for filters
-        if (columnName) {
-          // Handle schema-qualified columns properly
-          let finalColumnName = columnName;
+        // If it's a non-aggregate function/expression (e.g., LEFT(main.kdakun, 4)),
+        // use the expression itself; fall back to alias only if we cannot infer anything.
+        if (!finalColumnName) {
+          finalColumnName = columnExpr.trim();
+        }
 
-          // If the original query uses table aliases (like main.), convert to fully qualified
-          if (columnName.startsWith("main.")) {
-            // Find the actual table reference in FROM clause
+        if (finalColumnName) {
+          // Handle schema-qualified columns properly when the expression is a simple column reference
+          if (finalColumnName.startsWith("main.")) {
             const tableMatches = sql.match(/FROM\s+([^\s]+)/i);
             if (tableMatches && tableMatches[1]) {
               const fullTableRef = tableMatches[1].trim();
-              finalColumnName = columnName.replace("main.", fullTableRef + ".");
-              logger.debug(`Converted alias reference: ${columnName} → ${finalColumnName}`);
+              const converted = finalColumnName.replace("main.", fullTableRef + ".");
+              logger.debug(`Converted alias reference: ${finalColumnName} → ${converted}`);
+              finalColumnName = converted;
             }
           }
 
-          // Add the final column name if it's not already in the list
           if (!selectColumns.includes(finalColumnName)) {
             selectColumns.push(finalColumnName);
           }
@@ -161,9 +197,43 @@ function fixPostgreSQLGroupBy(sql: string): string {
       return sql;
     }
 
-    const existingGroupBy = groupByMatch[1]
-      .split(",")
-      .map((col) => col.trim().replace(/['"`]/g, ""));
+    const groupBySection = groupByMatch[1];
+
+    // Split GROUP BY terms by commas outside parentheses and quotes
+    const splitTopLevel = (s: string): string[] => {
+      const out: string[] = [];
+      let buf = "";
+      let depth = 0;
+      let inSingle = false;
+      let inDouble = false;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === "'" && !inDouble) {
+          inSingle = !inSingle;
+          buf += ch;
+          continue;
+        }
+        if (ch === '"' && !inSingle) {
+          inDouble = !inDouble;
+          buf += ch;
+          continue;
+        }
+        if (!inSingle && !inDouble) {
+          if (ch === "(") depth++;
+          else if (ch === ")") depth = Math.max(0, depth - 1);
+          else if (ch === "," && depth === 0) {
+            if (buf.trim()) out.push(buf.trim());
+            buf = "";
+            continue;
+          }
+        }
+        buf += ch;
+      }
+      if (buf.trim()) out.push(buf.trim());
+      return out;
+    };
+
+    const existingGroupBy = splitTopLevel(groupBySection);
 
     logger.debug(`Detected SELECT columns: ${JSON.stringify(selectColumns)}`);
     logger.debug(`Existing GROUP BY columns: ${JSON.stringify(existingGroupBy)}`);
@@ -182,20 +252,25 @@ function fixPostgreSQLGroupBy(sql: string): string {
 
       // Check if column is already in GROUP BY (exact match or table-qualified match)
       const alreadyExists = existingGroupBy.some((existing) => {
-        const existingClean = existing.replace(/['"`]/g, "");
+        const existingClean = existing.replace(/\s+/g, " ").trim();
+        // Direct expression match or normalized match (ignore quotes around identifiers)
+        if (
+          existingClean.replace(/['"`]/g, "") === colClean ||
+          existingClean === colClean
+        )
+          return true;
 
-        // Exact match
-        if (existingClean === colClean) return true;
-
-        // Handle table.column vs column matching
+        // Handle table.column vs column matching (best-effort)
         if (existingClean.includes(".")) {
-          const [table, column] = existingClean.split(".");
-          return column === colClean || colClean === existingClean;
+          const parts = existingClean.split(".");
+          const column = parts[parts.length - 1];
+          return column === colClean;
         }
 
         if (colClean.includes(".")) {
-          const [table, column] = colClean.split(".");
-          return column === existingClean || existingClean === colClean;
+          const parts = colClean.split(".");
+          const column = parts[parts.length - 1];
+          return column === existingClean;
         }
 
         return false;
@@ -544,7 +619,7 @@ async function runPaged(
 
   // Data page - PostgreSQL-optimized with consistent ordering
   const dataSql = `SELECT * FROM (${rawSql}) AS t ORDER BY (SELECT 1) LIMIT ${safePageSize} OFFSET ${offset}`;
-  const [rows, metadata]: any = await (sequelizeMonev2025 as any).query(dataSql, { raw: true });
+  const [rows, metadata]: any = await (sequelizeMonev2025 as any).query(dataSql, { raw: true, timeout: 60000 });
   const executionTime = Date.now() - start;
 
   const data = Array.isArray(rows) ? rows : [];
@@ -559,7 +634,7 @@ async function runGrandTotals(rawSql: string, columns: string[]): Promise<Record
   if (cols.length === 0) return {};
   const selects = cols.map((c) => `SUM(COALESCE(t.${c}::numeric, 0)) AS ${c}`).join(", ");
   const totalsSql = `SELECT ${selects} FROM (${stripTrailingOrderBy(rawSql)}) AS t`;
-  const [rows]: any = await (sequelizeMonev2025 as any).query(totalsSql, { raw: true });
+  const [rows]: any = await (sequelizeMonev2025 as any).query(totalsSql, { raw: true, timeout: 60000 });
   const row = Array.isArray(rows) && rows.length ? rows[0] : {};
   const totals: Record<string, number> = {};
   for (const key of cols as string[]) {
@@ -576,7 +651,7 @@ async function runWithCap(
 ): Promise<{ data: any[]; columns: string[]; executionTime: number }> {
   const finalSql = hasLimitClause(rawSql) ? rawSql : `${rawSql} LIMIT ${cap}`;
   const start = Date.now();
-  const [rows]: any = await (sequelizeMonev2025 as any).query(finalSql, { raw: true });
+  const [rows]: any = await (sequelizeMonev2025 as any).query(finalSql, { raw: true, timeout: 60000 });
   const executionTime = Date.now() - start;
   const data = Array.isArray(rows) ? rows : [];
   const columns = data.length ? Object.keys(data[0]) : [];
@@ -714,8 +789,8 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
       const csv = toCsv(data, columns);
 
       // Disable compression for CSV downloads to prevent ERR_CONTENT_DECODING_FAILED
-      // Set x-no-compression header before compression middleware processes the response
-      (req as any).headers["x-no-compression"] = "1";
+      // Use a request-local flag checked by compression filter (req.headers is read-only)
+      (req as any).skipCompression = true;
 
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="query_result_${Date.now()}.csv"`);
