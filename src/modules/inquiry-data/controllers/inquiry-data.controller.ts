@@ -170,16 +170,8 @@ function fixPostgreSQLGroupBy(sql: string): string {
         }
 
         if (finalColumnName) {
-          // Handle schema-qualified columns properly when the expression is a simple column reference
-          if (finalColumnName.startsWith("main.")) {
-            const tableMatches = sql.match(/FROM\s+([^\s]+)/i);
-            if (tableMatches && tableMatches[1]) {
-              const fullTableRef = tableMatches[1].trim();
-              const converted = finalColumnName.replace("main.", fullTableRef + ".");
-              logger.debug(`Converted alias reference: ${finalColumnName} → ${converted}`);
-              finalColumnName = converted;
-            }
-          }
+          // Keep table alias references as-is to avoid duplicating GROUP BY terms (e.g., main.col vs schema.table.col)
+          // No conversion to fully-qualified names here.
 
           if (!selectColumns.includes(finalColumnName)) {
             selectColumns.push(finalColumnName);
@@ -248,30 +240,22 @@ function fixPostgreSQLGroupBy(sql: string): string {
     const missingColumns = selectColumns.filter((col) => {
       if (!col) return false;
 
-      const colClean = col.replace(/['"`]/g, "");
+      const normalize = (s: string) => s.replace(/['"`]/g, "").replace(/\s+/g, " ").trim();
+      const lastPart = (s: string) => normalize(s).split(".").pop() as string;
 
-      // Check if column is already in GROUP BY (exact match or table-qualified match)
+      const colClean = normalize(col);
+      const colLast = lastPart(colClean);
+
+      // Check if column is already in GROUP BY (exact match or equivalent by last identifier)
       const alreadyExists = existingGroupBy.some((existing) => {
-        const existingClean = existing.replace(/\s+/g, " ").trim();
-        // Direct expression match or normalized match (ignore quotes around identifiers)
-        if (
-          existingClean.replace(/['"`]/g, "") === colClean ||
-          existingClean === colClean
-        )
-          return true;
+        const existingClean = normalize(existing);
+        const existingLast = lastPart(existingClean);
 
-        // Handle table.column vs column matching (best-effort)
-        if (existingClean.includes(".")) {
-          const parts = existingClean.split(".");
-          const column = parts[parts.length - 1];
-          return column === colClean;
-        }
+        // Exact normalized match
+        if (existingClean === colClean) return true;
 
-        if (colClean.includes(".")) {
-          const parts = colClean.split(".");
-          const column = parts[parts.length - 1];
-          return column === existingClean;
-        }
+        // Match by last identifier (handles alias vs schema.table vs table-only)
+        if (existingLast && colLast && existingLast === colLast) return true;
 
         return false;
       });
@@ -789,9 +773,8 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
       const csv = toCsv(data, columns);
 
       // Disable compression for CSV downloads to prevent ERR_CONTENT_DECODING_FAILED
-      // Use a request-local flag checked by compression filter (req.headers is read-only)
-      (req as any).skipCompression = true;
-
+      // Signal via response header to avoid mutating readonly request in some environments
+      res.setHeader("x-no-compression", "1");
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="query_result_${Date.now()}.csv"`);
       res.setHeader("Content-Length", Buffer.byteLength(csv, "utf8").toString());

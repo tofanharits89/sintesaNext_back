@@ -52,8 +52,11 @@ function createApp(
     level: 6, // gzip compression level (1-9)
     threshold: 1024, // Only compress responses > 1KB
     filter: (req: any, res: any) => {
-      // Allow route handlers to signal skipping compression via req.skipCompression
-      if ((req as any).skipCompression) {
+      // Allow route handlers to signal skipping compression via a header to avoid mutating req
+      if (req?.headers?.["x-no-compression"] || req?.headers?.["x-no-compress"]) {
+        return false;
+      }
+      if (typeof res.getHeader === "function" && res.getHeader("x-no-compression")) {
         return false;
       }
       // Use compression filter function
