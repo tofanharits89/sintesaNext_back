@@ -96,7 +96,7 @@ export const validateUniqueQueryName = async (req: any, res: any, next: any) => 
 
     next();
   } catch (error) {
-    console.error("Error validating unique query name:", error);
+    
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };

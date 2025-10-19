@@ -364,7 +364,7 @@ export function formatRelativeTime(dateString?: string | null, fallback = "—")
   try {
     const date = new Date(dateString);
     if (isNaN(date.getTime())) {
-      console.warn(`Invalid date string received: ${dateString}`);
+      
       return fallback;
     }
     const now = new Date();
@@ -380,7 +380,7 @@ export function formatRelativeTime(dateString?: string | null, fallback = "—")
     if (diffDays < 7) return `${diffDays}d ago`;
     return date.toLocaleDateString();
   } catch (error) {
-    console.error(`Error formatting relative time: ${dateString}`, error);
+    
     return fallback;
   }
 }
