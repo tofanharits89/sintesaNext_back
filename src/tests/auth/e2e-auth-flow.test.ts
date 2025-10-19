@@ -103,7 +103,7 @@ describe("End-to-End Authentication Flow Tests", () => {
   describe("User Journey Tests for Account Switching", () => {
     test("should handle complete user journey: login → use → logout → switch account", async () => {
       // Phase 1: User 1 logs in and uses the system
-      console.log("Phase 1: User 1 login and usage");
+      
       
       // Simulate user 1 accessing the system
       const user1Session = await SessionService.getSessionByToken(testTokens[0]);
@@ -122,7 +122,7 @@ describe("End-to-End Authentication Flow Tests", () => {
       expect(cacheStatsPhase1.session.keys + cacheStatsPhase1.auth.keys).toBeGreaterThan(0);
 
       // Phase 2: User 1 logs out
-      console.log("Phase 2: User 1 logout");
+      
       
       await SessionService.invalidateCacheOnLogoutEvent(testUsers[0].id, testSessions[0].id, testTokenHashes[0]);
       
@@ -140,7 +140,7 @@ describe("End-to-End Authentication Flow Tests", () => {
       expect(auth1AfterLogout.valid).toBe(false);
 
       // Phase 3: User 2 logs in (account switch)
-      console.log("Phase 3: User 2 login (account switch)");
+      
       
       // Execute login cache invalidation workflow for clean switch
       // Note: This deactivates all sessions for the user for security
@@ -163,7 +163,7 @@ describe("End-to-End Authentication Flow Tests", () => {
       expect(user2Session.user.role).not.toBe("admin");
 
       // Phase 4: Verify no data leakage
-      console.log("Phase 4: Verify data isolation");
+      
       
       const auth2 = await SessionService.verifyAuthToken(testTokens[1]);
       expect(auth2.valid).toBe(true);
@@ -174,13 +174,13 @@ describe("End-to-End Authentication Flow Tests", () => {
       const auth1Final = await SessionService.verifyAuthToken(testTokens[0]);
       expect(auth1Final.valid).toBe(false);
 
-      console.log("User journey test completed successfully");
+      
     });
 
     test("should handle rapid account switching between multiple users", async () => {
       // Simulate rapid switching between 3 users
       for (let round = 0; round < 2; round++) {
-        console.log(`Account switching round ${round + 1}`);
+        
         
         for (let i = 0; i < 3; i++) {
           // Login user i (cache invalidation workflow)
@@ -222,7 +222,7 @@ describe("End-to-End Authentication Flow Tests", () => {
         }
       }
 
-      console.log("Rapid account switching test completed");
+      
     });
 
     test("should handle concurrent user sessions with proper isolation", async () => {
