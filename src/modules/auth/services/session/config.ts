@@ -16,7 +16,7 @@ export const MAX_AUDIT_ENTRIES = 1000;
 export const sessionCache = {
   get: (key: string) => cache.get(`session:${key}`),
   set: (key: string, value: any, ttl?: number) =>
-    cache.set(`session:${key}`, value, { ttl: ttl || 300 }),
+    cache.set(`session:${key}`, value, { ttl: ttl || 86400 }), // 24 hours default
   del: (key: string) => cache.del(`session:${key}`),
   has: (key: string) => cache.exists(`session:${key}`),
   keys: () => [], // Redis doesn't support listing all keys efficiently
@@ -27,7 +27,7 @@ export const sessionCache = {
 export const authCache = {
   get: (key: string) => cache.get(`auth:${key}`),
   set: (key: string, value: any, ttl?: number) =>
-    cache.set(`auth:${key}`, value, { ttl: ttl || 15 }),
+    cache.set(`auth:${key}`, value, { ttl: ttl || 3600 }), // 1 hour default
   del: (key: string) => cache.del(`auth:${key}`),
   has: (key: string) => cache.exists(`auth:${key}`),
   keys: () => [], // Redis doesn't support listing all keys efficiently
