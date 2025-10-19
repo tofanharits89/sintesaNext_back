@@ -5,6 +5,7 @@
  */
 
 import { Request, Response, NextFunction } from "express";
+import { Op } from "sequelize";
 import { verifyAccessToken, extractToken, JWTError } from "../utils/jwt.js";
 import { hashToken } from "../utils/tokenHash.js";
 import { User } from "../models/index.js";
@@ -79,11 +80,55 @@ export const authenticate = async (
       const debugCurrentSlice = currentSessionHash ? currentSessionHash.slice(0, 12) : 'null';
       logger.debug(`[Auth Session Cache] userId=${payload.userId}, path=${req.path}, userSessionHash=${debugCurrentSlice}..., tokenActive=${activeUserId}, tokenHash=${debugTokenSlice}...`);
 
+      // Helper: optional DB fallback to preserve availability if cache is stale/missing
+      const enableDbFallback = process.env.AUTH_DB_FALLBACK_ON_CACHE_MISS === "1";
+      const tryDbFallback = async (): Promise<boolean> => {
+        try {
+          const { Session } = await import("../models/index.js");
+          const activeSession = await (Session as any).findOne({
+            where: {
+              token_hash: tokenHash,
+              user_id: user.id,
+              is_active: true,
+              expires_at: { [Op.gt]: new Date() },
+            },
+          });
+          if (!activeSession) return false;
+
+          // Repair cache mappings with role-based TTLs
+          try {
+            const { getSessionConfig } = await import("../config/sessionConfig.js");
+            const roleCfg = (getSessionConfig as any)(user.role);
+            await Promise.all([
+              sessionCache.set(`user_session:${user.id}`, tokenHash, roleCfg.accessTokenTTL),
+              sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleCfg.accessTokenTTL),
+            ]);
+            logger.info(
+              `[Auth Fallback] Repaired session mappings from DB for user ${user.id} token ${tokenHash.slice(0,12)}...`,
+            );
+          } catch (repairErr: any) {
+            logger.warn(`[Auth Fallback] Mapping repair failed: ${repairErr.message}`);
+          }
+          return true;
+        } catch (dbErr: any) {
+          logger.warn(`[Auth Fallback] DB check failed: ${dbErr.message}`);
+          return false;
+        }
+      };
+
       // First check: Is this token still marked as active?
       if (!activeUserId || activeUserId !== String(user.id)) {
         logger.warn(
           `[Auth] Token not active for user ${payload.userId}: tokenActive=${activeUserId}, user=${user.id}, path=${req.path}`,
         );
+        if (enableDbFallback) {
+          const recovered = await tryDbFallback();
+          if (recovered) {
+            // Attach user and continue
+            req.user = mapUserForRequest(user);
+            return next();
+          }
+        }
         return next(new AuthenticationError("Session invalidated"));
       }
 
@@ -95,7 +140,7 @@ export const authenticate = async (
         // Proactively clean up stale token
         await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
         
-        // Best-effort DB cleanup: mark stale session inactive (fire-and-forget)
+        // Optional: best-effort DB cleanup of stale active rows
         if (process.env.AUTH_DB_CLEANUP_ON_MISMATCH === "1") {
           import("../models/index.js").then(async ({ Session }) => {
             try {
@@ -115,6 +160,40 @@ export const authenticate = async (
           }).catch(() => {});
         }
         
+        // Optional DB fallback to allow request if DB session is valid
+        if (enableDbFallback) {
+          const recovered = await (async () => {
+            try {
+              const { Session } = await import("../models/index.js");
+              const activeSession = await (Session as any).findOne({
+                where: {
+                  token_hash: tokenHash,
+                  user_id: user.id,
+                  is_active: true,
+                  expires_at: { [Op.gt]: new Date() },
+                },
+              });
+              if (!activeSession) return false;
+              const { getSessionConfig } = await import("../config/sessionConfig.js");
+              const roleCfg = (getSessionConfig as any)(user.role);
+              await Promise.all([
+                sessionCache.set(`user_session:${user.id}`, tokenHash, roleCfg.accessTokenTTL),
+                sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleCfg.accessTokenTTL),
+              ]);
+              logger.info(
+                `[Auth Fallback] Mapping mismatch recovered via DB for user ${user.id} token ${tokenHash.slice(0,12)}...`,
+              );
+              return true;
+            } catch {
+              return false;
+            }
+          })();
+          if (recovered) {
+            req.user = mapUserForRequest(user);
+            return next();
+          }
+        }
+
         return next(new AuthenticationError("Session invalidated"));
       }
     } catch (e: any) {

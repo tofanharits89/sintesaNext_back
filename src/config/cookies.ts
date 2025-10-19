@@ -21,7 +21,16 @@ export function getCookieConfig(): CookieOptions {
   const isHTTPS = process.env.HTTPS === "true";
   
   // Use environment variables for cookie configuration - respect COOKIE_SECURE setting
-  const cookieSecure = process.env.COOKIE_SECURE === "true";
+  // No-behavior-change default: honor explicit setting; optional secure-by-default via flag
+  const forceSecureDefault = process.env.COOKIE_FORCE_SECURE_DEFAULT === "true";
+  const cookieSecure =
+    process.env.COOKIE_SECURE === "true"
+      ? true
+      : process.env.COOKIE_SECURE === "false"
+        ? false
+        : forceSecureDefault && isProduction
+          ? true
+          : false;
   const cookieSameSite = process.env.COOKIE_SAME_SITE === "none" ? "none" : 
                         process.env.COOKIE_SAME_SITE === "lax" ? "lax" : 
                         process.env.COOKIE_SAME_SITE === "strict" ? "strict" :
