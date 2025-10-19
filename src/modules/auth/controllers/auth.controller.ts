@@ -15,6 +15,7 @@ import { comparePassword } from "../../../utils/password.js";
 import crypto from "crypto";
 import { sessionCache } from "../services/session/config.js";
 import { LoginHistoryService } from "../services/login-history.service.js";
+import { SocketManager } from "../services/session/socketManager.js";
 import {
   createSessionCSRFToken,
   createTokenIdentifier,
@@ -227,6 +228,17 @@ export const login = async (req: Request, res: Response) => {
         }
         
         logger.info(`✅ Session cache verified for user ${user.id}: userSession=${verifyUserSession.slice(0,12)}..., tokenActive=${verifyTokenActive}`);
+
+        // Single-session: proactively disconnect any existing sockets for this user
+        // This ensures the older device receives a session:expired event and is force-disconnected
+        if (singleSessionEnabled) {
+          try {
+            await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE");
+            logger.info(`[Single Session] Triggered socket disconnects for user ${user.id}`);
+          } catch (sockErr: any) {
+            logger.warn(`[Single Session] Socket disconnect failed for user ${user.id}: ${sockErr.message}`);
+          }
+        }
       } catch (cacheErr: any) {
         logger.error(`❌ CRITICAL: Failed to set user_session mapping for ${user.id}: ${cacheErr.message}`);
         // IMPORTANT: Fail the login if cache writes fail to prevent session mismatch

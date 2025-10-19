@@ -17,8 +17,9 @@ const JWT_CONFIG = {
   REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || "fallback-refresh-secret-change-in-production",
   ISSUER: process.env.JWT_ISSUER || "sintesa-backend",
   AUDIENCE: process.env.JWT_AUDIENCE || "sintesa-frontend",
-  ACCESS_EXPIRY: "30m",  // 30 minutes
-  REFRESH_EXPIRY: "7d",   // 7 days
+  // Allow env overrides while keeping existing defaults for no behavior change
+  ACCESS_EXPIRY: process.env.JWT_ACCESS_TTL || "30m",  // 30 minutes
+  REFRESH_EXPIRY: process.env.JWT_REFRESH_TTL || "7d",   // 7 days
 } as const;
 
 // JWT Error Types
@@ -253,6 +254,13 @@ export function validateJWTSecrets(): void {
   if (JWT_CONFIG.ACCESS_SECRET === JWT_CONFIG.REFRESH_SECRET) {
     errors.push("JWT_SECRET and JWT_REFRESH_SECRET must be different");
   }
+  
+  // Visibility on effective TTLs to help catch configuration drift early
+  try {
+    const access = JWT_CONFIG.ACCESS_EXPIRY;
+    const refresh = JWT_CONFIG.REFRESH_EXPIRY;
+    logger.info("JWT TTL configuration", { access, refresh });
+  } catch {}
   
   if (errors.length > 0) {
     const message = `JWT Configuration Errors:\n${errors.map(e => `  - ${e}`).join('\n')}`;

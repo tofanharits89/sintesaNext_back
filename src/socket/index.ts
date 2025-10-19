@@ -8,6 +8,7 @@
 import { Server } from "socket.io";
 import logger from "../config/logger.js";
 import { setupSocketHandlers } from "./handlers.js";
+import { setupSocketAuthentication } from "../middleware/socketAuth.js";
 
 interface SocketInitOptions {
   origins: string[];
@@ -48,6 +49,10 @@ export function initializeSocket(server: any, options: SocketInitOptions): Serve
     path: process.env.SOCKET_IO_PATH || "/socket.io",
     transports: ["websocket", "polling"],
   });
+
+  // Apply authentication at the Engine.IO handshake level before any handlers
+  // Ensures single-session enforcement also applies to sockets
+  setupSocketAuthentication(io);
 
   // Clean setup with middleware pattern
   setupSocketHandlers(io);
