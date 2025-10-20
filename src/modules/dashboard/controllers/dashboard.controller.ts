@@ -792,25 +792,38 @@ export const getProgramData = async (req: Request, res: Response) => {
       type: QueryTypes.SELECT,
     });
 
-    // Aggregate data by nmpriopres
+    logger.info(`Query returned ${results.length} rows`);
+    if (results.length > 0) {
+      const sampleRow = results[0];
+      logger.info(`Sample row - kdpriopres: "${sampleRow.kdpriopres}", nmpriopres: "${sampleRow.nmpriopres}"`);
+      logger.info(`Sample row - kdsoutput: "${sampleRow.kdsoutput}", nmsoutput: "${sampleRow.nmsoutput}"`);
+      logger.info(`Sample row - vol: ${sampleRow.vol}, realfisik1: ${sampleRow.realfisik1}`);
+      logger.info(`Sample row keys: ${Object.keys(sampleRow).join(', ')}`);
+    } else {
+      logger.warn('Query returned 0 rows! Check if the table exists and has data.');
+    }
+
+    // Aggregate data by nmpriopres and keep sub-output details
     const aggregatedData: Record<string, any> = {};
 
     results.forEach((row: any) => {
       const programName = row.nmpriopres || 'Unknown Program';
+      const programId = row.kdpriopres || programName;
       
-      if (!aggregatedData[programName]) {
-        aggregatedData[programName] = {
-          id: row.kdpriopres || programName,
+      if (!aggregatedData[programId]) {
+        aggregatedData[programId] = {
+          id: programId,
           title: programName,
-          code: row.kdpriopres || '',
+          code: programId,
           pagu: 0,
           realisasi: 0,
           blokir: 0,
+          subOutputs: [],
         };
       }
 
       // Aggregate pagu
-      aggregatedData[programName].pagu += parseFloat(row.pagu) || 0;
+      aggregatedData[programId].pagu += parseFloat(row.pagu) || 0;
 
       // Aggregate realisasi (sum of real1 to real12)
       const realisasi = (
@@ -827,19 +840,73 @@ export const getProgramData = async (req: Request, res: Response) => {
         (parseFloat(row.real11) || 0) +
         (parseFloat(row.real12) || 0)
       );
-      aggregatedData[programName].realisasi += realisasi;
+      aggregatedData[programId].realisasi += realisasi;
 
       // Aggregate blokir
-      aggregatedData[programName].blokir += parseFloat(row.blokir) || 0;
+      aggregatedData[programId].blokir += parseFloat(row.blokir) || 0;
+
+      // Aggregate sub-output details by kdsoutput
+      const subOutputKey = row.kdsoutput || row.nmsoutput || 'unknown';
+      
+      if (!aggregatedData[programId].subOutputMap) {
+        aggregatedData[programId].subOutputMap = new Map();
+      }
+      
+      if (!aggregatedData[programId].subOutputMap.has(subOutputKey)) {
+        aggregatedData[programId].subOutputMap.set(subOutputKey, {
+          kdsoutput: row.kdsoutput || '-',
+          nmsoutput: row.nmsoutput || '-',
+          vol: 0,
+          realisasiFisik: 0,
+        });
+      }
+      
+      const subOutput = aggregatedData[programId].subOutputMap.get(subOutputKey);
+      
+      // Sum volume output
+      subOutput.vol += parseFloat(row.vol) || 0;
+      
+      // Sum realisasi fisik
+      const realisasiFisik = (
+        (parseFloat(row.realfisik1) || 0) +
+        (parseFloat(row.realfisik2) || 0) +
+        (parseFloat(row.realfisik3) || 0) +
+        (parseFloat(row.realfisik4) || 0) +
+        (parseFloat(row.realfisik5) || 0) +
+        (parseFloat(row.realfisik6) || 0) +
+        (parseFloat(row.realfisik7) || 0) +
+        (parseFloat(row.realfisik8) || 0) +
+        (parseFloat(row.realfisik9) || 0) +
+        (parseFloat(row.realfisik10) || 0) +
+        (parseFloat(row.realfisik11) || 0) +
+        (parseFloat(row.realfisik12) || 0)
+      );
+      subOutput.realisasiFisik += realisasiFisik;
+    });
+
+    // Convert subOutputMap to array for each program
+    Object.values(aggregatedData).forEach((program: any) => {
+      if (program.subOutputMap) {
+        program.subOutputs = Array.from(program.subOutputMap.values());
+        delete program.subOutputMap;
+      }
     });
 
     // Convert to array and calculate sisa pagu
     const programData = Object.values(aggregatedData).map((program: any) => ({
       ...program,
       sisaPagu: program.pagu - program.realisasi,
+      // Add row numbers to sub-outputs
+      subOutputs: program.subOutputs.map((subOutput: any, idx: number) => ({
+        no: idx + 1,
+        ...subOutput,
+      })),
     }));
 
     logger.info(`Program data successfully retrieved: ${programData.length} programs`);
+    programData.forEach((program: any) => {
+      logger.info(`Program ${program.title}: ${program.subOutputs.length} sub-outputs`);
+    });
 
     // Cache the result for 12 hours
     await cache.set(cacheKey, programData, { ttl: 12 * 60 * 60 });
