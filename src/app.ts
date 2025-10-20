@@ -49,7 +49,7 @@ function createApp(
   // Compression middleware configuration
   const compressionOptions: Parameters<typeof compression>[0] = {
     // Fallback to gzip/deflate
-    level: 6, // gzip compression level (1-9)
+    level: 6, // gzip compression level (1-9) - default for most endpoints
     threshold: 1024, // Only compress responses > 1KB
     filter: (req: any, res: any) => {
       // Allow route handlers to signal skipping compression via a header to avoid mutating req
@@ -59,6 +59,16 @@ function createApp(
       if (typeof res.getHeader === "function" && res.getHeader("x-no-compression")) {
         return false;
       }
+      
+      // Use lighter compression for inquiry data endpoints (large JSON responses)
+      if (req?.headers?.["x-compression-level"]) {
+        const customLevel = parseInt(req.headers["x-compression-level"], 10);
+        if (!isNaN(customLevel) && customLevel >= 0 && customLevel <= 9) {
+          // Dynamically adjust compression level for this request
+          (compressionOptions as any).level = customLevel;
+        }
+      }
+      
       // Use compression filter function
       return (compression as any).filter(req, res);
     },
