@@ -1,4 +1,5 @@
 {
+  "workspaceDir": "D:\\sintesaNEx\\backendNEx",
   "permissions": {
     "allow": [
       "mcp__desktop-commander__list_directory"
