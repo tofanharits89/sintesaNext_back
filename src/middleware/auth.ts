@@ -201,6 +201,67 @@ export const authenticate = async (
       return next(new AuthenticationError("Authentication failed"));
     }
 
+    // CRITICAL FIX: Activity-based cache extension for active users (sliding window)
+    // This prevents active users from being logged out due to cache expiry
+    try {
+      const { Session } = await import("../models/index.js");
+      const { getSessionConfig } = await import("../config/sessionConfig.js");
+      
+      const session = await Session.findOne({
+        where: { token_hash: tokenHash, is_active: true },
+        attributes: ['last_activity', 'created_at'],
+      });
+      
+      if (session) {
+        const roleConfig = getSessionConfig(user.role);
+        const lastActivity = new Date(session.last_activity);
+        const now = new Date();
+        const inactiveSeconds = (now.getTime() - lastActivity.getTime()) / 1000;
+        
+        // Check if user has exceeded inactivity timeout
+        if (inactiveSeconds >= roleConfig.inactivityTimeout) {
+          logger.info(
+            `[Auth Activity] User ${user.id} exceeded inactivity timeout (${inactiveSeconds}s), logging out`
+          );
+          
+          // Deactivate session
+          await Session.update(
+            { is_active: false },
+            { where: { token_hash: tokenHash } }
+          );
+          
+          // Clear cache
+          await Promise.all([
+            sessionCache.del(`user_session:${user.id}`),
+            sessionCache.del(`token_active:${tokenHash}`),
+            sessionCache.del(`user_refresh:${user.id}`),
+          ]);
+          
+          return next(new AuthenticationError("Session expired due to inactivity"));
+        }
+        
+        // User is active - extend cache TTL (sliding window)
+        await Promise.all([
+          sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
+          sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleConfig.accessTokenTTL),
+        ]);
+        
+        // Update last_activity in DB (async, don't block request)
+        Session.update(
+          { last_activity: now },
+          { where: { token_hash: tokenHash } }
+        ).catch(err => logger.debug('[Auth Activity] Failed to update last_activity:', err));
+        
+        logger.debug(
+          `[Auth Activity] Extended cache TTL for active user ${user.id} ` +
+          `(inactive: ${inactiveSeconds.toFixed(0)}s, threshold: ${roleConfig.inactivityTimeout}s)`
+        );
+      }
+    } catch (activityErr: any) {
+      // Don't fail request if activity tracking fails
+      logger.debug('[Auth Activity] Failed to track activity:', activityErr.message);
+    }
+
     // Attach user to request
     req.user = mapUserForRequest(user);
 

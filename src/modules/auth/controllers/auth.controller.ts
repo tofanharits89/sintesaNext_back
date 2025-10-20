@@ -481,20 +481,42 @@ export const refreshToken = async (req: Request, res: Response) => {
       );
     }
 
-    // Verify refresh token matches latest mapping to prevent resurrecting invalid sessions
+    // Verify refresh token - use DB fallback if cache is missing (CRITICAL FIX)
     try {
       const currentRefresh = await sessionCache.get(`user_refresh:${user.id}`);
+      
       if (!currentRefresh || currentRefresh !== refreshHashRaw) {
-        logger.warn(
-          `[Auth Refresh] Refresh mapping mismatch for user ${user.id}: expected=${(currentRefresh || "null").toString().slice(0, 12)}..., got=${refreshHashRaw.slice(0, 12)}...`,
+        logger.info(
+          `[Auth Refresh] Refresh cache missing/mismatch for user ${user.id}: expected=${(currentRefresh || "null").toString().slice(0, 12)}..., got=${refreshHashRaw.slice(0, 12)}..., checking DB fallback`,
         );
-        throw new AuthenticationError("Session invalidated");
+        
+        // Cache missing or mismatched - check DB as fallback to prevent premature logout
+        const { Session } = await import("../../../models/index.js");
+        const dbSession = await Session.findOne({
+          where: {
+            refresh_token_hash: refreshHashRaw,
+            user_id: user.id,
+            is_active: true,
+          },
+        });
+        
+        if (!dbSession) {
+          logger.warn(`[Auth Refresh] No valid refresh session in DB for user ${user.id}`);
+          throw new AuthenticationError("Session invalidated");
+        }
+        
+        // Valid session found in DB - recreate cache mapping to restore state
+        const { getSessionConfig } = await import("../../../config/sessionConfig.js");
+        const roleConfig = getSessionConfig(user.role);
+        await sessionCache.set(`user_refresh:${user.id}`, refreshHashRaw, roleConfig.refreshTokenTTL);
+        
+        logger.info(`[Auth Refresh] ✅ Recreated refresh cache mapping for user ${user.id} from DB`);
       }
     } catch (cacheErr: any) {
       if (cacheErr instanceof AuthenticationError) {
         throw cacheErr;
       }
-      logger.warn(`Refresh mapping check failed for user ${user.id}: ${cacheErr.message}`);
+      logger.error(`[Auth Refresh] Refresh validation error for user ${user.id}:`, cacheErr);
       throw new AuthenticationError("Session validation failed");
     }
 

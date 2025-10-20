@@ -15,30 +15,35 @@ export interface SessionConfig {
 
 /**
  * Simplified session types - reduced from 6 to 3 for better maintainability
+ * 
+ * CRITICAL FIX: Cache TTL now matches JWT TTL to prevent premature logout
+ * - refreshTokenTTL aligned with JWT refresh token expiry (7 days)
+ * - inactivityTimeout controls when inactive users are logged out
+ * - Active users stay logged in via activity-based cache extension
  */
 export const sessionConfigs: Record<SessionType, SessionConfig> = {
   // Admin sessions: Shorter timeouts for high-security accounts
   admin: {
-    accessTokenTTL: 15 * 60, // 15 minutes
-    refreshTokenTTL: 4 * 60 * 60, // 4 hours
-    absoluteSessionTimeout: 8 * 60 * 60, // 8 hours
-    inactivityTimeout: 30 * 60, // 30 minutes
+    accessTokenTTL: 15 * 60, // 15 minutes (matches JWT)
+    refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days (matches JWT) - FIXED from 4 hours
+    absoluteSessionTimeout: 8 * 60 * 60, // 8 hours max session
+    inactivityTimeout: 30 * 60, // 30 minutes inactivity = logout
   },
 
   // Standard sessions: Balanced for regular users
   standard: {
-    accessTokenTTL: 30 * 60, // 30 minutes
-    refreshTokenTTL: 8 * 60 * 60, // 8 hours
-    absoluteSessionTimeout: 16 * 60 * 60, // 16 hours
-    inactivityTimeout: 2 * 60 * 60, // 2 hours
+    accessTokenTTL: 30 * 60, // 30 minutes (matches JWT)
+    refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days (matches JWT) - FIXED from 8 hours
+    absoluteSessionTimeout: 16 * 60 * 60, // 16 hours max session
+    inactivityTimeout: 2 * 60 * 60, // 2 hours inactivity = logout
   },
 
   // Extended sessions: For "remember me" functionality
   extended: {
-    accessTokenTTL: 30 * 60, // 30 minutes
-    refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days
-    absoluteSessionTimeout: 24 * 60 * 60, // 24 hours
-    inactivityTimeout: 4 * 60 * 60, // 4 hours
+    accessTokenTTL: 30 * 60, // 30 minutes (matches JWT)
+    refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days (matches JWT)
+    absoluteSessionTimeout: 24 * 60 * 60, // 24 hours max session
+    inactivityTimeout: 4 * 60 * 60, // 4 hours inactivity = logout
   },
 };
 
