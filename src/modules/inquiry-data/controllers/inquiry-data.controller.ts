@@ -598,12 +598,12 @@ async function runPaged(
   const countSql = `SELECT COUNT(*) AS cnt FROM (${stripTrailingOrderBy(rawSql)}) AS t`;
 
   const start = Date.now();
-  const [countRows]: any = await (sequelizeMonev2025 as any).query(countSql, { raw: true });
+  const [countRows]: any = await (sequelizeMonev2025 as any).query(countSql, { raw: true, timeout: 240000 });
   const totalCount = Number(countRows?.[0]?.cnt || 0);
 
   // Data page - PostgreSQL-optimized with consistent ordering
   const dataSql = `SELECT * FROM (${rawSql}) AS t ORDER BY (SELECT 1) LIMIT ${safePageSize} OFFSET ${offset}`;
-  const [rows, metadata]: any = await (sequelizeMonev2025 as any).query(dataSql, { raw: true, timeout: 60000 });
+  const [rows, metadata]: any = await (sequelizeMonev2025 as any).query(dataSql, { raw: true, timeout: 240000 });
   const executionTime = Date.now() - start;
 
   const data = Array.isArray(rows) ? rows : [];
@@ -618,7 +618,7 @@ async function runGrandTotals(rawSql: string, columns: string[]): Promise<Record
   if (cols.length === 0) return {};
   const selects = cols.map((c) => `SUM(COALESCE(t.${c}::numeric, 0)) AS ${c}`).join(", ");
   const totalsSql = `SELECT ${selects} FROM (${stripTrailingOrderBy(rawSql)}) AS t`;
-  const [rows]: any = await (sequelizeMonev2025 as any).query(totalsSql, { raw: true, timeout: 60000 });
+  const [rows]: any = await (sequelizeMonev2025 as any).query(totalsSql, { raw: true, timeout: 240000 });
   const row = Array.isArray(rows) && rows.length ? rows[0] : {};
   const totals: Record<string, number> = {};
   for (const key of cols as string[]) {
@@ -635,7 +635,7 @@ async function runWithCap(
 ): Promise<{ data: any[]; columns: string[]; executionTime: number }> {
   const finalSql = hasLimitClause(rawSql) ? rawSql : `${rawSql} LIMIT ${cap}`;
   const start = Date.now();
-  const [rows]: any = await (sequelizeMonev2025 as any).query(finalSql, { raw: true, timeout: 60000 });
+  const [rows]: any = await (sequelizeMonev2025 as any).query(finalSql, { raw: true, timeout: 240000 });
   const executionTime = Date.now() - start;
   const data = Array.isArray(rows) ? rows : [];
   const columns = data.length ? Object.keys(data[0]) : [];
