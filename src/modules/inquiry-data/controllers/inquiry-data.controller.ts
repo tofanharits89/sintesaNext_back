@@ -783,6 +783,11 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
       return res.status(200).send(csv);
     }
 
+    // Use lighter compression for JSON responses (large datasets)
+    // Reduce compression level from default 6 to 3 for faster processing
+    (req as any).headers = (req as any).headers || {};
+    (req as any).headers["x-compression-level"] = "3";
+
     if (format === "excel") {
       const result = await runWithCap(rawSql, MAX_DOWNLOAD_ROWS);
       return res.status(200).json({ success: true, ...result, format: "excel" });
