@@ -7,9 +7,10 @@ export class DauTransaksiRepository {
     const whereClauses: string[] = [];
     const replacements: Record<string, any> = {};
 
+    // Cast numeric values to strings since PostgreSQL columns are character type
     if (query.thang && Number.isFinite(query.thang)) {
       whereClauses.push("A.THANG = :thang");
-      replacements.thang = query.thang;
+      replacements.thang = String(query.thang);
     }
     if (query.kdkppn) {
       whereClauses.push("A.KDKPPN = :kppn");
@@ -21,28 +22,28 @@ export class DauTransaksiRepository {
     }
     if (query.bulan && Number.isFinite(query.bulan)) {
       whereClauses.push("A.BULAN = :bulan");
-      replacements.bulan = query.bulan;
+      replacements.bulan = String(query.bulan);
     }
 
     const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
     const sql = `
       SELECT
-        A.ID,
-        A.BULAN,
-        A.THANG,
-        A.NMBULAN,
-        A.KDKPPN,
-        D.NMKPPN,
-        A.KDPEMDA,
-        D.NMPEMDA,
-        D.ALOKASI AS ALOKASI,
-        SUM(B.NILAI) AS NILAI
+        A.ID as "ID",
+        TRIM(A.BULAN) as "BULAN",
+        TRIM(A.THANG) as "THANG",
+        A.NMBULAN as "NMBULAN",
+        TRIM(A.KDKPPN) as "KDKPPN",
+        D.NMKPPN as "NMKPPN",
+        TRIM(A.KDPEMDA) as "KDPEMDA",
+        D.NMPEMDA as "NMPEMDA",
+        D.ALOKASI as "ALOKASI",
+        SUM(B.NILAI) as "NILAI"
       FROM tkd25.M_TRANSAKSI A
-      LEFT JOIN tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA
-      LEFT JOIN tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA
+      LEFT JOIN tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA AND A.THANG = D.THANG
+      LEFT JOIN tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA AND A.THANG = B.THANG
       ${whereSql}
-      GROUP BY A.BULAN, A.KDKPPN, A.KDPEMDA
+      GROUP BY A.ID, A.BULAN, A.THANG, A.NMBULAN, A.KDKPPN, D.NMKPPN, A.KDPEMDA, D.NMPEMDA, D.ALOKASI
       ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA
     `;
 
@@ -54,12 +55,12 @@ export class DauTransaksiRepository {
       INSERT INTO tkd25.dau_detail_transaksi 
       (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
       VALUES 
-      (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, NOW())
-      ON DUPLICATE KEY UPDATE
-      jan = VALUES(jan), peb = VALUES(peb), mar = VALUES(mar), apr = VALUES(apr),
-      mei = VALUES(mei), jun = VALUES(jun), jul = VALUES(jul), ags = VALUES(ags),
-      sep = VALUES(sep), okt = VALUES(okt), nov = VALUES(nov), des = VALUES(des),
-      updated_at = NOW()
+      (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, DATE_TRUNC('second', NOW()))
+      ON CONFLICT (thang, kdkppn, kdpemda) DO UPDATE SET
+      jan = EXCLUDED.jan, peb = EXCLUDED.peb, mar = EXCLUDED.mar, apr = EXCLUDED.apr,
+      mei = EXCLUDED.mei, jun = EXCLUDED.jun, jul = EXCLUDED.jul, ags = EXCLUDED.ags,
+      sep = EXCLUDED.sep, okt = EXCLUDED.okt, nov = EXCLUDED.nov, des = EXCLUDED.des,
+      updated_at = DATE_TRUNC('second', NOW())
     `;
 
     const replacements = {
@@ -100,8 +101,8 @@ export class DauTransaksiRepository {
              potongan,
              salur
       FROM tkd25.rekap
-      WHERE CAST(kdpemda AS UNSIGNED) = CAST(:kdpemda AS UNSIGNED)
-        AND CAST(bulan AS UNSIGNED) = CAST(:bulan AS UNSIGNED)
+      WHERE kdpemda = :kdpemda
+        AND bulan = :bulan
     `;
 
     return await sequelizeTKD25.query(sql, {
