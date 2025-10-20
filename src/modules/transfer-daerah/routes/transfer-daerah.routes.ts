@@ -1,6 +1,49 @@
 import express from "express";
+import multer from "multer";
+import path from "path";
+import { fileURLToPath } from "url";
+import fs from "fs";
 import { authenticate } from '../../../middleware/auth.js';
 import { DauTransaksiController } from '../../../domains/transfer-daerah/controllers/DauTransaksiController.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Ensure uploads directory exists
+const uploadsDir = path.join(__dirname, '../../../uploads/kmk');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+// Configure multer for file uploads
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadsDir);
+  },
+  filename: (req, file, cb) => {
+    // Generate filename: file-kmk-YYYYMMDD-HHMMSS-XXXXXX.pdf
+    const now = new Date();
+    const date = now.toISOString().split('T')[0].replace(/-/g, ''); // YYYYMMDD
+    const time = now.toTimeString().split(' ')[0].replace(/:/g, ''); // HHMMSS
+    const random = Math.floor(Math.random() * 1000000).toString().padStart(6, '0'); // 6 random digits
+    const ext = path.extname(file.originalname);
+    cb(null, `file-kmk-${date}-${time}-${random}${ext}`);
+  }
+});
+
+const upload = multer({ 
+  storage: storage,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  fileFilter: (req, file, cb) => {
+    // Only accept PDF files
+    if (file.mimetype === 'application/pdf') {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF files are allowed'));
+    }
+  }
+});
+
 // Keep old imports for gradual migration
 import {
   getRefJenisOptions,
@@ -29,6 +72,18 @@ const dauController = new DauTransaksiController();
 
 router.use(authenticate);
 
+// Serve uploaded KMK files
+router.get("/dau/kmk/file/:filename", (req, res) => {
+  const filename = req.params.filename;
+  const filePath = path.join(uploadsDir, filename);
+  
+  if (fs.existsSync(filePath)) {
+    res.sendFile(filePath);
+  } else {
+    res.status(404).json({ success: false, message: "File not found" });
+  }
+});
+
 // NEW: Migrated endpoints
 router.get("/dau/transaksi", dauController.getDauTransaksi);
 router.post("/dau/transaksi", dauController.createDauDetailTransaksi);
@@ -43,7 +98,7 @@ router.get("/dau/ref/dasar-pemotongan", getRefDasarPemotonganByKriteria);
 router.get("/dau/ref/kode-akun", getRefKodeAkunOptions);
 router.get("/dau/kmk", getKmkDauList);
 router.delete("/dau/kmk/:id", deleteKmkDau);
-router.post("/dau/kmk", createKmkDau);
+router.post("/dau/kmk", upload.single('file'), createKmkDau);
 
 // Restored: KMK Penundaan / Pencabutan / Options
 router.get("/dau/kmk/penundaan", getKmkPenundaanList);

@@ -37,6 +37,10 @@ interface DauDetailTransaksiBody {
 interface KmkBody {
   no_kmk: string;
   thang: string;
+  tgl_kmk?: string;
+  jenis?: string;
+  kriteria?: string;
+  uraian?: string;
   kdkppn?: string;
   kdpemda?: string;
   jan?: number;
@@ -51,6 +55,13 @@ interface KmkBody {
   okt?: number;
   nov?: number;
   des?: number;
+  // Jenis 3 (Cabut Penundaan) specific fields
+  thangcabut?: string;
+  no_kmkcabut?: string;
+  tglcabut?: string;
+  uraiancabut?: string;
+  status_cabut?: string;
+  no_kmk_penundaan?: string;
 }
 
 /**
@@ -75,10 +86,11 @@ export const getDauTransaksi = async (
 
     const whereClauses: string[] = [];
     const replacements: Record<string, any> = {};
-    if (Number.isFinite(thang)) { whereClauses.push("A.THANG = :thang"); replacements.thang = thang; }
+    // Cast numeric values to strings since PostgreSQL columns are character type
+    if (Number.isFinite(thang)) { whereClauses.push("A.THANG = :thang"); replacements.thang = String(thang); }
     if (kppn) { whereClauses.push("A.KDKPPN = :kppn"); replacements.kppn = kppn; }
     if (kabkota) { whereClauses.push("A.KDPEMDA = :kabkota"); replacements.kabkota = kabkota; }
-    if (Number.isFinite(bulan)) { whereClauses.push("A.BULAN = :bulan"); replacements.bulan = bulan; }
+    if (Number.isFinite(bulan)) { whereClauses.push("A.BULAN = :bulan"); replacements.bulan = String(bulan); }
     const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
     const sql = `
@@ -97,7 +109,7 @@ export const getDauTransaksi = async (
       LEFT JOIN tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA
       LEFT JOIN tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA
       ${whereSql}
-      GROUP BY A.BULAN, A.KDKPPN, A.KDPEMDA
+      GROUP BY A.ID, A.BULAN, A.THANG, A.NMBULAN, A.KDKPPN, D.NMKPPN, A.KDPEMDA, D.NMPEMDA, D.ALOKASI
       ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA
     `;
 
@@ -416,7 +428,7 @@ export const getRefDasarPemotonganByKriteria = async (
       SELECT jenis, kriteria, no_kmk
       FROM tkd25.ref_kmk_dau
       WHERE kriteria = :kriteria
-      GROUP BY no_kmk
+      GROUP BY jenis, kriteria, no_kmk
       ORDER BY no_kmk DESC
     `;
 
@@ -460,9 +472,9 @@ export const getKmkDauList = async (
              a.thang,
              a.no_kmk,
              a.tgl_kmk,
-             MONTH(a.tgl_kmk) AS bulan,
+             EXTRACT(MONTH FROM a.tgl_kmk) AS bulan,
              a.uraian,
-             a.filekmk,
+             TRIM(a.filekmk) AS filekmk,
              a.no_kmkcabut,
              a.tglcabut,
              a.jenis,
@@ -478,8 +490,8 @@ export const getKmkDauList = async (
         SELECT c.id, c.id_kriteria, c.nm_kriteria AS nm_kriteria FROM tkd25.ref_kmk_dau_kriteria c
       ) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
       ${year ? "WHERE a.thang = :year" : ""}
-      GROUP BY a.no_kmk
-      ORDER BY a.createdAt DESC
+      GROUP BY a.id, a.thang, a.no_kmk, a.tgl_kmk, a.uraian, a.filekmk, a.no_kmkcabut, a.tglcabut, a.jenis, nmjenis, a.kriteria, nm_kriteria, a.status_cabut
+      ORDER BY a.tgl_kmk DESC, a.id DESC
     `;
 
     logger.info("Executing KMK DAU list query", { year });
@@ -490,7 +502,14 @@ export const getKmkDauList = async (
     });
 
     cache.set(cacheKey, rows);
-    return res.json({ success: true, data: rows });
+    
+    // Set cache-control headers to prevent browser caching
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('X-Timestamp', Date.now().toString());
+    
+    return res.json({ success: true, data: rows, timestamp: Date.now() });
   } catch (error: any) {
     logger.error(`Error fetching KMK DAU list: ${error.message}`, {
       stack: error.stack,
@@ -509,33 +528,29 @@ export const deleteKmkDau = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const { no_kmk, thang } = req.body as {
-      no_kmk?: string;
-      thang?: string;
-    };
+    const { id } = req.params;
 
-    if (!no_kmk || !thang) {
+    if (!id) {
       return res.status(400).json({
         success: false,
-        message: "no_kmk and thang are required",
+        message: "id is required",
       });
     }
 
     const sql = `
       DELETE FROM tkd25.ref_kmk_dau 
-      WHERE TRIM(no_kmk) = :no_kmk AND thang = :thang
+      WHERE id = :id
     `;
 
-    logger.info("Executing delete KMK DAU query", { no_kmk, thang });
+    logger.info("Executing delete KMK DAU query", { id });
 
     await sequelizeTKD25.query(sql, {
       type: QueryTypes.DELETE,
-      replacements: { no_kmk, thang },
+      replacements: { id },
     });
 
-    // Clear related cache
-    const cachePattern = `kmk_dau_${no_kmk}_${thang}`;
-    cache.del(cachePattern);
+    // Clear all KMK DAU cache
+    cache.flushAll();
 
     return res.json({
       success: true,
@@ -559,9 +574,11 @@ export const createKmkDau = async (
   res: Response
 ): Promise<Response> => {
   try {
+    // Handle both JSON and FormData (multipart)
     const data = req.body as KmkBody;
 
-    if (!data.no_kmk || !data.thang) {
+    if (!data || !data.no_kmk || !data.thang) {
+      logger.error("Missing required fields", { body: req.body, contentType: req.headers['content-type'] });
       return res.status(400).json({
         success: false,
         message: "no_kmk and thang are required",
@@ -570,33 +587,26 @@ export const createKmkDau = async (
 
     const sql = `
       INSERT INTO tkd25.ref_kmk_dau 
-      (no_kmk, thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
+      (id, no_kmk, thang, tgl_kmk, jenis, kriteria, uraian, kdkppn, kdpemda, filekmk, thangcabut, no_kmkcabut, tglcabut, uraiancabut, status_cabut, "createdAt", "updatedAt")
       VALUES 
-      (:no_kmk, :thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, NOW())
-      ON DUPLICATE KEY UPDATE
-      jan = VALUES(jan), peb = VALUES(peb), mar = VALUES(mar), apr = VALUES(apr),
-      mei = VALUES(mei), jun = VALUES(jun), jul = VALUES(jul), ags = VALUES(ags),
-      sep = VALUES(sep), okt = VALUES(okt), nov = VALUES(nov), des = VALUES(des),
-      updated_at = NOW()
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM tkd25.ref_kmk_dau), :no_kmk, :thang, :tgl_kmk, :jenis, :kriteria, :uraian, :kdkppn, :kdpemda, :filekmk, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, :status_cabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
       no_kmk: data.no_kmk,
       thang: data.thang,
+      tgl_kmk: data.tgl_kmk || null,
+      jenis: data.jenis || null,
+      kriteria: data.kriteria || null,
+      uraian: data.uraian || null,
       kdkppn: data.kdkppn || null,
       kdpemda: data.kdpemda || null,
-      jan: (data.jan || 0) * 1000000,
-      peb: (data.peb || 0) * 1000000,
-      mar: (data.mar || 0) * 1000000,
-      apr: (data.apr || 0) * 1000000,
-      mei: (data.mei || 0) * 1000000,
-      jun: (data.jun || 0) * 1000000,
-      jul: (data.jul || 0) * 1000000,
-      ags: (data.ags || 0) * 1000000,
-      sep: (data.sep || 0) * 1000000,
-      okt: (data.okt || 0) * 1000000,
-      nov: (data.nov || 0) * 1000000,
-      des: (data.des || 0) * 1000000,
+      filekmk: (req as any).file?.filename || null,
+      thangcabut: data.thangcabut || null,
+      no_kmkcabut: data.no_kmkcabut || null,
+      tglcabut: data.tglcabut || null,
+      uraiancabut: data.uraiancabut || null,
+      status_cabut: data.status_cabut || null,
     };
 
     logger.info("Creating KMK DAU", replacements);
@@ -671,7 +681,7 @@ export const getDauPenundaanCabutByPemda = async (
       LEFT OUTER JOIN (
         SELECT d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
         FROM tkd25.ref_kmk_pencabutan d
-        GROUP BY d.jenis, d.kriteria, d.kdkppn, d.kdpemda, d.kmk_tunda
+        GROUP BY d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
       ) d ON a.jenis = d.jenis AND a.kriteria = d.kriteria AND a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda AND a.no_kmk = d.kmk_tunda
       WHERE a.kdpemda = :kdpemda
       ORDER BY a.no_kmk
@@ -772,44 +782,28 @@ export const createKmkCabut = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const data = req.body as KmkBody;
+    const data = req.body as any;
 
-    if (!data.no_kmk || !data.thang) {
+    if (!data.no_kmk || !data.thangcabut) {
       return res.status(400).json({
         success: false,
-        message: "no_kmk and thang are required",
+        message: "no_kmk (kmktunda) and thangcabut are required",
       });
     }
 
     const sql = `
       INSERT INTO tkd25.ref_kmk_cabut 
-      (no_kmk, thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
+      (id, kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut, "createdAt", "updatedAt")
       VALUES 
-      (:no_kmk, :thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, NOW())
-      ON DUPLICATE KEY UPDATE
-      jan = VALUES(jan), peb = VALUES(peb), mar = VALUES(mar), apr = VALUES(apr),
-      mei = VALUES(mei), jun = VALUES(jun), jul = VALUES(jul), ags = VALUES(ags),
-      sep = VALUES(sep), okt = VALUES(okt), nov = VALUES(nov), des = VALUES(des),
-      updated_at = NOW()
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM tkd25.ref_kmk_cabut), :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
-      no_kmk: data.no_kmk,
-      thang: data.thang,
-      kdkppn: data.kdkppn || null,
-      kdpemda: data.kdpemda || null,
-      jan: (data.jan || 0) * 1000000,
-      peb: (data.peb || 0) * 1000000,
-      mar: (data.mar || 0) * 1000000,
-      apr: (data.apr || 0) * 1000000,
-      mei: (data.mei || 0) * 1000000,
-      jun: (data.jun || 0) * 1000000,
-      jul: (data.jul || 0) * 1000000,
-      ags: (data.ags || 0) * 1000000,
-      sep: (data.sep || 0) * 1000000,
-      okt: (data.okt || 0) * 1000000,
-      nov: (data.nov || 0) * 1000000,
-      des: (data.des || 0) * 1000000,
+      kmktunda: data.no_kmk,
+      thangcabut: data.thangcabut,
+      no_kmkcabut: data.no_kmkcabut || null,
+      tglcabut: data.tglcabut || null,
+      uraiancabut: data.uraiancabut || null,
     };
 
     logger.info("Creating KMK Cabut", replacements);
@@ -850,18 +844,27 @@ export const getDasarPenundaanOptions = async (
       return res.json({ success: true, data: cached });
     }
 
-    // Return distinct list of no_kmk values available for penundaan (aligns with frontend expectations)
+    // Return list of penundaan KMK from ref_kmk_dau (jenis='2') with details for cancellation
     const sql = `
-      SELECT DISTINCT 
-        TRIM(no_kmk) AS no_kmk
-      FROM tkd25.ref_kmk_penundaan
-      ORDER BY TRIM(no_kmk)
+      SELECT DISTINCT ON (TRIM(no_kmk))
+        TRIM(no_kmk) AS no_kmk,
+        tgl_kmk,
+        jenis,
+        kriteria,
+        uraian
+      FROM tkd25.ref_kmk_dau
+      WHERE jenis = '2'
+      ORDER BY TRIM(no_kmk), tgl_kmk DESC
     `;
 
-    logger.info("Executing dasar penundaan options query (no_kmk list)");
+    logger.info("Executing dasar penundaan options query");
 
     const rows = await sequelizeTKD25.query(sql, {
       type: QueryTypes.SELECT,
+    });
+
+    logger.info(`Dasar penundaan options returned ${rows.length} rows`, { 
+      sample: rows.length > 0 ? rows[0] : null 
     });
 
     cache.set(cacheKey, rows, 3600); // Cache for 1 hour
@@ -890,36 +893,21 @@ export const getDasarPencabutanOptions = async (
       return res.json({ success: true, data: cached });
     }
 
-    logger.info("Executing Dasar Pencabutan options query (attempt no_kmk column)");
-    let rows: any[] = [];
-    try {
-      const sqlNoKmk = `
-        SELECT
-          a.no_kmk AS kmktunda,
-          a.no_kmkcabut,
-          a.tglcabut,
-          a.uraiancabut,
-          a.thangcabut
-        FROM tkd25.ref_kmk_cabut a
-        WHERE a.no_kmkcabut IS NOT NULL AND TRIM(a.no_kmkcabut) <> ''
-        ORDER BY a.id DESC
-      `;
-      rows = await sequelizeTKD25.query(sqlNoKmk, { type: QueryTypes.SELECT });
-    } catch (err1: any) {
-      logger.warn("Dasar Pencabutan query failed with no_kmk column, retrying kmktunda", { error: err1?.message });
-      const sqlKmktunda = `
-        SELECT
-          a.kmktunda AS kmktunda,
-          a.no_kmkcabut,
-          a.tglcabut,
-          a.uraiancabut,
-          a.thangcabut
-        FROM tkd25.ref_kmk_cabut a
-        WHERE a.no_kmkcabut IS NOT NULL AND TRIM(a.no_kmkcabut) <> ''
-        ORDER BY a.id DESC
-      `;
-      rows = await sequelizeTKD25.query(sqlKmktunda, { type: QueryTypes.SELECT });
-    }
+    logger.info("Executing Dasar Pencabutan options query");
+    
+    const sql = `
+      SELECT
+        a.kmktunda,
+        a.no_kmkcabut,
+        a.tglcabut,
+        a.uraiancabut,
+        a.thangcabut
+      FROM tkd25.ref_kmk_cabut a
+      WHERE a.no_kmkcabut IS NOT NULL AND TRIM(a.no_kmkcabut) <> ''
+      ORDER BY a.id DESC
+    `;
+    
+    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT });
 
     cache.set(cacheKey, rows, 3600);
     return res.json({ success: true, data: rows });
@@ -1274,7 +1262,7 @@ export const getKmkPencabutanByNoKmk = async (
       LEFT OUTER JOIN (SELECT c.id_kriteria, c.nm_kriteria FROM tkd25.ref_kmk_dau_kriteria c) c ON a.kriteria = c.id_kriteria
       LEFT OUTER JOIN (SELECT d.kdkppn, d.kdpemda, d.nmkppn, d.nmpemda FROM tkd25.alokasi_bulanan d) d ON a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda
       WHERE a.kdkppn IS NOT NULL AND TRIM(a.no_kmk) = :no_kmk
-      GROUP BY a.no_kmk, a.kdkppn, a.kdpemda
+      GROUP BY a.id, a.no_kmk, a.kdkppn, a.kdpemda, a.thang, a.tgl_kmk, a.uraian, a.filekmk, a.jenis, a.kriteria, a.no_kmkcabut, a.tglcabut, c.nm_kriteria, b.nmjenis, d.nmkppn, d.nmpemda
       ORDER BY a.id DESC
     `;
 
