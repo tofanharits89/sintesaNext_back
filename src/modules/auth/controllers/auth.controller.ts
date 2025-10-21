@@ -301,6 +301,23 @@ export const login = async (req: Request, res: Response) => {
 
     logger.debug("Login response built", { userId: user.id, role: user.role });
 
+    // Optional: notify admin rooms about login without blocking response
+    try {
+      const { getSocketInstance } = await import("../../../socket/index.js");
+      const io = getSocketInstance?.();
+      if (io) {
+        const xff = (req.headers["x-forwarded-for"] as string) || "";
+        const location = (Array.isArray(xff) ? xff[0] : xff.split(",")[0]) || req.ip;
+        io.to("role:super_admin").to("role:co_admin").emit("user:login", {
+          user: userResponse,
+          loginAt: new Date().toISOString(),
+          location,
+        });
+      }
+    } catch (e) {
+      logger.debug("Login socket notify skipped:", (e as any)?.message);
+    }
+
     return sendSuccess(
       res,
       {

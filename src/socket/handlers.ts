@@ -166,7 +166,7 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
   setupMessageHandlers(socket, io);
 
   // Notify others about user online presence (optional)
-  socket.broadcast.emit("user:online", {
+  io.emit("user:online", {
     user: user,
     socketId: socket.id,
     connectedAt: (socket as any)._connectedAt,
