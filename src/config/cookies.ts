@@ -143,11 +143,20 @@ export class CookieManager {
   static clearCSRFSession(res: any): void {
     try {
       const clearOptions = { ...getClearOptions(), httpOnly: true };
+      
+      // Primary clear - no domain (matches how cookies were set)
       res.clearCookie(COOKIE_NAMES.CSRF_SESSION, clearOptions);
 
-      const hostname = process.env.COOKIE_DOMAIN || "localhost";
-      res.clearCookie(COOKIE_NAMES.CSRF_SESSION, { ...clearOptions, domain: hostname });
-      res.clearCookie(COOKIE_NAMES.CSRF_SESSION, { ...clearOptions, domain: `.${hostname}` });
+      // Fallback: Try with explicit domain if COOKIE_DOMAIN is set
+      const cookieDomain = process.env.COOKIE_DOMAIN;
+      if (cookieDomain) {
+        res.clearCookie(COOKIE_NAMES.CSRF_SESSION, { ...clearOptions, domain: cookieDomain });
+        
+        // Also try with leading dot for subdomain support
+        if (!cookieDomain.startsWith('.')) {
+          res.clearCookie(COOKIE_NAMES.CSRF_SESSION, { ...clearOptions, domain: `.${cookieDomain}` });
+        }
+      }
     } catch (error) {
       logger.error("Failed to clear CSRF session cookie:", error);
     }
@@ -155,25 +164,33 @@ export class CookieManager {
 
   /**
    * Clear all authentication cookies
+   * CRITICAL: Must match the exact settings used when cookies were set
    */
   static clearAuthCookies(res: any): void {
     try {
       const clearOptions = getClearOptions();
       const csrfClearOptions = { ...clearOptions, httpOnly: false };
 
+      // Primary clear - no domain (matches how cookies were set)
       res.clearCookie(COOKIE_NAMES.ACCESS, clearOptions);
       res.clearCookie(COOKIE_NAMES.REFRESH, clearOptions);
       res.clearCookie(COOKIE_NAMES.CSRF, csrfClearOptions);
       CookieManager.clearCSRFSession(res);
 
-      // Also try with domain variations
-      const hostname = process.env.COOKIE_DOMAIN || "localhost";
-      res.clearCookie(COOKIE_NAMES.ACCESS, { ...clearOptions, domain: hostname });
-      res.clearCookie(COOKIE_NAMES.REFRESH, { ...clearOptions, domain: hostname });
-      res.clearCookie(COOKIE_NAMES.CSRF, { ...csrfClearOptions, domain: hostname });
-      res.clearCookie(COOKIE_NAMES.ACCESS, { ...clearOptions, domain: `.${hostname}` });
-      res.clearCookie(COOKIE_NAMES.REFRESH, { ...clearOptions, domain: `.${hostname}` });
-      res.clearCookie(COOKIE_NAMES.CSRF, { ...csrfClearOptions, domain: `.${hostname}` });
+      // Fallback: Try with explicit domain if COOKIE_DOMAIN is set
+      const cookieDomain = process.env.COOKIE_DOMAIN;
+      if (cookieDomain) {
+        res.clearCookie(COOKIE_NAMES.ACCESS, { ...clearOptions, domain: cookieDomain });
+        res.clearCookie(COOKIE_NAMES.REFRESH, { ...clearOptions, domain: cookieDomain });
+        res.clearCookie(COOKIE_NAMES.CSRF, { ...csrfClearOptions, domain: cookieDomain });
+        
+        // Also try with leading dot for subdomain support
+        if (!cookieDomain.startsWith('.')) {
+          res.clearCookie(COOKIE_NAMES.ACCESS, { ...clearOptions, domain: `.${cookieDomain}` });
+          res.clearCookie(COOKIE_NAMES.REFRESH, { ...clearOptions, domain: `.${cookieDomain}` });
+          res.clearCookie(COOKIE_NAMES.CSRF, { ...csrfClearOptions, domain: `.${cookieDomain}` });
+        }
+      }
       
       logger.info("Auth cookies cleared successfully");
     } catch (error) {
