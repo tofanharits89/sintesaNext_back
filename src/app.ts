@@ -21,6 +21,7 @@ import { createUnifiedCsrfMiddleware } from "./middleware/unifiedCsrf.js";
 import { applyCoreMiddleware } from "./setup/applyCoreMiddleware.js";
 import { registerHealthEndpoints } from "./setup/registerHealthEndpoints.js";
 import { registerApiRoutes } from "./setup/registerApiRoutes.js";
+import { initializeMonitoring } from "./setup/initializeMonitoring.js";
 
 // Note: dotenv is loaded in server.ts before this module is imported
 
@@ -60,7 +61,7 @@ function createApp(
       if (typeof res.getHeader === "function" && res.getHeader("x-no-compression")) {
         return false;
       }
-      
+
       // Use lighter compression for inquiry data endpoints (large JSON responses)
       if (req?.headers?.["x-compression-level"]) {
         const customLevel = parseInt(req.headers["x-compression-level"], 10);
@@ -69,7 +70,7 @@ function createApp(
           (compressionOptions as any).level = customLevel;
         }
       }
-      
+
       // Use compression filter function
       return (compression as any).filter(req, res);
     },
@@ -162,6 +163,14 @@ function createApp(
     redisCacheMiddleware,
     csrfProtection,
   });
+
+  // Initialize monitoring system (after routes are registered)
+  // Run asynchronously to not block app startup
+  setTimeout(() => {
+    initializeMonitoring(app).catch((error) => {
+      console.error("Failed to initialize monitoring system:", error);
+    });
+  }, 1000); // Delay by 1 second to ensure app is fully started
 
   // Allow caller to inject late middleware (e.g., CSP additions)
   if (typeof append === "function") {
