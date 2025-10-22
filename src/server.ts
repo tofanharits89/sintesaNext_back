@@ -16,6 +16,7 @@ import { createServer as createNetServer } from "net";
 
 // Import configurations
 import logger from "./config/logger.js";
+import { config } from "./config/index.js";
 import { createApp } from "./app.js";
 import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
 import { testConnectionMonev2025 } from "./config/sequelizeMonev2025.js";
@@ -87,18 +88,15 @@ const app = createApp(
 
 const server = createServer(app);
 
-// Configuration
-const PORT: number = Number(process.env.PORT) || 88;
-const API_PREFIX = process.env.API_PREFIX || "/api/v1";
-const NODE_ENV = process.env.NODE_ENV || "development";
+// Configuration (centralized)
+const PORT: number = config.app.port;
+const API_PREFIX = config.app.apiPrefix;
+const NODE_ENV = config.app.env;
 
-// Derive a concrete allowlist array for Socket.IO from env/config
+// Derive a concrete allowlist array for Socket.IO from centralized config
 // Build allowed origins list with support for private network IPs
 const baseOrigins = [
-  ...((process.env.CORS_ALLOWLIST || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)),
+  ...config.cors.origins,
   ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
   ...(process.env.FRONTEND_URL_ALT ? [process.env.FRONTEND_URL_ALT] : []),
   // Local dev defaults

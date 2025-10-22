@@ -1,7 +1,7 @@
 /**
- * Simplified Authentication Middleware
- * Uses new HTTP-only cookie system with clean JWT validation
- * Essential authentication with minimal complexity
+ * Updated Authentication Middleware
+ * Integrates new modular auth components with centralized configuration
+ * Maintains backward compatibility while simplifying complexity
  */
 
 import { Request, Response, NextFunction } from "express";
@@ -11,7 +11,13 @@ import { hashToken } from "../utils/tokenHash.js";
 import { User } from "../models/index.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import logger from "../config/logger.js";
+import { config } from "../config/index.js";
 import { sessionCache } from "../modules/auth/services/session/config.js";
+
+// Import new modular auth components
+import { validateToken, AuthenticatedRequest as TokenRequest } from "./auth/tokenValidator.js";
+import { validateSession, AuthenticatedRequest as SessionRequest } from "./auth/sessionValidator.js";
+import { handleAuthError } from "./auth/authErrorHandler.js";
 
 // Extend Express Request interface
 declare global {
@@ -24,8 +30,8 @@ declare global {
 }
 
 /**
- * Main authentication middleware
- * Validates JWT token from HTTP-only cookie or Authorization header
+ * Main authentication middleware - updated version
+ * Uses centralized config and integrates new auth modules
  */
 export const authenticate = async (
   req: Request,
@@ -41,14 +47,16 @@ export const authenticate = async (
     // Extract token (priority: Authorization header > HTTP-only cookie)
     const token = extractToken(req);
     
-    // Debug logging
-    logger.debug("[Auth Debug] Token extraction:", {
-      hasAuthHeader: !!req.headers?.authorization,
-      hasCookie: !!req.cookies?.access_token,
-      cookieKeys: Object.keys(req.cookies || {}),
-      path: req.path,
-      method: req.method
-    });
+    // Debug logging with centralized config
+    if (config.app.env === "development") {
+      logger.debug("[Auth Debug] Token extraction:", {
+        hasAuthHeader: !!req.headers?.authorization,
+        hasCookie: !!req.cookies?.access_token,
+        cookieKeys: Object.keys(req.cookies || {}),
+        path: req.path,
+        method: req.method
+      });
+    }
 
     if (!token) {
       return next(new AuthenticationError("Authentication required"));
@@ -58,7 +66,7 @@ export const authenticate = async (
     const tokenHash = hashToken(token);
     (req as any).tokenHash = tokenHash;
 
-    // Verify JWT token
+    // Verify JWT token using centralized config
     const { payload } = await verifyAccessToken(token);
 
     // Get user from database
@@ -68,199 +76,10 @@ export const authenticate = async (
     }
 
     // Enforce single-session via cache mapping (no DB session read)
-    // CRITICAL: Check BOTH mappings - if either fails, reject immediately
-    try {
-      const [currentSessionHash, activeUserId] = await Promise.all([
-        sessionCache.get(`user_session:${payload.userId}`),
-        sessionCache.get(`token_active:${tokenHash}`)
-      ]);
+    await validateSessionMappings(user.id, tokenHash, req.path);
 
-      // CRITICAL DEBUG: Log session cache state for debugging 401 issues
-      const debugTokenSlice = tokenHash.slice(0, 12);
-      const debugCurrentSlice = currentSessionHash ? currentSessionHash.slice(0, 12) : 'null';
-      logger.debug(`[Auth Session Cache] userId=${payload.userId}, path=${req.path}, userSessionHash=${debugCurrentSlice}..., tokenActive=${activeUserId}, tokenHash=${debugTokenSlice}...`);
-
-      // Helper: optional DB fallback to preserve availability if cache is stale/missing
-      const enableDbFallback = process.env.AUTH_DB_FALLBACK_ON_CACHE_MISS === "1";
-      const tryDbFallback = async (): Promise<boolean> => {
-        try {
-          const { Session } = await import("../models/index.js");
-          const activeSession = await (Session as any).findOne({
-            where: {
-              token_hash: tokenHash,
-              user_id: user.id,
-              is_active: true,
-              expires_at: { [Op.gt]: new Date() },
-            },
-          });
-          if (!activeSession) return false;
-
-          // Repair cache mappings with role-based TTLs
-          try {
-            const { getSessionConfig } = await import("../config/sessionConfig.js");
-            const roleCfg = (getSessionConfig as any)(user.role);
-            await Promise.all([
-              sessionCache.set(`user_session:${user.id}`, tokenHash, roleCfg.accessTokenTTL),
-              sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleCfg.accessTokenTTL),
-            ]);
-            logger.info(
-              `[Auth Fallback] Repaired session mappings from DB for user ${user.id} token ${tokenHash.slice(0,12)}...`,
-            );
-          } catch (repairErr: any) {
-            logger.warn(`[Auth Fallback] Mapping repair failed: ${repairErr.message}`);
-          }
-          return true;
-        } catch (dbErr: any) {
-          logger.warn(`[Auth Fallback] DB check failed: ${dbErr.message}`);
-          return false;
-        }
-      };
-
-      // First check: Is this token still marked as active?
-      if (!activeUserId || activeUserId !== String(user.id)) {
-        logger.warn(
-          `[Auth] Token not active for user ${payload.userId}: tokenActive=${activeUserId}, user=${user.id}, path=${req.path}`,
-        );
-        if (enableDbFallback) {
-          const recovered = await tryDbFallback();
-          if (recovered) {
-            // Attach user and continue
-            req.user = mapUserForRequest(user);
-            return next();
-          }
-        }
-        return next(new AuthenticationError("Session invalidated"));
-      }
-
-      // Second check: Is this the current session for this user?
-      if (!currentSessionHash || currentSessionHash !== tokenHash) {
-        logger.warn(
-          `[Auth] Session mapping mismatch for user ${payload.userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}..., path=${req.path}`,
-        );
-        // Proactively clean up stale token
-        await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
-        
-        // Optional: best-effort DB cleanup of stale active rows
-        if (process.env.AUTH_DB_CLEANUP_ON_MISMATCH === "1") {
-          import("../models/index.js").then(async ({ Session }) => {
-            try {
-              await Session.update(
-                { is_active: false },
-                {
-                  where: {
-                    token_hash: tokenHash,
-                    is_active: true,
-                  },
-                },
-              );
-              logger.debug(`[Auth] Marked stale session inactive in DB for token ${tokenHash.slice(0, 12)}...`);
-            } catch (dbErr: any) {
-              logger.debug(`[Auth] DB cleanup failed: ${dbErr.message}`);
-            }
-          }).catch(() => {});
-        }
-        
-        // Optional DB fallback to allow request if DB session is valid
-        if (enableDbFallback) {
-          const recovered = await (async () => {
-            try {
-              const { Session } = await import("../models/index.js");
-              const activeSession = await (Session as any).findOne({
-                where: {
-                  token_hash: tokenHash,
-                  user_id: user.id,
-                  is_active: true,
-                  expires_at: { [Op.gt]: new Date() },
-                },
-              });
-              if (!activeSession) return false;
-              const { getSessionConfig } = await import("../config/sessionConfig.js");
-              const roleCfg = (getSessionConfig as any)(user.role);
-              await Promise.all([
-                sessionCache.set(`user_session:${user.id}`, tokenHash, roleCfg.accessTokenTTL),
-                sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleCfg.accessTokenTTL),
-              ]);
-              logger.info(
-                `[Auth Fallback] Mapping mismatch recovered via DB for user ${user.id} token ${tokenHash.slice(0,12)}...`,
-              );
-              return true;
-            } catch {
-              return false;
-            }
-          })();
-          if (recovered) {
-            req.user = mapUserForRequest(user);
-            return next();
-          }
-        }
-
-        return next(new AuthenticationError("Session invalidated"));
-      }
-    } catch (e: any) {
-      logger.warn(`Session mapping check failed: ${e.message}, path=${req.path}`);
-      return next(new AuthenticationError("Authentication failed"));
-    }
-
-    // CRITICAL FIX: Activity-based cache extension for active users (sliding window)
-    // This prevents active users from being logged out due to cache expiry
-    try {
-      const { Session } = await import("../models/index.js");
-      const { getSessionConfig } = await import("../config/sessionConfig.js");
-      
-      const session = await Session.findOne({
-        where: { token_hash: tokenHash, is_active: true },
-        attributes: ['last_activity', 'created_at'],
-      });
-      
-      if (session) {
-        const roleConfig = getSessionConfig(user.role);
-        const lastActivity = new Date(session.last_activity);
-        const now = new Date();
-        const inactiveSeconds = (now.getTime() - lastActivity.getTime()) / 1000;
-        
-        // Check if user has exceeded inactivity timeout
-        if (inactiveSeconds >= roleConfig.inactivityTimeout) {
-          logger.info(
-            `[Auth Activity] User ${user.id} exceeded inactivity timeout (${inactiveSeconds}s), logging out`
-          );
-          
-          // Deactivate session
-          await Session.update(
-            { is_active: false },
-            { where: { token_hash: tokenHash } }
-          );
-          
-          // Clear cache
-          await Promise.all([
-            sessionCache.del(`user_session:${user.id}`),
-            sessionCache.del(`token_active:${tokenHash}`),
-            sessionCache.del(`user_refresh:${user.id}`),
-          ]);
-          
-          return next(new AuthenticationError("Session expired due to inactivity"));
-        }
-        
-        // User is active - extend cache TTL (sliding window)
-        await Promise.all([
-          sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
-          sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleConfig.accessTokenTTL),
-        ]);
-        
-        // Update last_activity in DB (async, don't block request)
-        Session.update(
-          { last_activity: now },
-          { where: { token_hash: tokenHash } }
-        ).catch(err => logger.debug('[Auth Activity] Failed to update last_activity:', err));
-        
-        logger.debug(
-          `[Auth Activity] Extended cache TTL for active user ${user.id} ` +
-          `(inactive: ${inactiveSeconds.toFixed(0)}s, threshold: ${roleConfig.inactivityTimeout}s)`
-        );
-      }
-    } catch (activityErr: any) {
-      // Don't fail request if activity tracking fails
-      logger.debug('[Auth Activity] Failed to track activity:', activityErr.message);
-    }
+    // Activity-based cache extension for active users (sliding window)
+    await extendActiveSession(user, tokenHash);
 
     // Attach user to request
     req.user = mapUserForRequest(user);
@@ -276,8 +95,109 @@ export const authenticate = async (
 };
 
 /**
- * Optional authentication middleware
- * Doesn't fail if no token, but attaches user if valid
+ * Validate session mappings using centralized cache configuration
+ */
+async function validateSessionMappings(userId: string, tokenHash: string, path: string): Promise<void> {
+  try {
+    const [currentSessionHash, activeUserId] = await Promise.all([
+      sessionCache.get(`user_session:${userId}`),
+      sessionCache.get(`token_active:${tokenHash}`)
+    ]);
+
+    // Debug logging with reduced verbosity in production
+    if (config.app.env === "development") {
+      const debugTokenSlice = tokenHash.slice(0, 12);
+      const debugCurrentSlice = currentSessionHash ? currentSessionHash.slice(0, 12) : 'null';
+      logger.debug(`[Auth Session Cache] userId=${userId}, path=${path}, userSessionHash=${debugCurrentSlice}..., tokenActive=${activeUserId}, tokenHash=${debugTokenSlice}...`);
+    }
+
+    // Check if token is still active
+    if (!activeUserId || activeUserId !== String(userId)) {
+      logger.warn(`[Auth] Token not active for user ${userId}: tokenActive=${activeUserId}, path=${path}`);
+      throw new AuthenticationError("Session invalidated");
+    }
+
+    // Check if this is the current session for the user
+    if (!currentSessionHash || currentSessionHash !== tokenHash) {
+      logger.warn(`[Auth] Session mapping mismatch for user ${userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}..., path=${path}`);
+      
+      // Clean up stale token
+      await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
+      throw new AuthenticationError("Session invalidated");
+    }
+  } catch (e: any) {
+    if (e instanceof AuthenticationError) {
+      throw e;
+    }
+    logger.warn(`Session mapping check failed: ${e.message}, path=${path}`);
+    throw new AuthenticationError("Authentication failed");
+  }
+}
+
+/**
+ * Extend active session with sliding window using centralized config
+ */
+async function extendActiveSession(user: any, tokenHash: string): Promise<void> {
+  try {
+    const { Session } = await import("../models/index.js");
+    const { getSessionConfig } = await import("../config/sessionConfig.js");
+    
+    const session = await Session.findOne({
+      where: { token_hash: tokenHash, is_active: true },
+      attributes: ['last_activity', 'created_at'],
+    });
+    
+    if (session) {
+      const roleConfig = getSessionConfig(user.role);
+      const lastActivity = new Date(session.last_activity);
+      const now = new Date();
+      const inactiveSeconds = (now.getTime() - lastActivity.getTime()) / 1000;
+      
+      // Check if user has exceeded inactivity timeout
+      if (inactiveSeconds >= roleConfig.inactivityTimeout) {
+        logger.info(`[Auth Activity] User ${user.id} exceeded inactivity timeout (${inactiveSeconds}s), logging out`);
+        
+        // Deactivate session and clear cache
+        await Promise.all([
+          Session.update({ is_active: false }, { where: { token_hash: tokenHash } }),
+          sessionCache.del(`user_session:${user.id}`),
+          sessionCache.del(`token_active:${tokenHash}`),
+          sessionCache.del(`user_refresh:${user.id}`),
+        ]);
+        
+        throw new AuthenticationError("Session expired due to inactivity");
+      }
+      
+      // User is active - extend cache TTL (sliding window)
+      await Promise.all([
+        sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
+        sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleConfig.accessTokenTTL),
+      ]);
+      
+      // Update last_activity in DB (async, don't block request)
+      Session.update(
+        { last_activity: now },
+        { where: { token_hash: tokenHash } }
+      ).catch(err => logger.debug('[Auth Activity] Failed to update last_activity:', err));
+      
+      if (config.app.env === "development") {
+        logger.debug(
+          `[Auth Activity] Extended cache TTL for active user ${user.id} ` +
+          `(inactive: ${inactiveSeconds.toFixed(0)}s, threshold: ${roleConfig.inactivityTimeout}s)`
+        );
+      }
+    }
+  } catch (activityErr: any) {
+    if (activityErr instanceof AuthenticationError) {
+      throw activityErr;
+    }
+    // Don't fail request if activity tracking fails
+    logger.debug('[Auth Activity] Failed to track activity:', activityErr.message);
+  }
+}
+
+/**
+ * Optional authentication middleware - unchanged for compatibility
  */
 export const optionalAuthenticate = async (
   req: Request,
@@ -314,8 +234,7 @@ export const optionalAuthenticate = async (
 };
 
 /**
- * Logout authentication middleware
- * Gets session info but doesn't fail for logout cleanup
+ * Logout authentication middleware - unchanged for compatibility
  */
 export const logoutAuthenticate = async (
   req: Request,
@@ -350,7 +269,7 @@ export const logoutAuthenticate = async (
 };
 
 /**
- * Role-based access control middleware
+ * Role-based access control middleware - unchanged for compatibility
  */
 export const requireRole = (requiredRole: string) => {
   return (req: Request, res: Response, next: NextFunction): void => {

@@ -1,10 +1,8 @@
 import type { CorsOptions } from "cors";
+import { config } from "./index.js";
 
 function parseAllowlist(): string[] {
-  const envList = (process.env.CORS_ALLOWLIST || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const envList = config.cors.origins;
   const fromEnv = [process.env.FRONTEND_URL, process.env.FRONTEND_URL_ALT].filter(
     Boolean,
   ) as string[];
