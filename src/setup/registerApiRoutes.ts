@@ -18,6 +18,7 @@ import dashboardRoutes from "../routes/dashboardRoutes.js";
 import supplierAnalyticsRoutes from "../routes/supplierAnalyticsRoutes.js";
 import transferDaerahRoutes from "../routes/transferDaerahRoutes.js";
 import whatsappRoutes from "../routes/whatsappRoutes.js";
+import monitoringRoutes from "../routes/monitoringRoutes.js";
 
 import { authenticate, requireAdmin } from "../middleware/auth.js";
 import { authSecurityHeaders } from "../middleware/securityHeaders.js";
@@ -101,6 +102,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/whatsapp`, whatsappRoutes);
     app.use(`${apiPrefix}/cache`, cacheRoutes);
     app.use(`${apiPrefix}/debug/cache`, cacheDebugRoutes);
+    app.use(`${apiPrefix}/monitoring`, monitoringRoutes);
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);
