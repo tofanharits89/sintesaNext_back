@@ -191,13 +191,59 @@ SavedQuery.prototype.toJSON = function () {
     activeFilters = [];
   }
   
+  // Ensure report_params is properly handled as an object
+  let reportParams = values.report_params;
+  
+  // Handle different possible formats of report_params
+  if (reportParams === null || reportParams === undefined) {
+    reportParams = {};
+  } else if (typeof reportParams === 'string') {
+    try {
+      reportParams = JSON.parse(reportParams);
+    } catch (e) {
+      console.error('Failed to parse report_params JSON:', e);
+      reportParams = {};
+    }
+  } else if (typeof reportParams !== 'object') {
+    console.warn('report_params is not an object or string:', typeof reportParams, reportParams);
+    reportParams = {};
+  }
+  
+  // Ensure we have a valid object with the expected structure
+  if (!reportParams || typeof reportParams !== 'object') {
+    reportParams = {};
+  }
+  
+  // Ensure filter_values is properly handled as an object
+  let filterValues = values.filter_values;
+  
+  // Handle different possible formats of filter_values
+  if (filterValues === null || filterValues === undefined) {
+    filterValues = {};
+  } else if (typeof filterValues === 'string') {
+    try {
+      filterValues = JSON.parse(filterValues);
+    } catch (e) {
+      console.error('Failed to parse filter_values JSON:', e);
+      filterValues = {};
+    }
+  } else if (typeof filterValues !== 'object') {
+    console.warn('filter_values is not an object or string:', typeof filterValues, filterValues);
+    filterValues = {};
+  }
+  
+  // Ensure we have a valid object with the expected structure
+  if (!filterValues || typeof filterValues !== 'object') {
+    filterValues = {};
+  }
+  
   return {
     id: values.id,
     name: values.name,
     description: values.description,
-    reportParams: values.report_params,
+    reportParams: reportParams,
     activeFilters: activeFilters,
-    filterValues: values.filter_values,
+    filterValues: filterValues,
     userId: values.user_id,
     scope: values.scope || "general",
     createdAt: values.created_at,

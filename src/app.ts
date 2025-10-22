@@ -1,6 +1,7 @@
 import { validateSecrets } from "./config/secrets.js";
 import express from "express";
 import compression from "compression";
+import { config } from "./config/index.js";
 
 import { buildCorsOptions } from "./config/cors.js";
 
@@ -34,17 +35,17 @@ function createApp(
 
   const app = express();
 
-  // Configuration
-  const API_PREFIX = process.env.API_PREFIX || "/api/v1";
-  const NODE_ENV = process.env.NODE_ENV || "development";
+  // Configuration (centralized)
+  const API_PREFIX = config.app.apiPrefix;
+  const NODE_ENV = config.app.env;
   const AUTH_BASES = [API_PREFIX];
 
   // CORS configuration (centralized)
   const corsOptions = buildCorsOptions();
 
   // Rate limiting configuration (Redis-backed via generalRateLimit)
-  const WINDOW_SECONDS = Number.parseInt(process.env.RATE_LIMIT_WINDOW_SECONDS || "900", 10); // 15 minutes
-  const MAX_REQ = Number.parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || "450", 10);
+  const WINDOW_SECONDS = Math.floor(config.rateLimit.windowMs / 1000); // Convert ms to seconds
+  const MAX_REQ = config.rateLimit.maxRequests;
 
   // Compression middleware configuration
   const compressionOptions: Parameters<typeof compression>[0] = {
