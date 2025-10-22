@@ -1,10 +1,9 @@
-// Inquiry Data Module - Central exports
+/**
+ * Inquiry Data Module
+ * Exports controllers, services, and routes
+ */
 
-// Controllers
-export * from './controllers/inquiry-data.controller.js';
-
-// Routes
-export { default as inquiryDataRoutes } from './routes/inquiry-data.routes.js';
-
-// Types
-export * from './types/index.js';
+export * from "./controllers/inquiry-data.controller.js";
+export * from "./services/index.js";
+export * from "./types/index.js";
+export { default as inquiryDataRoutes } from "./routes/inquiry-data.routes.js";

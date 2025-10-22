@@ -5,6 +5,11 @@ import {
   previewConvertedQuery,
   getInquiryHealth,
 } from "../controllers/inquiry-data.controller.js";
+import {
+  validateInquiryQuery,
+  validatePreviewQuery,
+  handleValidationErrors,
+} from "../validators/inquiry-query.validator.js";
 
 const router = express.Router();
 
@@ -15,9 +20,19 @@ router.use(authenticate);
 router.get("/query", getInquiryHealth);
 
 // Execute query with pagination / download
-router.post("/query", postInquiryQuery);
+router.post(
+  "/query",
+  validateInquiryQuery,
+  handleValidationErrors,
+  postInquiryQuery,
+);
 
 // Preview converted query
-router.post("/query/preview", previewConvertedQuery);
+router.post(
+  "/query/preview",
+  validatePreviewQuery,
+  handleValidationErrors,
+  previewConvertedQuery,
+);
 
 export default router;
