@@ -24,7 +24,7 @@ export interface SessionConfig {
 export const sessionConfigs: Record<SessionType, SessionConfig> = {
   // Admin sessions: Shorter timeouts for high-security accounts
   admin: {
-    accessTokenTTL: 15 * 60, // 15 minutes (matches JWT)
+    accessTokenTTL: 30 * 60, // 30 minutes (aligns with JWT/cookie)
     refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days (matches JWT) - FIXED from 4 hours
     absoluteSessionTimeout: 8 * 60 * 60, // 8 hours max session
     inactivityTimeout: 30 * 60, // 30 minutes inactivity = logout
