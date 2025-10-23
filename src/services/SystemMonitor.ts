@@ -91,6 +91,9 @@ export class SystemMonitor extends EventEmitter {
   private lastNetworkStats: any = {};
   private networkCheckInterval = 5000; // 5 seconds
   private networkInterval: NodeJS.Timeout | null = null;
+  // Cached last metrics sample for low-cost access
+  private lastMetrics: SystemMetrics | null = null;
+  private lastMetricsAt: number = 0;
 
   constructor() {
     super();
@@ -404,6 +407,16 @@ export class SystemMonitor extends EventEmitter {
   }
 
   /**
+   * Get the last collected system metrics if fresh
+   */
+  getLastMetrics(maxAgeMs: number = 60000): SystemMetrics | null {
+    if (this.lastMetrics && Date.now() - this.lastMetricsAt <= maxAgeMs) {
+      return this.lastMetrics;
+    }
+    return null;
+  }
+
+  /**
    * Get system metrics history
    */
   getMetricsHistory(hours: number = 24): SystemMetrics[] {
@@ -442,6 +455,10 @@ export class SystemMonitor extends EventEmitter {
   private async collectSystemMetrics(): Promise<void> {
     try {
       const metrics = await this.getCurrentSystemMetrics();
+
+      // Update cache
+      this.lastMetrics = metrics;
+      this.lastMetricsAt = Date.now();
 
       // Store in history
       this.metricsHistory.push(metrics);

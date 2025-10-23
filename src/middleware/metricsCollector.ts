@@ -9,6 +9,12 @@ import { compressionService } from "../services/CompressionService.js";
  * Tracks request metrics and compression data for monitoring
  */
 export const metricsCollector = (req: Request, res: Response, next: NextFunction) => {
+  // Prevent double application if middleware is mounted twice
+  if ((req as any)._metricsCollectorApplied) {
+    return next();
+  }
+  (req as any)._metricsCollectorApplied = true;
+
   // Record start time
   req.startTime = Date.now();
 
@@ -31,10 +37,15 @@ export const metricsCollector = (req: Request, res: Response, next: NextFunction
     return originalWrite.call(this, chunk, encoding);
   } as any;
 
-  // Override res.json to track JSON response size
+  // Override res.json to record uncompressed original length (do not mutate responseSize)
   res.json = function (this: Response, obj: any) {
-    const jsonString = JSON.stringify(obj);
-    responseSize = Buffer.byteLength(jsonString, "utf8");
+    try {
+      const jsonString = JSON.stringify(obj);
+      const originalLen = Buffer.byteLength(jsonString, "utf8");
+      // record original (uncompressed) length for compression metrics (kept server-side)
+      (res as any).locals = res.locals || {};
+      (res as any).locals.__originalContentLength = originalLen;
+    } catch {}
     return originalJson.call(this, obj);
   } as any;
 
@@ -52,9 +63,11 @@ export const metricsCollector = (req: Request, res: Response, next: NextFunction
     const compressionAlgorithm: "gzip" | "brotli" | "none" =
       contentEncoding === "gzip" ? "gzip" : contentEncoding === "br" ? "brotli" : "none";
 
-    // Get original size from content-length if available
-    const contentLength = res.getHeader("content-length") as string | number;
-    const originalSize = contentLength ? Number(contentLength) : responseSize;
+    // Determine sizes: original (uncompressed) and compressed
+    const originalSize = (res as any).locals?.__originalContentLength;
+
+    const headerCompressed = res.getHeader("content-length");
+    const compressedSize = headerCompressed ? Number(headerCompressed) : responseSize;
 
     // Track request metrics
     metricsService.trackRequest(
@@ -68,12 +81,13 @@ export const metricsCollector = (req: Request, res: Response, next: NextFunction
     );
 
     // Track compression metrics if applicable
-    if (compressionAlgorithm !== "none" && originalSize > 0) {
+    if (compressionAlgorithm !== "none" && compressedSize > 0) {
+      const safeOriginalSize = typeof originalSize === "number" && originalSize > 0 ? originalSize : compressedSize;
       compressionService.trackCompressionRequest({
         endpoint: req.route?.path || req.path,
         method: req.method,
-        originalSize,
-        compressedSize: responseSize,
+        originalSize: safeOriginalSize,
+        compressedSize,
         compressionAlgorithm,
         compressionTime: 0, // We can't easily measure this at middleware level
         statusCode: res.statusCode,

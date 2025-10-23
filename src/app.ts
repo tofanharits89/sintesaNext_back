@@ -22,6 +22,7 @@ import { applyCoreMiddleware } from "./setup/applyCoreMiddleware.js";
 import { registerHealthEndpoints } from "./setup/registerHealthEndpoints.js";
 import { registerApiRoutes } from "./setup/registerApiRoutes.js";
 import { initializeMonitoring } from "./setup/initializeMonitoring.js";
+import { applyMetricsCollection } from "./middleware/metricsCollector.js";
 
 // Note: dotenv is loaded in server.ts before this module is imported
 
@@ -86,6 +87,15 @@ function createApp(
   }
 
   applyCoreMiddleware(app, { corsOptions, compressionOptions });
+
+  // Mount monitoring middleware early so it wraps all routes
+  try {
+    app.use(applyMetricsCollection as any);
+    (app as any).locals = (app as any).locals || {};
+    (app as any).locals.__metricsCollectionMounted = true;
+  } catch (e) {
+    console.error("Failed to mount monitoring middleware early:", e);
+  }
 
   // Apply Redis-backed rate limiting to API routes
   // SECURITY: Tiered rate limiting for different endpoint types
