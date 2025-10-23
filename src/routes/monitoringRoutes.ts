@@ -126,16 +126,18 @@ router.get("/realtime", authenticate, async (req: Request, res: Response, next: 
     const responseTimeTrends = metricsService.getResponseTimeTrends(60); // Last hour
     const errorRateTrends = metricsService.getErrorRateTrends(60); // Last hour
 
-    // Try to get system metrics if available
-    let systemMetrics = null;
+    // Try to get system metrics (prefer cached sample)
     try {
-      // Import systemMonitor dynamically to avoid circular dependencies
       const { systemMonitor } = await import("../services/SystemMonitor.js");
-      systemMetrics = await systemMonitor.getCurrentSystemMetrics();
-
-      // Update appMetrics with system data
-      appMetrics.cpuUsage = systemMetrics.cpu.usage;
-      appMetrics.memoryUsage = systemMetrics.memory.usage;
+      const cached = systemMonitor.getLastMetrics(30000);
+      if (cached) {
+        appMetrics.cpuUsage = cached.cpu.usage;
+        appMetrics.memoryUsage = cached.memory.usage;
+      } else {
+        const current = await systemMonitor.getCurrentSystemMetrics();
+        appMetrics.cpuUsage = current.cpu.usage;
+        appMetrics.memoryUsage = current.memory.usage;
+      }
     } catch (systemError) {
       console.warn("System monitor not available:", systemError);
       // Use fallback values
@@ -340,8 +342,15 @@ router.post(
  */
 router.post(
   "/connections",
-  /* authenticate, */ async (req: Request, res: Response, next: NextFunction) => {
+  authenticate, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      // Optional internal token guard to prevent spoofing
+      const configuredToken = process.env.MONITORING_INTERNAL_TOKEN;
+      const providedToken = req.get("X-Internal-Auth") || req.get("x-internal-auth");
+      if (configuredToken && providedToken !== configuredToken) {
+        return res.status(403).json({ success: false, error: "Forbidden" });
+      }
+
       const { action } = req.body;
 
       if (action === "increment") {

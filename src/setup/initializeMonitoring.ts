@@ -61,11 +61,18 @@ export async function initializeMonitoring(app: Express): Promise<void> {
     // Setup event listeners for monitoring services
     setupEventListeners();
 
-    // Apply monitoring middleware to Express app
+    // Apply monitoring middleware to Express app (guard double-mount)
     if (config.features.realTimeMetrics) {
-      const { applyMetricsCollection } = await import("../middleware/metricsCollector.js");
-      app.use(applyMetricsCollection);
-      console.log("✅ Monitoring middleware applied");
+      const alreadyMounted = (app as any).locals?.__metricsCollectionMounted;
+      if (!alreadyMounted) {
+        const { applyMetricsCollection } = await import("../middleware/metricsCollector.js");
+        app.use(applyMetricsCollection);
+        (app as any).locals = (app as any).locals || {};
+        (app as any).locals.__metricsCollectionMounted = true;
+        console.log("✅ Monitoring middleware applied");
+      } else {
+        console.log("ℹ️ Monitoring middleware already mounted - skipping");
+      }
     }
 
     // Graceful shutdown handlers
