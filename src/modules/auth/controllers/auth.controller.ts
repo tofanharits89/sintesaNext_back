@@ -5,6 +5,7 @@
  */
 
 import type { Request, Response } from "express";
+import { Op } from "sequelize";
 import logger from "../../../config/logger.js";
 import { AuthenticationError, ValidationError } from "../../../utils/standardErrors.js";
 import { sendSuccess } from "../../../utils/responseHelpers.js";
@@ -556,6 +557,48 @@ export const refreshToken = async (req: Request, res: Response) => {
         logger.warn(`Invalid refresh token used for user ${user.id}`);
         throw new AuthenticationError("Invalid session");
       }
+
+      // STRICT ENFORCEMENT: absolute timeout and inactivity for refresh flow
+      try {
+        const now = new Date();
+        const expiresAt: Date | null = (activeSessionRecord as any).expires_at
+          ? new Date((activeSessionRecord as any).expires_at)
+          : null;
+
+        // Absolute timeout: never allow refresh beyond DB expires_at
+        if (expiresAt && expiresAt.getTime() <= now.getTime()) {
+          await Session.update({ is_active: false }, { where: { id: (activeSessionRecord as any).id } });
+          await Promise.all([
+            sessionCache.del(`user_session:${user.id}`),
+            sessionCache.del(`user_refresh:${user.id}`),
+          ]).catch(() => {});
+          logger.info(`[Auth Refresh] Blocked by absolute timeout for user ${user.id}`);
+          throw new AuthenticationError("Session expired");
+        }
+
+        // Inactivity timeout: block refresh if last_activity exceeded role threshold
+        const { getSessionConfig } = await import("../../../config/sessionConfig.js");
+        const roleConfig = getSessionConfig(user.role);
+        const lastActivityRaw = (activeSessionRecord as any).last_activity
+          ? new Date((activeSessionRecord as any).last_activity)
+          : null;
+        const inactiveMs = lastActivityRaw ? now.getTime() - lastActivityRaw.getTime() : Number.POSITIVE_INFINITY;
+        if (inactiveMs >= roleConfig.inactivityTimeout * 1000) {
+          await Session.update({ is_active: false }, { where: { id: (activeSessionRecord as any).id } });
+          await Promise.all([
+            sessionCache.del(`user_session:${user.id}`),
+            sessionCache.del(`user_refresh:${user.id}`),
+          ]).catch(() => {});
+          logger.info(
+            `[Auth Refresh] Blocked by inactivity (${Math.floor(inactiveMs/1000)}s >= ${roleConfig.inactivityTimeout}s) for user ${user.id}`,
+          );
+          throw new AuthenticationError("Session expired due to inactivity");
+        }
+      } catch (enfErr) {
+        if (enfErr instanceof AuthenticationError) throw enfErr;
+        logger.warn(`[Auth Refresh] Enforcement check failed for user ${user.id}: ${(enfErr as any)?.message}`);
+        throw new AuthenticationError("Session validation failed");
+      }
     } catch (sessionError: any) {
       logger.error(`Session validation failed during refresh: ${sessionError.message}`);
       throw new AuthenticationError("Session validation failed");
@@ -756,7 +799,12 @@ export const validateSession = async (req: Request, res: Response) => {
       try {
         const { Session } = await import("../../../models/index.js");
         const activeSession = await Session.findOne({
-          where: { token_hash: tokenHash, user_id: user.id, is_active: true },
+          where: {
+            token_hash: tokenHash,
+            user_id: user.id,
+            is_active: true,
+            expires_at: { [Op.gt]: new Date() },
+          },
         });
 
         if (!activeSession) {

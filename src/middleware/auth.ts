@@ -78,6 +78,9 @@ export const authenticate = async (
     // Enforce single-session via cache mapping (no DB session read)
     await validateSessionMappings(user.id, tokenHash, req.path);
 
+    // Enforce absolute session timeout from DB to prevent overstaying sessions
+    await enforceAbsoluteTimeout(user.id, tokenHash);
+
     // Activity-based cache extension for active users (sliding window)
     await extendActiveSession(user, tokenHash);
 
@@ -193,6 +196,48 @@ async function extendActiveSession(user: any, tokenHash: string): Promise<void> 
     }
     // Don't fail request if activity tracking fails
     logger.debug('[Auth Activity] Failed to track activity:', activityErr.message);
+  }
+}
+
+/**
+ * Enforce absolute session timeout from database record
+ * Minimal read (indexed by token_hash); clears mappings on expiry
+ */
+async function enforceAbsoluteTimeout(userId: string, tokenHash: string): Promise<void> {
+  try {
+    const { Session } = await import("../models/index.js");
+    const now = new Date();
+
+    const session: any = await Session.findOne({
+      where: { token_hash: tokenHash, user_id: userId, is_active: true },
+      attributes: ["id", "expires_at"],
+    });
+
+    if (!session) {
+      // Stale mappings – clear and invalidate
+      await Promise.all([
+        sessionCache.del(`user_session:${userId}`),
+        sessionCache.del(`token_active:${tokenHash}`),
+        sessionCache.del(`user_refresh:${userId}`),
+      ]).catch(() => {});
+      throw new AuthenticationError("Session invalidated");
+    }
+
+    const expiresAt = session.expires_at ? new Date(session.expires_at) : null;
+    if (expiresAt && expiresAt.getTime() <= now.getTime()) {
+      // Deactivate and clear caches
+      await Session.update({ is_active: false }, { where: { id: session.id } });
+      await Promise.all([
+        sessionCache.del(`user_session:${userId}`),
+        sessionCache.del(`token_active:${tokenHash}`),
+        sessionCache.del(`user_refresh:${userId}`),
+      ]).catch(() => {});
+      throw new AuthenticationError("Session expired due to absolute timeout");
+    }
+  } catch (err: any) {
+    if (err instanceof AuthenticationError) throw err;
+    // Fail safe: do not allow potentially over-extended sessions when DB errors
+    throw new AuthenticationError("Authentication failed");
   }
 }
 
