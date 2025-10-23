@@ -190,24 +190,46 @@ export const getEnvironmentConfig = (): Partial<MonitoringConfig> => {
 
 /**
  * Apply environment-specific overrides
+ * IMPORTANT: Environment variables take precedence over defaults
  */
 export const applyEnvironmentConfig = (): MonitoringConfig => {
   const envConfig = getEnvironmentConfig();
-  return {
+  
+  // Start with environment defaults
+  const baseConfig = {
     ...monitoringConfig,
     ...envConfig,
     thresholds: {
       ...monitoringConfig.thresholds,
       ...envConfig.thresholds,
     },
-    alerts: {
-      ...monitoringConfig.alerts,
-      ...envConfig.alerts,
-    },
     features: {
       ...monitoringConfig.features,
       ...envConfig.features,
     },
+  };
+  
+  // Override alerts with explicit environment variables if set
+  // This ensures .env.production settings take precedence
+  const alerts = {
+    ...baseConfig.alerts,
+    ...envConfig.alerts,
+  };
+  
+  // If explicit env vars are set, they override environment defaults
+  if (process.env.MONITORING_ALERTS_ENABLED !== undefined) {
+    alerts.enabled = process.env.MONITORING_ALERTS_ENABLED === "true";
+  }
+  if (process.env.MONITORING_EMAIL_ALERTS !== undefined) {
+    alerts.email = process.env.MONITORING_EMAIL_ALERTS === "true";
+  }
+  if (process.env.MONITORING_WEBHOOK_ALERTS !== undefined) {
+    alerts.webhook = process.env.MONITORING_WEBHOOK_ALERTS === "true";
+  }
+  
+  return {
+    ...baseConfig,
+    alerts,
   };
 };
 

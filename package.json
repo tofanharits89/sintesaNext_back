@@ -70,7 +70,7 @@
     "express": "^5.1.0",
     "express-cache-controller": "^1.1.0",
     "express-rate-limit": "^8.1.0",
-    "express-validator": "^7.2.1",
+    "express-validator": "^7.3.0",
     "helmet": "^8.1.0",
     "ioredis": "^5.8.2",
     "isomorphic-dompurify": "^2.30.0",
