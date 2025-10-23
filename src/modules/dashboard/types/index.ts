@@ -1,2 +1,2 @@
 // Module types
-export interface DashboardTypes {}
+export type DashboardTypes = Record<string, never>;

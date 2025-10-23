@@ -1,2 +1,2 @@
 // Module types
-export interface UserTypes {}
+export type UserTypes = Record<string, never>;

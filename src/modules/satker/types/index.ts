@@ -1,2 +1,2 @@
 // Module types
-export interface SatkerTypes {}
+export type SatkerTypes = Record<string, never>;

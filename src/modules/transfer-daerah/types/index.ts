@@ -1,2 +1,2 @@
 // Module types
-export interface TransferDaerahTypes {}
+export type TransferDaerahTypes = Record<string, never>;

@@ -1,2 +1,2 @@
 // Module types
-export interface SavedQueryTypes {}
+export type SavedQueryTypes = Record<string, never>;

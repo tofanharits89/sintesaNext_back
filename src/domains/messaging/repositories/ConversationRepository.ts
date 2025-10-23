@@ -99,7 +99,7 @@ export class ConversationRepository {
       const readKeyMissingLiteral = isPostgres
         ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
         : (sequelize as any).literal(
-            `JSON_EXTRACT(CAST(read_status AS JSON), '$.\"${userId}\"') IS NULL`,
+            `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
           );
 
       const unreadCounts = await (Message as any).findAll({

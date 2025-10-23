@@ -3,14 +3,7 @@ import { authenticate } from "../../../middleware/auth.js";
 import logger from "../../../config/logger.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
-// Extend Express Request interface to include savedQuery
-declare global {
-  namespace Express {
-    interface Request {
-      savedQuery?: any;
-    }
-  }
-}
+// Request augmentation for savedQuery moved to src/types/express/index.d.ts
 
 /**
  * Rate limiter for saved query operations

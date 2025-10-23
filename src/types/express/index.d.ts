@@ -5,6 +5,17 @@ declare global {
     interface Request {
       // Populated by auth middleware; refine later
       user?: any;
+      tokenHash?: string;
+      // MetricsCollector middleware fields
+      startTime?: number;
+      originalSize?: number;
+      compressedSize?: number;
+      compressionAlgorithm?: "gzip" | "brotli" | "none";
+      // Saved-query middleware field
+      savedQuery?: unknown;
+      // Validation helpers
+      validatedBody?: Record<string, unknown>;
+      validatedQuery?: Record<string, unknown>;
     }
 
     interface Application {

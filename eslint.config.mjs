@@ -9,7 +9,17 @@ import globals from "globals";
 // - Disable formatting-related rules via eslint-config-prettier (use Prettier for formatting)
 export default [
   {
-    ignores: ["dist/**", "coverage/**", "node_modules/**", "logs/**", "scripts/node_modules/**"],
+    ignores: [
+      "dist/**",
+      "coverage/**",
+      "node_modules/**",
+      "logs/**",
+      "scripts/node_modules/**",
+      ".wwebjs_auth/**",
+      ".wwebjs_cache/**",
+      "uploads/**",
+      "temp/**",
+    ],
   },
   js.configs.recommended,
   {
@@ -46,7 +56,7 @@ export default [
     },
   },
   {
-    files: ["tests/**/*.js"],
+    files: ["tests/**/*.{js,mjs}"],
     languageOptions: {
       globals: { ...globals.jest, ...globals.node },
     },
@@ -54,6 +64,24 @@ export default [
       "no-undef": "off",
       "no-console": "off",
       "no-unused-vars": "off",
+    },
+  },
+  {
+    files: ["tests/**/*.{ts,tsx}"],
+    languageOptions: {
+      parser: tsParser,
+      ecmaVersion: 2022,
+      sourceType: "module",
+      globals: { ...globals.jest, ...globals.node },
+    },
+    plugins: { "@typescript-eslint": tseslint },
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+      "@typescript-eslint/no-var-requires": "off",
+      "no-console": "off",
+      "@typescript-eslint/no-unused-vars": ["off", { argsIgnorePattern: "^_" }],
+      "@typescript-eslint/ban-ts-comment": "warn",
+      "@typescript-eslint/no-explicit-any": "warn",
     },
   },
   {

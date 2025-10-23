@@ -19,7 +19,7 @@ declare module "../utils/jwt.js" {
     details?: any;
     [k: string]: any;
   }
-  export interface VerifyRefreshTokenResult extends VerifyAccessTokenResult {}
+  export type VerifyRefreshTokenResult = VerifyAccessTokenResult;
   export function verifyAccessToken(token: string): Promise<VerifyAccessTokenResult>;
   export function verifyRefreshToken(token: string): Promise<VerifyRefreshTokenResult>;
   export function generateAccessToken(payload: any): Promise<{ token: string; payload?: any }>;
