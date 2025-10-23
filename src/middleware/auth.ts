@@ -68,7 +68,7 @@ export const authenticate = async (
     }
 
     // Enforce single-session via cache mapping (no DB session read)
-    await validateSessionMappings(user.id, tokenHash, req.path);
+    await validateSessionMappings(user.id, user.role, tokenHash, req.path);
 
     // Enforce absolute session timeout from DB to prevent overstaying sessions
     await enforceAbsoluteTimeout(user.id, tokenHash);
@@ -92,7 +92,7 @@ export const authenticate = async (
 /**
  * Validate session mappings using centralized cache configuration
  */
-async function validateSessionMappings(userId: string, tokenHash: string, path: string): Promise<void> {
+async function validateSessionMappings(userId: string, userRole: string, tokenHash: string, path: string): Promise<void> {
   try {
     const [currentSessionHash, activeUserId] = await Promise.all([
       sessionCache.get(`user_session:${userId}`),
@@ -106,20 +106,71 @@ async function validateSessionMappings(userId: string, tokenHash: string, path: 
       logger.debug(`[Auth Session Cache] userId=${userId}, path=${path}, userSessionHash=${debugCurrentSlice}..., tokenActive=${activeUserId}, tokenHash=${debugTokenSlice}...`);
     }
 
-    // Check if token is still active
-    if (!activeUserId || activeUserId !== String(userId)) {
-      logger.warn(`[Auth] Token not active for user ${userId}: tokenActive=${activeUserId}, path=${path}`);
+    // Fast-path: both mappings are present and consistent
+    if (activeUserId === String(userId) && currentSessionHash === tokenHash) {
+      return;
+    }
+
+    // Cache miss or mismatch → graceful DB fallback to avoid false logouts
+    logger.info(
+      `[Auth] Cache miss/mismatch for user ${userId} (path=${path}). Falling back to DB validation.`
+    );
+
+    const now = new Date();
+    const { Session } = await import("../models/index.js");
+    const dbSession: any = await Session.findOne({
+      where: { token_hash: tokenHash, user_id: userId, is_active: true, expires_at: { [Op.gt]: now } },
+      attributes: ["id", "last_activity", "expires_at"],
+    });
+
+    if (!dbSession) {
+      // Truly invalid → clear any stale cache remnants
+      await Promise.all([
+        sessionCache.del(`user_session:${userId}`),
+        sessionCache.del(`token_active:${tokenHash}`),
+      ]).catch(() => {});
       throw new AuthenticationError("Session invalidated");
     }
 
-    // Check if this is the current session for the user
-    if (!currentSessionHash || currentSessionHash !== tokenHash) {
-      logger.warn(`[Auth] Session mapping mismatch for user ${userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}..., path=${path}`);
-      
-      // Clean up stale token
-      await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
-      throw new AuthenticationError("Session invalidated");
+    // Enforce inactivity using Redis-tracked last_activity when available
+    const { getSessionConfig } = await import("../config/sessionConfig.js");
+    const roleConfig = getSessionConfig(userRole);
+
+    let lastActivityMs: number | null = null;
+    try {
+      const redisLast = await sessionCache.get(`last_activity:${tokenHash}`);
+      if (redisLast !== null && redisLast !== undefined) {
+        const parsed = Number(redisLast);
+        if (!Number.isNaN(parsed) && parsed > 0) {
+          lastActivityMs = parsed;
+        }
+      }
+    } catch {}
+
+    if (!lastActivityMs) {
+      const last = dbSession.last_activity ? new Date(dbSession.last_activity).getTime() : 0;
+      lastActivityMs = last || 0;
     }
+
+    const inactiveMs = lastActivityMs ? Date.now() - lastActivityMs : Number.POSITIVE_INFINITY;
+    if (inactiveMs >= roleConfig.inactivityTimeout * 1000) {
+      // Mark session inactive and clear caches
+      await Session.update({ is_active: false }, { where: { id: dbSession.id } }).catch(() => {});
+      await Promise.all([
+        sessionCache.del(`user_session:${userId}`),
+        sessionCache.del(`token_active:${tokenHash}`),
+        sessionCache.del(`last_activity:${tokenHash}`),
+      ]).catch(() => {});
+      throw new AuthenticationError("Session expired due to inactivity");
+    }
+
+    // Session is valid → restore cache mappings with proper TTL
+    await Promise.all([
+      sessionCache.set(`user_session:${userId}`, tokenHash, roleConfig.accessTokenTTL),
+      sessionCache.set(`token_active:${tokenHash}`, String(userId), roleConfig.accessTokenTTL),
+      sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout),
+    ]);
+    logger.info(`[Auth] Restored session cache mappings from DB for user ${userId}`);
   } catch (e: any) {
     if (e instanceof AuthenticationError) {
       throw e;
@@ -144,7 +195,23 @@ async function extendActiveSession(user: any, tokenHash: string): Promise<void> 
     
     if (session) {
       const roleConfig = getSessionConfig(user.role);
-      const lastActivity = new Date(session.last_activity);
+      // Prefer Redis-tracked last_activity to avoid DB write latency races
+      let lastActivity: Date;
+      try {
+        const redisLast = await sessionCache.get(`last_activity:${tokenHash}`);
+        if (redisLast !== null && redisLast !== undefined) {
+          const parsed = Number(redisLast);
+          if (!Number.isNaN(parsed) && parsed > 0) {
+            lastActivity = new Date(parsed);
+          } else {
+            lastActivity = new Date(session.last_activity);
+          }
+        } else {
+          lastActivity = new Date(session.last_activity);
+        }
+      } catch {
+        lastActivity = new Date(session.last_activity);
+      }
       const now = new Date();
       const inactiveSeconds = (now.getTime() - lastActivity.getTime()) / 1000;
       
@@ -158,6 +225,7 @@ async function extendActiveSession(user: any, tokenHash: string): Promise<void> 
           sessionCache.del(`user_session:${user.id}`),
           sessionCache.del(`token_active:${tokenHash}`),
           sessionCache.del(`user_refresh:${user.id}`),
+          sessionCache.del(`last_activity:${tokenHash}`),
         ]);
         
         throw new AuthenticationError("Session expired due to inactivity");
@@ -167,6 +235,8 @@ async function extendActiveSession(user: any, tokenHash: string): Promise<void> 
       await Promise.all([
         sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
         sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleConfig.accessTokenTTL),
+        // Track last activity in Redis with inactivity timeout TTL
+        sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout),
       ]);
       
       // Update last_activity in DB (async, don't block request)
