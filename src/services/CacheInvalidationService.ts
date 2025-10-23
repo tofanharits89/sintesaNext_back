@@ -221,10 +221,11 @@ export class CacheInvalidationService {
           case 'financial':
             results.push(await this.invalidateFinancialCache());
             break;
-          case 'messaging':
+          case 'messaging': {
             const result = await this.invalidateMessagingCache();
             results.push({ cacheType: result.cacheType, invalidatedCount: result.invalidatedCount });
             break;
+          }
           default:
             logger.warn(`Unknown cache type: ${cacheType}`);
         }

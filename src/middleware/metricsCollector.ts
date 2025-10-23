@@ -2,17 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { metricsService } from "../services/MetricsService.js";
 import { compressionService } from "../services/CompressionService.js";
 
-// Extend Request interface to include timing information
-declare global {
-  namespace Express {
-    interface Request {
-      startTime?: number;
-      originalSize?: number;
-      compressedSize?: number;
-      compressionAlgorithm?: "gzip" | "brotli" | "none";
-    }
-  }
-}
+// Request augmentation moved to src/types/express/index.d.ts
 
 /**
  * Metrics Collection Middleware

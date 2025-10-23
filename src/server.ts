@@ -255,8 +255,8 @@ const initializeApp = async () => {
 
 // Handle server errors (moved outside initializeApp)
 server.on("error", (error: any) => {
-  if (false) {
-  }
+  // Log server errors for visibility
+  logger.error("HTTP server error", { message: error?.message, stack: error?.stack });
 });
 
 // Handle graceful shutdown

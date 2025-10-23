@@ -19,15 +19,7 @@ import { validateToken, AuthenticatedRequest as TokenRequest } from "./auth/toke
 import { validateSession, AuthenticatedRequest as SessionRequest } from "./auth/sessionValidator.js";
 import { handleAuthError } from "./auth/authErrorHandler.js";
 
-// Extend Express Request interface
-declare global {
-  namespace Express {
-    interface Request {
-      user?: any;
-      tokenHash?: string;
-    }
-  }
-}
+// Express Request augmentation moved to src/types/express/index.d.ts
 
 /**
  * Main authentication middleware - updated version

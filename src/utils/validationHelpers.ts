@@ -28,15 +28,7 @@ interface ValidationResult {
   sanitized: Record<string, any>;
 }
 
-// Extend Express Request interface to include validated data
-declare global {
-  namespace Express {
-    interface Request {
-      validatedBody?: Record<string, any>;
-      validatedQuery?: Record<string, any>;
-    }
-  }
-}
+// Express Request augmentation moved to src/types/express/validation.d.ts to avoid TS namespace in code files
 
 /**
  * Validate required parameters
