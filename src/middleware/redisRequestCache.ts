@@ -63,7 +63,14 @@ export function redisRequestCache(options: Options = {}) {
   const {
     defaultTTL = DEFAULT_TTLS.requestCache,
     varyHeaders = ["Accept", "Accept-Language", "Authorization"],
-    skipPaths = ["/auth/login", "/auth/logout", "/auth/refresh", "/users", "/saved-queries"],
+    skipPaths = [
+      "/auth/login", 
+      "/auth/logout", 
+      "/auth/refresh", 
+      "/users", 
+      "/saved-queries",
+      "/monitoring", // Skip all monitoring endpoints - they need real-time data
+    ],
     skipMethods = ["POST", "PUT", "PATCH", "DELETE"],
   } = options;
 
