@@ -19,7 +19,7 @@ export const validateCreateSavedQuery = [
       return true;
     }),
   // Allow rkakl_detail and kontrak scopes
-  body("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail", "kontrak"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail, kontrak"),
+  body("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail", "kontrak", "up_tup"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail, kontrak, up_tup"),
 ];
 
 // Validation rules for updating a saved query
@@ -34,7 +34,7 @@ export const validateGetSavedQueries = [
   query("limit").optional().isInt({ min: 1, max: 100 }).withMessage("Limit must be between 1 and 100"),
   query("search").optional().isString().trim().isLength({ min: 1, max: 255 }).withMessage("Search term must be between 1 and 255 characters"),
   // Allow rkakl_detail and kontrak so the list API accepts the scope
-  query("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail", "kontrak"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail, kontrak"),
+  query("scope").optional().isString().trim().isIn(["belanja", "tematik", "general", "rkakl_detail", "kontrak", "up_tup"]).withMessage("Scope must be one of: belanja, tematik, general, rkakl_detail, kontrak, up_tup"),
 ];
 
 // Validation rules for saved query ID parameter
