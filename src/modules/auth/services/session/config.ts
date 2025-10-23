@@ -4,6 +4,10 @@
 
 import { cache } from "../../../../services/cache.js";
 
+// Align session cache defaults with JWT/access token TTL to avoid mismatches
+// Default buffer: +60s over access token expiry to accommodate clock skew
+const DEFAULT_ACCESS_TTL_SECONDS = 31 * 60; // 31 minutes
+
 // Configuration constants
 export const SESSION_CLEANUP_CONFIG = {
   INACTIVE_SESSION_THRESHOLD_HOURS: 24, // Hours of inactivity before session is eligible for cleanup
@@ -16,7 +20,7 @@ export const MAX_AUDIT_ENTRIES = 1000;
 export const sessionCache = {
   get: (key: string) => cache.get(`session:${key}`),
   set: (key: string, value: any, ttl?: number) =>
-    cache.set(`session:${key}`, value, { ttl: ttl || 86400 }), // 24 hours default
+    cache.set(`session:${key}`, value, { ttl: ttl || DEFAULT_ACCESS_TTL_SECONDS }),
   del: (key: string) => cache.del(`session:${key}`),
   has: (key: string) => cache.exists(`session:${key}`),
   keys: () => [], // Redis doesn't support listing all keys efficiently
