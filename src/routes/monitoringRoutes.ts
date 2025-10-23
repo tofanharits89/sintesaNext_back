@@ -33,6 +33,9 @@ router.get(
   authenticate,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      // Set cache control headers for short-lived cache (5 seconds)
+      res.setHeader('Cache-Control', 'private, max-age=5, must-revalidate');
+      
       const { timeRange } = req.query;
 
       let timeRangeFilter;
@@ -84,6 +87,9 @@ router.get(
  */
 router.get("/health", authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Set cache control headers for short-lived cache (5 seconds)
+    res.setHeader('Cache-Control', 'private, max-age=5, must-revalidate');
+    
     const healthStatus = await healthService.getHealthStatus();
     const trends = healthService.getHealthTrends(24); // 24-hour trends
     const recommendations = healthService.getHealthRecommendations(healthStatus.issues);
@@ -108,6 +114,11 @@ router.get("/health", authenticate, async (req: Request, res: Response, next: Ne
  */
 router.get("/realtime", authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Set cache control headers - no cache for real-time data
+    res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    
     const appMetrics = await metricsService.getAppMetrics();
     const endpointMetrics = metricsService.getEndpointMetrics(3600000); // Last hour
     const slowestEndpoints = metricsService.getSlowestEndpoints(10);
@@ -160,6 +171,9 @@ router.get("/realtime", authenticate, async (req: Request, res: Response, next: 
  */
 router.get("/historical", authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Set cache control headers for short-lived cache (10 seconds)
+    res.setHeader('Cache-Control', 'private, max-age=10, must-revalidate');
+    
     const { timeRange = "24h", format = "json" } = req.query;
 
     if (typeof timeRange !== "string") {
