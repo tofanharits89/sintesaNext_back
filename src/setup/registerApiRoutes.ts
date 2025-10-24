@@ -19,6 +19,7 @@ import supplierAnalyticsRoutes from "../routes/supplierAnalyticsRoutes.js";
 import transferDaerahRoutes from "../routes/transferDaerahRoutes.js";
 import whatsappRoutes from "../routes/whatsappRoutes.js";
 import monitoringRoutes from "../routes/monitoringRoutes.js";
+import epaRekapRoutes from "../modules/epa/routes/epa-rekap.routes.js";
 
 import { authenticate, requireAdmin } from "../middleware/auth.js";
 import { authSecurityHeaders } from "../middleware/securityHeaders.js";
@@ -83,6 +84,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/supplier-analytics`, supplierAnalyticsRoutes);
     app.use(`${apiPrefix}/dashboard`, dashboardRoutes);
     app.use(`${apiPrefix}/transfer-daerah`, transferDaerahRoutes);
+    app.use(`${apiPrefix}/epa/rekap`, epaRekapRoutes);
 
     app.use(
       `${apiPrefix}/carisatker`,
