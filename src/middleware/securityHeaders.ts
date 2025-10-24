@@ -72,7 +72,8 @@ export function authSecurityHeaders(req: Request, res: Response, next: NextFunct
   
   // Clear-Site-Data header for logout (optional, can be added in logout handler)
   if (req.path.includes('/logout')) {
-    res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
+    // Preserve localStorage (theme, language, preferences); only clear cache and cookies
+    res.setHeader('Clear-Site-Data', '"cache", "cookies"');
   }
   
   next();
