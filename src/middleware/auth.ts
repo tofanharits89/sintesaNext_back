@@ -6,13 +6,26 @@
 
 import { Request, Response, NextFunction } from "express";
 import { Op } from "sequelize";
-import { verifyAccessToken, extractToken, JWTError } from "../utils/jwt.js";
+import {
+  verifyAccessToken,
+  extractToken,
+  JWTError,
+  verifyRefreshToken,
+  generateTokens,
+} from "../utils/jwt.js";
 import { hashToken } from "../utils/tokenHash.js";
 import { User } from "../models/index.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import logger from "../config/logger.js";
 import { config } from "../config/index.js";
 import { sessionCache } from "../modules/auth/services/session/config.js";
+import { CookieManager, COOKIE_NAMES } from "../config/cookies.js";
+import {
+  createSessionCSRFToken,
+  clearSessionCSRF,
+  createTokenIdentifier,
+  createAnonymousIdentifier,
+} from "../utils/csrfUnified.js";
 
 // Import new modular auth components
 import { validateToken, AuthenticatedRequest as TokenRequest } from "./auth/tokenValidator.js";
@@ -20,6 +33,12 @@ import { validateSession, AuthenticatedRequest as SessionRequest } from "./auth/
 import { handleAuthError } from "./auth/authErrorHandler.js";
 
 // Express Request augmentation moved to src/types/express/index.d.ts
+
+const DEFAULT_AUTO_REFRESH_THRESHOLD_SECONDS = 5 * 60; // 5 minutes
+const AUTO_REFRESH_THRESHOLD_SECONDS = Number.parseInt(
+  process.env.AUTH_ACCESS_AUTO_REFRESH_THRESHOLD_SECONDS || "",
+  10,
+) || DEFAULT_AUTO_REFRESH_THRESHOLD_SECONDS;
 
 /**
  * Main authentication middleware - updated version
@@ -75,6 +94,9 @@ export const authenticate = async (
 
     // Activity-based cache extension for active users (sliding window)
     await extendActiveSession(user, tokenHash);
+
+    const updatedTokenHash = await maybeRefreshTokensIfNeeded(req, res, user, payload, tokenHash);
+    (req as any).tokenHash = updatedTokenHash;
 
     // Attach user to request
     req.user = mapUserForRequest(user);
@@ -277,7 +299,162 @@ async function extendActiveSession(user: any, tokenHash: string): Promise<void> 
   }
 }
 
-/**
+async function maybeRefreshTokensIfNeeded(
+  req: Request,
+  res: Response,
+  user: any,
+  payload: { exp?: number },
+  tokenHash: string,
+): Promise<string> {
+  const exp = payload?.exp;
+  if (!exp) {
+    return tokenHash;
+  }
+
+  const timeRemainingMs = exp * 1000 - Date.now();
+  const thresholdMs = AUTO_REFRESH_THRESHOLD_SECONDS * 1000;
+
+  if (timeRemainingMs > thresholdMs) {
+    return tokenHash;
+  }
+
+  if (timeRemainingMs <= 0) {
+    throw new AuthenticationError("Session expired");
+  }
+
+  const requestAny = req as any;
+  if (requestAny.__autoRefreshInFlight) {
+    return tokenHash;
+  }
+
+  const cookies = (requestAny.cookies || {}) as Record<string, string>;
+  const refreshToken = cookies[COOKIE_NAMES.REFRESH];
+
+  if (!refreshToken) {
+    // Without refresh token we cannot rotate cookies silently; allow request to continue.
+    logger.debug("[Auth AutoRefresh] Skipping auto refresh: refresh cookie missing.");
+    return tokenHash;
+  }
+
+  requestAny.__autoRefreshInFlight = true;
+
+  try {
+    const { payload: refreshPayload } = await verifyRefreshToken(refreshToken);
+
+    if (refreshPayload.userId !== user.id) {
+      throw new AuthenticationError("Session invalidated");
+    }
+
+    const { Session } = await import("../models/index.js");
+    const activeSession: any = await Session.findOne({
+      where: {
+        token_hash: tokenHash,
+        user_id: user.id,
+        is_active: true,
+      },
+    });
+
+    if (!activeSession) {
+      throw new AuthenticationError("Session invalidated");
+    }
+
+    const { getSessionConfig } = await import("../config/sessionConfig.js");
+    const roleConfig = getSessionConfig(user.role);
+
+    const { accessToken: newAccessToken, refreshToken: newRefreshToken } = await generateTokens({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+    });
+
+    const newAccessHash = hashToken(newAccessToken.token);
+    const newRefreshHash = hashToken(newRefreshToken.token);
+
+    await Session.update(
+      {
+        token_hash: newAccessHash,
+        refresh_token_hash: newRefreshHash,
+        last_activity: new Date(),
+      },
+      { where: { id: activeSession.id } },
+    );
+
+    try {
+      const { cache } = await import("../services/cache.js");
+      await cache.del(`session:token_active:${tokenHash}`);
+    } catch (cacheErr) {
+      logger.debug("[Auth AutoRefresh] Failed pre-invalidating old token cache:", cacheErr);
+    }
+
+    await Promise.all([
+      sessionCache.set(`user_session:${user.id}`, newAccessHash, roleConfig.accessTokenTTL),
+      sessionCache.set(`user_refresh:${user.id}`, newRefreshHash, roleConfig.refreshTokenTTL),
+      sessionCache.set(`token_active:${newAccessHash}`, String(user.id), roleConfig.accessTokenTTL),
+      sessionCache.set(`last_activity:${newAccessHash}`, Date.now(), roleConfig.inactivityTimeout + 60),
+      sessionCache.del(`token_active:${tokenHash}`),
+      sessionCache.del(`last_activity:${tokenHash}`),
+    ]);
+
+    const verifyUserSession = await sessionCache.get(`user_session:${user.id}`);
+    const verifyTokenActive = await sessionCache.get(`token_active:${newAccessHash}`);
+
+    if (verifyUserSession !== newAccessHash || verifyTokenActive !== String(user.id)) {
+      throw new AuthenticationError("Session cache verification failed");
+    }
+
+    CookieManager.setAuthCookies(res, newAccessToken.token, newRefreshToken.token);
+
+    await resetCsrfForRotatedSession(req, res, tokenHash, newAccessHash);
+
+    logger.debug(
+      `[Auth AutoRefresh] Rotated access token for user ${user.id} with ${Math.max(
+        0,
+        Math.floor(timeRemainingMs / 1000),
+      )}s remaining.`,
+    );
+
+    return newAccessHash;
+  } finally {
+    requestAny.__autoRefreshInFlight = false;
+  }
+}
+
+async function resetCsrfForRotatedSession(
+  req: Request,
+  res: Response,
+  previousTokenHash: string,
+  newTokenHash: string,
+): Promise<void> {
+  try {
+    if (previousTokenHash && previousTokenHash !== newTokenHash) {
+      try {
+        await clearSessionCSRF(createTokenIdentifier(previousTokenHash));
+      } catch (err) {
+        logger.debug("[Auth AutoRefresh] Failed clearing previous CSRF token:", (err as Error).message);
+      }
+    }
+
+    const requestAny = req as any;
+    const anonymousCsrfId = requestAny.cookies?.[COOKIE_NAMES.CSRF_SESSION];
+    if (typeof anonymousCsrfId === "string" && anonymousCsrfId.length > 0) {
+      try {
+        await clearSessionCSRF(createAnonymousIdentifier(anonymousCsrfId));
+      } catch (err) {
+        logger.debug("[Auth AutoRefresh] Failed clearing anonymous CSRF token:", (err as Error).message);
+      }
+    }
+
+    const csrfIdentifier = createTokenIdentifier(newTokenHash);
+    const csrfToken = await createSessionCSRFToken(csrfIdentifier);
+    CookieManager.setCSRFToken(res, csrfToken);
+    CookieManager.clearCSRFSession(res);
+  } catch (error) {
+    logger.warn("[Auth AutoRefresh] CSRF rotation failed:", (error as Error).message);
+    throw new AuthenticationError("Session validation failed");
+  }
+}
+
+/** 
  * Enforce absolute session timeout from database record
  * Minimal read (indexed by token_hash); clears mappings on expiry
  */
