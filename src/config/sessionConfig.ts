@@ -4,6 +4,8 @@
  * Moved from 6 role-based configs to 3 simple session types
  */
 
+import logger from "./logger.js";
+
 export type SessionType = "admin" | "standard" | "extended";
 
 export interface SessionConfig {
@@ -133,3 +135,17 @@ Session Configuration:
 }
 
 export default sessionConfigs;
+
+/**
+ * Validate session TTL relationships at startup to prevent configuration issues
+ */
+export function validateSessionTTLs(): void {
+  Object.entries(sessionConfigs).forEach(([type, config]) => {
+    if (config.inactivityTimeout <= config.accessTokenTTL) {
+      logger.warn(
+        `[Session Config] WARNING: ${type} inactivityTimeout (${config.inactivityTimeout}s) ` +
+        `should be > accessTokenTTL (${config.accessTokenTTL}s) for proper sliding window`
+      );
+    }
+  });
+}

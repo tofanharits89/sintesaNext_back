@@ -150,11 +150,21 @@ async function validateSessionMappings(userId: string, userRole: string, tokenHa
     if (!lastActivityMs) {
       const last = dbSession.last_activity ? new Date(dbSession.last_activity).getTime() : 0;
       lastActivityMs = last || 0;
+      
+      // ADD: Check inactivity even when using DB fallback
+      const inactiveMs = Date.now() - lastActivityMs;
+      if (inactiveMs >= roleConfig.inactivityTimeout * 1000) {
+        throw new AuthenticationError("Session expired due to inactivity");
+      }
     }
 
     const inactiveMs = lastActivityMs ? Date.now() - lastActivityMs : Number.POSITIVE_INFINITY;
     if (inactiveMs >= roleConfig.inactivityTimeout * 1000) {
       // Mark session inactive and clear caches
+      logger.info(`[Auth Timeout] User ${userId} timeout: ${Math.floor(inactiveMs/1000)}s/${roleConfig.inactivityTimeout}s`);
+      // Emit metric for monitoring (placeholder - implement based on your metrics system)
+      // metrics.increment('auth.inactivity_timeout', { role: userRole, timeout_seconds: roleConfig.inactivityTimeout });
+      
       await Session.update({ is_active: false }, { where: { id: dbSession.id } }).catch(() => {});
       await Promise.all([
         sessionCache.del(`user_session:${userId}`),
@@ -168,7 +178,7 @@ async function validateSessionMappings(userId: string, userRole: string, tokenHa
     await Promise.all([
       sessionCache.set(`user_session:${userId}`, tokenHash, roleConfig.accessTokenTTL),
       sessionCache.set(`token_active:${tokenHash}`, String(userId), roleConfig.accessTokenTTL),
-      sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout),
+      sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout + 60), // +1min buffer
     ]);
     logger.info(`[Auth] Restored session cache mappings from DB for user ${userId}`);
   } catch (e: any) {
@@ -235,20 +245,26 @@ async function extendActiveSession(user: any, tokenHash: string): Promise<void> 
       await Promise.all([
         sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
         sessionCache.set(`token_active:${tokenHash}`, String(user.id), roleConfig.accessTokenTTL),
-        // Track last activity in Redis with inactivity timeout TTL
-        sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout),
+        // Track last activity in Redis with inactivity timeout TTL + buffer to enable sliding window
+        sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout + 60), // +1min buffer
       ]);
       
-      // Update last_activity in DB (async, don't block request)
-      Session.update(
-        { last_activity: now },
-        { where: { token_hash: tokenHash } }
-      ).catch(err => logger.debug('[Auth Activity] Failed to update last_activity:', err));
+      // Update last_activity in DB (synchronous for consistency)
+      try {
+        await Session.update(
+          { last_activity: now },
+          { where: { token_hash: tokenHash } }
+        );
+      } catch (err) {
+        logger.warn('[Auth Activity] Failed to update last_activity:', err);
+        // Don't throw - session should continue working
+      }
       
       if (config.app.env === "development") {
         logger.debug(
           `[Auth Activity] Extended cache TTL for active user ${user.id} ` +
-          `(inactive: ${inactiveSeconds.toFixed(0)}s, threshold: ${roleConfig.inactivityTimeout}s)`
+          `(inactive: ${inactiveSeconds.toFixed(0)}s, threshold: ${roleConfig.inactivityTimeout}s, ` +
+          `redis_ttl: ${roleConfig.inactivityTimeout + 60}s)`
         );
       }
     }
