@@ -10,14 +10,15 @@ export default {
           parser: { syntax: "typescript", tsx: false },
           target: "ES2022",
         },
-        module: { type: "es6" },
+        module: { type: "commonjs" },
         sourceMaps: "inline",
       },
     ],
   },
-  extensionsToTreatAsEsm: [".ts"],
+  extensionsToTreatAsEsm: [".ts", ".tsx"],
   moduleNameMapper: {
     "^(\\.{1,2}/.*)\\.js$": "$1",
+    "^isomorphic-dompurify$": "<rootDir>/tests/__mocks__/isomorphic-dompurify.js",
   },
   moduleFileExtensions: ["ts", "js", "json"],
   collectCoverage: coverageEnabled,
@@ -63,7 +64,7 @@ export default {
   testMatch: ["**/tests/**/*.test.js", "**/tests/**/*.test.ts", "**/__tests__/**/*.test.js", "**/__tests__/**/*.test.ts"],
   testPathIgnorePatterns: ["/node_modules/", "/coverage/", "/dist/"],
   transformIgnorePatterns: [
-    "node_modules/(?!(node-fetch|fetch-blob|data-uri-to-buffer|formdata-polyfill)/)"
+    "node_modules/(?!(node-fetch|fetch-blob|data-uri-to-buffer|formdata-polyfill|parse5|jsdom|isomorphic-dompurify)/)"
   ],
   setupFilesAfterEnv: ["<rootDir>/tests/setup.js"],
   testTimeout: 30000, // 30 seconds for integration tests
