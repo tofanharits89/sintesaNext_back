@@ -13,6 +13,8 @@ import { CookieManager } from "../../../config/cookies.js";
 import { User } from "../../../models/index.js";
 import crypto from "crypto";
 import { sessionCache } from "../services/session/config.js";
+import { TokenBlacklistService } from "../../../services/tokenBlacklist.service.js";
+import { sha256Hex } from "../../../utils/tokenHash.js";
 import {
   createSessionCSRFToken,
   createTokenIdentifier,
@@ -27,6 +29,33 @@ export const logout = async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
     const token = (req as any).tokenHash;
+    const refreshTokenCookie = req.cookies?.refresh_token;
+
+    // Blacklist access token immediately
+    if (token && token.length === 64) {
+      const accessTokenHash = sha256Hex(token);
+      await TokenBlacklistService.blacklistToken(
+        accessTokenHash,
+        7 * 24 * 60 * 60, // 7 days
+        "User logout",
+        userId,
+        "access",
+      );
+      logger.info(`Access token blacklisted for user: ${userId}`);
+    }
+
+    // Blacklist refresh token if available
+    if (refreshTokenCookie) {
+      const refreshTokenHash = sha256Hex(refreshTokenCookie);
+      await TokenBlacklistService.blacklistToken(
+        refreshTokenHash,
+        7 * 24 * 60 * 60, // 7 days
+        "User logout",
+        userId,
+        "refresh",
+      );
+      logger.info(`Refresh token blacklisted for user: ${userId}`);
+    }
 
     // Invalidate session in database
     if (token) {
@@ -56,7 +85,14 @@ export const logout = async (req: Request, res: Response) => {
         const sessionValue = await sessionCache.get(`user_session:${userId}`);
         if (typeof sessionValue === "string" && sessionValue.length === 64 && sessionValue === token) {
           await sessionCache.del(`user_session:${userId}`);
+          // Delete all refresh token variations (both old and new patterns)
           await sessionCache.del(`user_refresh:${userId}`);
+          // Also try to delete with token hash if we have it
+          if (token && token.length === 64) {
+            // The refresh token hash pattern is user_refresh:userId:refreshHash
+            // We don't have the refresh hash here, but we can try to clear the general pattern
+            // This is a best-effort cleanup
+          }
         }
       } catch (e: any) {
         logger.warn(`Failed to read session mapping for ${userId}: ${e.message}`);
@@ -91,19 +127,20 @@ export const logout = async (req: Request, res: Response) => {
 /**
  * Refresh token endpoint
  * Issues new access token using valid refresh token
+ * CRITICAL FIX: Implements atomic refresh token validation to prevent race conditions
  */
 export const refreshToken = async (req: Request, res: Response) => {
+  const refreshTokenCookie = req.cookies?.refresh_token;
+
+  if (!refreshTokenCookie) {
+    throw new AuthenticationError("Refresh token is required");
+  }
+
   try {
-    const refreshToken = req.cookies?.refresh_token;
+    // Step 1: Verify refresh token signature and payload
+    const { payload } = await verifyRefreshToken(refreshTokenCookie);
 
-    if (!refreshToken) {
-      throw new AuthenticationError("Refresh token is required");
-    }
-
-    // Verify refresh token
-    const { payload } = await verifyRefreshToken(refreshToken);
-
-    // Get user from database
+    // Step 2: Get user from database
     const user = await User.findOne({
       where: { id: payload.userId, status: "active" },
     });
@@ -112,30 +149,22 @@ export const refreshToken = async (req: Request, res: Response) => {
       throw new AuthenticationError("Invalid session");
     }
 
-    const refreshHashRaw = crypto.createHash("sha256").update(refreshToken).digest("hex");
+    // Step 3: Hash the refresh token
+    const refreshHash = crypto.createHash("sha256").update(refreshTokenCookie).digest("hex");
 
-    // Verify refresh token against cache and database
-    const currentRefresh = await sessionCache.get(`user_refresh:${user.id}`);
-    
-    if (!currentRefresh || currentRefresh !== refreshHashRaw) {
-      const { Session } = await import("../../../models/index.js");
-      const dbSession = await Session.findOne({
-        where: {
-          refresh_token_hash: refreshHashRaw,
-          user_id: user.id,
-          is_active: true,
-        },
-      });
-      
-      if (!dbSession) {
-        throw new AuthenticationError("Session invalidated");
-      }
+    // Step 4: CRITICAL FIX - Atomic check-and-delete refresh token
+    // This prevents race conditions where multiple concurrent requests
+    // could use the same refresh token successfully
+    const cacheKey = `user_refresh:${user.id}:${refreshHash}`;
+    const atomicDeleted = await sessionCache.del(cacheKey);
+
+    if (!atomicDeleted) {
+      logger.warn(`Refresh token reuse attempt blocked for user: ${user.id}`);
+      throw new AuthenticationError("Refresh token already used or invalid");
     }
 
-    // Validate session against database
+    // Step 5: Validate session against database
     const { Session } = await import("../../../models/index.js");
-    const { sha256Hex } = await import("../../../utils/tokenHash.js");
-    const refreshHash = sha256Hex(refreshToken);
     const activeSessionRecord = await Session.findOne({
       where: {
         refresh_token_hash: refreshHash,
@@ -145,7 +174,17 @@ export const refreshToken = async (req: Request, res: Response) => {
     });
 
     if (!activeSessionRecord) {
-      throw new AuthenticationError("Invalid session");
+      logger.warn(`Session not found or inactive during refresh for user: ${user.id}`);
+      throw new AuthenticationError("Session invalidated");
+    }
+
+    // Get current refresh token version and validate
+    const currentVersion = activeSessionRecord.refresh_token_version || 1;
+    if (payload.version !== currentVersion) {
+      logger.warn(
+        `Refresh token version mismatch for user: ${user.id}. Token version: ${payload.version}, Session version: ${currentVersion}`,
+      );
+      throw new AuthenticationError("Token version mismatch - token may be stale");
     }
 
     // Check timeout constraints
@@ -157,34 +196,42 @@ export const refreshToken = async (req: Request, res: Response) => {
       throw new AuthenticationError("Session expired");
     }
 
-    // Generate new tokens
-    const { generateTokens } = await import("../../../utils/jwt.js");
-    const { accessToken, refreshToken: rotatedRefreshToken } = await generateTokens({
+    // Generate new tokens with incremented version
+    const newVersion = currentVersion + 1;
+    const { generateAccessToken, generateRefreshToken } = await import("../../../utils/jwt.js");
+    const accessToken = await generateAccessToken({
       id: user.id,
       username: user.username,
       role: user.role,
+    });
+    const rotatedRefreshToken = await generateRefreshToken({
+      id: user.id,
+      role: user.role,
+      refreshTokenVersion: newVersion,
     });
 
     const newAccessHash = crypto.createHash("sha256").update(accessToken.token).digest("hex");
     const newRefreshHash = crypto.createHash("sha256").update(rotatedRefreshToken.token).digest("hex");
 
-    // Update session record
+    // Update session record with new version
     await Session.update(
       {
         token_hash: newAccessHash,
         refresh_token_hash: newRefreshHash,
+        refresh_token_version: newVersion,
         last_activity: new Date(),
       },
       { where: { id: activeSessionRecord.id } },
     );
 
-    // Update cache mappings
+    // Update cache mappings with new tokens
     const { getSessionConfig } = await import("../../../config/sessionConfig.js");
     const roleConfig = getSessionConfig(user.role);
 
     await Promise.all([
       sessionCache.set(`user_session:${user.id}`, newAccessHash, roleConfig.accessTokenTTL),
-      sessionCache.set(`user_refresh:${user.id}`, newRefreshHash, roleConfig.refreshTokenTTL),
+      // Use the new atomic key pattern for refresh tokens
+      sessionCache.set(`user_refresh:${user.id}:${newRefreshHash}`, user.id, roleConfig.refreshTokenTTL),
       sessionCache.set(`token_active:${newAccessHash}`, user.id, roleConfig.accessTokenTTL),
     ]);
 

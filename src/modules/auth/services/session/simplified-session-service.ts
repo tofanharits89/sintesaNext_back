@@ -11,6 +11,7 @@ import { sessionCache } from "./config.js";
 import { getSecurityOptimizedTTL } from "../../../../config/cacheConfig.js";
 import { SimplifiedCacheManager } from "./simplified-cache-manager.js";
 import { CacheKeyFormat, CleanupResult } from "./simplified-types.js";
+import { TokenBlacklistService } from "../../../../services/tokenBlacklist.service.js";
 
 export class SimplifiedSessionService {
   /**
@@ -18,8 +19,17 @@ export class SimplifiedSessionService {
    */
   static async verifyAuthToken(token: string, options?: any): Promise<{ valid: boolean; error?: string; errorType?: string; payload?: any }> {
     try {
+      const tokenHash = sha256Hex(token);
+
+      // Check if token is blacklisted
+      const blacklistEntry = await TokenBlacklistService.isBlacklisted(tokenHash);
+      if (blacklistEntry) {
+        logger.warn(`Token access blocked (blacklisted): User ${blacklistEntry.userId}, Reason: ${blacklistEntry.reason}`);
+        return { valid: false, error: "Token has been revoked", errorType: "TOKEN_BLACKLISTED" };
+      }
+
       const session = await SimplifiedSessionService.getSessionByToken(token);
-      
+
       if (!session || !session.is_active) {
         return { valid: false, error: "Session not found or inactive", errorType: "SESSION_INVALID" };
       }
@@ -49,18 +59,19 @@ export class SimplifiedSessionService {
     }
   }
   /**
-   * Get session by token with simplified caching
+   * Get session by token with atomic cache-database coherence
+   * FIX: Database-first validation before returning cached data to prevent stale session access
    */
   static async getSessionByToken(token: string): Promise<any> {
     const tokenHash = sha256Hex(token);
     const cacheKey = `session:${tokenHash}`;
 
     try {
-      // Try cache first
-      let session = await sessionCache.get(cacheKey);
+      // Step 1: Check cache
+      const cachedSession = await sessionCache.get(cacheKey);
 
-      if (session && session.is_active) {
-        // Verify in database to prevent user mixup
+      if (cachedSession && cachedSession.is_active) {
+        // Step 2: CRITICAL FIX - Verify database BEFORE returning cached data
         const dbSession = await Session.findOne({
           where: {
             token_hash: tokenHash,
@@ -88,25 +99,29 @@ export class SimplifiedSessionService {
           ],
         });
 
+        // Remove stale cache if DB verification fails
         if (!dbSession) {
-          // Session no longer exists in DB, remove from cache
           await sessionCache.del(cacheKey);
           return null;
         }
 
-        // Update cache with fresh DB data
+        // Return ONLY verified data (never serve unverified cache)
         const sessionTTL = getSecurityOptimizedTTL("session");
-        const freshSession = {
+        const verifiedSession = {
           ...dbSession.toJSON(),
           created: Date.now(),
         };
 
-        await sessionCache.set(cacheKey, freshSession, sessionTTL);
-        return freshSession;
+        // Update cache in background with fresh verified data (non-blocking)
+        sessionCache.set(cacheKey, verifiedSession, sessionTTL).catch((err) => {
+          logger.warn(`Failed to update session cache: ${err.message}`);
+        });
+
+        return verifiedSession;
       }
 
       // Cache miss - fetch from database
-      session = await Session.findOne({
+      const session = await Session.findOne({
         where: {
           token_hash: tokenHash,
           is_active: true,

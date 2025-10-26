@@ -306,6 +306,30 @@ class RedisCache {
     }
   }
 
+  async keys(pattern: string): Promise<string[]> {
+    const startTime = Date.now();
+
+    try {
+      this.metrics.totalOperations++;
+
+      if (!this.isConnected) {
+        logger.debug(`Cache KEYS skipped (Redis disconnected) for pattern: ${pattern}`);
+        this.updateResponseTime(startTime);
+        return [];
+      }
+
+      const result = await this.redis.keys(pattern);
+      this.updateResponseTime(startTime);
+      return result;
+    } catch (error) {
+      this.stats.errors++;
+      this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
+      this.updateResponseTime(startTime);
+      logger.error(`Cache KEYS error for pattern ${pattern}:`, (error as Error).message);
+      return [];
+    }
+  }
+
   async clearPattern(pattern: string): Promise<number> {
     const startTime = Date.now();
 
@@ -438,5 +462,6 @@ export const setCache = (key: string, value: any, options?: CacheOptions) =>
   cache.set(key, value, options);
 export const delCache = (key: string) => cache.del(key);
 export const hasCache = (key: string) => cache.exists(key);
+export const getCacheKeys = (pattern: string) => cache.keys(pattern);
 export const clearCachePattern = (pattern: string) => cache.clearPattern(pattern);
 export const getTTLSeconds = (key: string) => cache.ttlSeconds(key);
