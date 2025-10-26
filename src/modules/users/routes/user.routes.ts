@@ -11,7 +11,7 @@ import {
 import { mapUserFieldsToFrontend } from "../../../utils/fieldMapper.js";
 import { authenticate } from "../../../middleware/auth.js";
 import { authorize, requireRole, authorizeOwnerOrAdmin } from "../../../middleware/authorize.js";
-import { getMe } from "../../auth/controllers/auth.controller.js";
+import { getMe } from "../../auth/controllers/user.controller.js";
 import { noCache } from "../../../middleware/cacheMiddleware.js";
 
 const router = express.Router();

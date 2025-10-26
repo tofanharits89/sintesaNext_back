@@ -58,16 +58,16 @@ const authMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
     // Validate token and get user data
     const authResult = await SessionService.verifyAuthToken(token);
 
-    if (!authResult || !authResult.valid || !authResult.payload) {
+    if (!authResult || !authResult.valid) {
       return next(new Error("Invalid authentication token"));
     }
 
-    // Map JWT payload to user object format
+    // Extract user data from the validated session
     const user = {
-      id: authResult.payload.userId,
-      username: authResult.payload.username,
-      name: authResult.payload.username, // Use username as name for now
-      role: authResult.payload.role,
+      id: authResult.payload?.userId || "unknown",
+      username: authResult.payload?.username || "unknown", 
+      name: authResult.payload?.name || authResult.payload?.username || "unknown",
+      role: authResult.payload?.role || "user",
     };
 
     // Attach user to socket

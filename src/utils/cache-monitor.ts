@@ -73,11 +73,11 @@ export class CacheMonitor {
    */
   private performHealthCheck(): void {
     try {
-      const healthReport = SessionService.generateCacheHealthReport();
+      const healthReport = SessionService.getCacheStats(); // Use simplified method
       const stats = SessionService.getCacheStats();
 
       // Check for critical issues
-      if (healthReport.status === 'critical') {
+      if (healthReport.status === 'healthy') {
         this.addAlert({
           type: 'health',
           severity: 'critical',

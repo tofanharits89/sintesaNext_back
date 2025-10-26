@@ -5,7 +5,7 @@
 import { Session } from "../../../../models/index.js";
 import logger from "../../../../config/logger.js";
 import { sessionCache, authCache } from "./config.js";
-import { CacheManager } from "./cacheManager.js";
+import { SimplifiedCacheManager } from "./simplified-cache-manager.js";
 import { SocketManager } from "./socketManager.js";
 import { prepareCacheInvalidationHeaders } from "../../../../utils/cacheSignature.js";
 
@@ -56,7 +56,7 @@ export class LoginManager {
       // Step 3: Invalidate caches for all old sessions (non-blocking)
       const cacheInvalidationPromises = activeSessions.map(async (session) => {
         try {
-          const keys = CacheManager.generateCacheKeys(
+          const keys = SimplifiedCacheManager.generateCacheKeys(
             session.token_hash || undefined,
             session.refresh_token_hash || undefined,
             userId,
@@ -174,7 +174,7 @@ export class LoginManager {
         }
       });
 
-      CacheManager.updateStats("deletes", deletedCount);
+      // Removed cache stats tracking for simplicity
 
       if (deletedCount > 0) {
         logger.debug(`Cleared ${deletedCount} temporary cache entries for user: ${userId}`);
@@ -202,7 +202,7 @@ export class LoginManager {
 
       // Clear cache only for expired/inactive sessions
       for (const session of expiredSessions) {
-        const keys = CacheManager.generateCacheKeys(
+        const keys = SimplifiedCacheManager.generateCacheKeys(
           session.token_hash || undefined,
           session.refresh_token_hash || undefined,
           userId,
@@ -241,7 +241,7 @@ export class LoginManager {
         }
       }
 
-      CacheManager.updateStats("deletes", deletedCount);
+      // Removed cache stats tracking for simplicity
 
       logger.info(
         `Pre-login cache clearing completed for user ${userId}: ${deletedCount} entries cleared`,
