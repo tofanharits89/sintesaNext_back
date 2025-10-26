@@ -29,10 +29,19 @@ import {
  */
 export const login = async (req: Request, res: Response) => {
   try {
-    const { username, password, rememberMe } = req.body || {};
+    const { username, password, rememberMe, captcha, expectedCaptcha } = req.body || {};
 
     if (!username || !password) {
       throw new ValidationError("Username and password are required");
+    }
+
+    // Validate captcha
+    if (!captcha || !expectedCaptcha) {
+      throw new ValidationError("Captcha validation failed");
+    }
+
+    if (captcha !== expectedCaptcha) {
+      throw new ValidationError("Captcha validation failed");
     }
 
     // Find user and verify password
