@@ -4,15 +4,11 @@
  */
 
 import { Router } from "express";
-import {
-  login,
-  logout,
-  refreshToken,
-  getMe,
-  validateSession,
-  getCSRFToken,
-  debugSessionState,
-} from "../controllers/auth.controller.js";
+import { login } from "../controllers/login.controller.js";
+import { logout, refreshToken } from "../controllers/session.controller.js";
+import { getMe, validateSession } from "../controllers/user.controller.js";
+import { getCSRFToken } from "../controllers/csrf.controller.js";
+import { debugSessionState } from "../controllers/debug.controller.js";
 import { authenticate, logoutAuthenticate, requireAdmin } from "../../../middleware/auth.js";
 import rateLimit from "express-rate-limit";
 

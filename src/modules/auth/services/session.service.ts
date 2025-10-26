@@ -8,6 +8,6 @@
  * All session operations should go through this service.
  */
 
-// Re-export the modular session service to maintain backward compatibility
-export { SessionService, initSessionCleanup } from './session/index.js';
-export { default } from './session/index.js';
+// Re-export the simplified session service
+export { SimplifiedSessionService as SessionService, initSimplifiedSessionCleanup as initSessionCleanup } from './session/simplified-index.js';
+export { default } from './session/simplified-index.js';

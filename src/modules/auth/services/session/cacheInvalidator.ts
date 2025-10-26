@@ -7,9 +7,8 @@ import { sha256Hex } from "../../../../utils/tokenHash.js";
 import { Op } from "sequelize";
 import logger from "../../../../config/logger.js";
 import { sessionCache, authCache } from "./config.js";
-import { CacheManager } from "./cacheManager.js";
+import { SimplifiedCacheManager } from "./simplified-cache-manager.js";
 import { SocketManager } from "./socketManager.js";
-import { CacheInvalidationEvent } from "./types.js";
 import { getSecurityOptimizedTTL } from "../../../../config/cacheConfig.js";
 
 export class CacheInvalidator {
@@ -29,7 +28,7 @@ export class CacheInvalidator {
 
       // Step 1: Clear specific session caches if token hash is provided
       if (tokenHash) {
-        const keys = CacheManager.generateCacheKeys(tokenHash, undefined, userId);
+        const keys = SimplifiedCacheManager.generateCacheKeys(tokenHash, undefined, userId);
 
         // Operation 1: Mark session as inactive before deletion
         invalidationOperations.push(
@@ -243,7 +242,7 @@ export class CacheInvalidator {
 
       // Clear cache for each session
       for (const session of userSessions) {
-        const keys = CacheManager.generateCacheKeys(
+        const keys = SimplifiedCacheManager.generateCacheKeys(
           session.token_hash || undefined,
           session.refresh_token_hash || undefined,
           userId,
@@ -268,7 +267,7 @@ export class CacheInvalidator {
       }
 
       // Clear any user-specific cache entries
-      const userKey = CacheManager.generateCacheKeys(undefined, undefined, userId).userKey;
+      const userKey = SimplifiedCacheManager.generateCacheKeys(undefined, undefined, userId).userKey;
       if (userKey) {
         await sessionCache.del(userKey);
         await authCache.del(userKey);
@@ -281,24 +280,9 @@ export class CacheInvalidator {
       // Users will need to clear specific keys or use cache patterns
       logger.debug(`Cannot clear user-specific cache entries: simplified cache doesn't expose keys()`);
 
-      CacheManager.updateStats("deletes", deletedCount);
+      // Removed cache stats tracking for simplicity
 
-      // Log comprehensive cache invalidation audit entry
-      CacheManager.addAuditEntry({
-        operation: "invalidate",
-        cacheType: "both",
-        userId,
-        success: true,
-        duration: Date.now() - startTime,
-        metadata: {
-          deletedCount,
-          sessionsProcessed: userSessions.length,
-          clearedKeys: clearedKeys.slice(0, 10), // Log first 10 keys to avoid spam
-          totalKeys: clearedKeys.length,
-        },
-      });
-
-      CacheManager.trackPerformance("invalidate", startTime, true);
+      // Removed audit and performance tracking for simplicity
       logger.info(
         `User cache invalidation completed for user ${userId}: ${deletedCount} entries cleared`,
       );
@@ -312,32 +296,9 @@ export class CacheInvalidator {
         );
       }
 
-      // Log cache invalidation event
-      const event: CacheInvalidationEvent = {
-        type: "logout",
-        userId,
-        timestamp: new Date().toISOString(),
-      };
-      logger.info(`Cache invalidation event completed`, {
-        event,
-        performance: {
-          duration: Date.now() - startTime,
-          entriesCleared: deletedCount,
-          sessionsProcessed: userSessions.length,
-        },
-      });
+      // Removed cache invalidation event logging for simplicity
     } catch (error: any) {
-      // Log cache invalidation error
-      CacheManager.addAuditEntry({
-        operation: "invalidate",
-        cacheType: "both",
-        userId,
-        success: false,
-        duration: Date.now() - startTime,
-        metadata: { error: error.message },
-      });
-
-      CacheManager.trackPerformance("invalidate", startTime, false);
+      // Removed audit and performance tracking for simplicity
       logger.error(`Error invalidating user caches for user ${userId}: ${error.message}`, {
         duration: Date.now() - startTime,
       });
@@ -359,7 +320,7 @@ export class CacheInvalidator {
         return;
       }
 
-      const keys = CacheManager.generateCacheKeys(
+      const keys = SimplifiedCacheManager.generateCacheKeys(
         session.token_hash || undefined,
         session.refresh_token_hash || undefined,
         session.user_id,
@@ -381,21 +342,13 @@ export class CacheInvalidator {
         deletedCount++;
       }
 
-      CacheManager.updateStats("deletes", deletedCount);
+      // Removed cache stats tracking for simplicity
 
       logger.info(
         `Session cache invalidation completed for session ${sessionId}: ${deletedCount} entries cleared`,
       );
 
-      // Log cache invalidation event
-      const event: CacheInvalidationEvent = {
-        type: "session_expired",
-        userId: session.user_id,
-        sessionId,
-        tokenHash: session.token_hash || undefined,
-        timestamp: new Date().toISOString(),
-      };
-      logger.debug(`Cache invalidation event: ${JSON.stringify(event)}`);
+      // Removed cache invalidation event logging for simplicity
     } catch (error: any) {
       logger.error(`Error invalidating session caches for session ${sessionId}: ${error.message}`);
       throw error;
@@ -410,7 +363,7 @@ export class CacheInvalidator {
 
     if (tokenOrHash) {
       const tokenHash = isHex64(tokenOrHash) ? tokenOrHash : sha256Hex(tokenOrHash);
-      const keys = CacheManager.generateCacheKeys(tokenHash);
+      const keys = SimplifiedCacheManager.generateCacheKeys(tokenHash);
 
       await sessionCache.del(keys.sessionKey);
       await authCache.del(keys.authKey);
@@ -421,12 +374,12 @@ export class CacheInvalidator {
       const refreshHash = isHex64(refreshTokenOrHash)
         ? refreshTokenOrHash
         : sha256Hex(refreshTokenOrHash);
-      const keys = CacheManager.generateCacheKeys(undefined, refreshHash);
+      const keys = SimplifiedCacheManager.generateCacheKeys(undefined, refreshHash);
 
       await sessionCache.del(keys.refreshKey);
       deletedCount++;
     }
 
-    CacheManager.updateStats("deletes", deletedCount);
+    // Removed cache stats tracking for simplicity
   }
 }
