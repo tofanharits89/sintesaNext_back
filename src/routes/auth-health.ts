@@ -92,19 +92,18 @@ router.get("/status", authenticate, async (req: any, res: any) => {
       return res.status(401).json({ success: false, error: "No authentication token provided" });
     }
 
-    // Verify quickly and then confirm via session service with device fingerprint to avoid stale claims
+    // Verify token via session service
     const quickValidation = await validateAccessToken(token);
     if (!quickValidation.valid) {
-      return res.status(401).json({ 
-        success: false, 
+      return res.status(401).json({
+        success: false,
         error: "Invalid authentication token",
         details: quickValidation.error,
         errorType: quickValidation.errorType
       });
     }
 
-    const device = { fingerprint: undefined, userAgent: req.headers['user-agent'] || '' };
-    const authResult = await SessionService.verifyAuthToken(token, { deviceFingerprint: device.fingerprint });
+    const authResult = await SessionService.verifyAuthToken(token);
     if (!authResult?.valid) {
       return res.status(401).json({ success: false, error: "Session invalid or expired" });
     }

@@ -62,15 +62,28 @@ export const login = async (req: Request, res: Response) => {
     // Invalidate old sessions if single session is enabled
     let previousTokenHash: string | null = null;
     const singleSessionEnabled = process.env.AUTH_SINGLE_SESSION === "1";
-    
+
     if (singleSessionEnabled) {
       const existing = await sessionCache.get(`user_session:${user.id}`);
       if (typeof existing === "string" && existing.length === 64) {
         previousTokenHash = existing;
-        
-        // Invalidate old token
+
+        // FIX: Invalidate old token in cache
         const { cache } = await import("../../../services/cache.js");
         await cache.del(`session:token_active:${previousTokenHash}`);
+
+        // FIX: Also invalidate old session in database (prevents session fixation)
+        const { Session } = await import("../../../models/index.js");
+        await Session.update(
+          { is_active: false },
+          {
+            where: {
+              token_hash: previousTokenHash,
+              is_active: true,
+            },
+          },
+        );
+        logger.info(`Previous session invalidated for user: ${user.id}`);
       }
     }
 
@@ -108,7 +121,6 @@ export const login = async (req: Request, res: Response) => {
       ip_address: sessionIp || req.ip,
       expires_at: expiresAt,
       is_active: true,
-      device_fingerprint: null,
       last_activity: new Date(),
     });
 
@@ -124,9 +136,10 @@ export const login = async (req: Request, res: Response) => {
     }
 
     // Set session cache mappings
+    // Use atomic key pattern for refresh tokens to enable check-and-delete operations
     await Promise.all([
       sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
-      sessionCache.set(`user_refresh:${user.id}`, refreshTokenHash, roleConfig.refreshTokenTTL),
+      sessionCache.set(`user_refresh:${user.id}:${refreshTokenHash}`, user.id, roleConfig.refreshTokenTTL),
       sessionCache.set(`token_active:${tokenHash}`, user.id, roleConfig.accessTokenTTL),
     ]);
 
@@ -154,7 +167,7 @@ export const login = async (req: Request, res: Response) => {
       }
     }
 
-    logger.info(`Login successful for user: ${username}`);
+    logger.info(`Login successful for user ID: ${user.id}`);
 
     const userResponse = {
       id: user.id,

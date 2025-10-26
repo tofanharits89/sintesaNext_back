@@ -100,12 +100,14 @@ export async function generateAccessToken(user: {
 export async function generateRefreshToken(user: {
   id: string;
   role: string;
+  refreshTokenVersion?: number;
 }): Promise<{ token: string; expiresIn: string }> {
   try {
     const payload = {
       userId: user.id,
       type: "refresh",
       role: user.role,
+      version: user.refreshTokenVersion || 1,
     };
 
     const token = await jwtSignAsync(payload, JWT_CONFIG.REFRESH_SECRET, {
@@ -183,7 +185,7 @@ export async function validateAccessToken(token: string): Promise<{
  */
 export async function verifyRefreshToken(token: string): Promise<{
   valid: true;
-  payload: { userId: string; role: string };
+  payload: { userId: string; role: string; version: number };
 }> {
   try {
     if (!token || typeof token !== "string") {
@@ -200,16 +202,21 @@ export async function verifyRefreshToken(token: string): Promise<{
       throw new JWTError(JWT_ERRORS.INVALID, "Invalid refresh token");
     }
 
-    return { 
-      valid: true, 
-      payload: { 
-        userId: payload.userId, 
-        role: payload.role 
-      } 
+    if (typeof payload.version !== "number") {
+      throw new JWTError(JWT_ERRORS.INVALID, "Refresh token version missing");
+    }
+
+    return {
+      valid: true,
+      payload: {
+        userId: payload.userId,
+        role: payload.role,
+        version: payload.version,
+      },
     };
   } catch (error: any) {
     if (error instanceof JWTError) throw error;
-    
+
     let code = 'INVALID';
     if (error.name === "TokenExpiredError") code = 'EXPIRED';
     if (error.name === "JsonWebTokenError") code = 'MALFORMED';
