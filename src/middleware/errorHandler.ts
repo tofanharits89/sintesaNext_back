@@ -63,6 +63,8 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
     errorType: standardError.type,
     requestId: standardError.requestId,
     path: req.originalUrl,
+    debugTrace: req.headers?.["x-debug-trace"],
+    debugSource: req.headers?.["x-debug-source"],
     // Don't log raw error messages in production
     ...(process.env.NODE_ENV === "development" && { message: standardError.message })
   });
@@ -92,6 +94,8 @@ function logErrorSecurely(error: StandardError, req: any) {
     path: req.originalUrl,
     method: req.method,
     userId: req.user?.id,
+    debugTrace: req.headers?.["x-debug-trace"],
+    debugSource: req.headers?.["x-debug-source"],
     // Only include detailed error information in development
     ...(isDevelopment && {
       message: error.message,

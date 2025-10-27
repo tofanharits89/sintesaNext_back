@@ -31,9 +31,9 @@ export const logout = async (req: Request, res: Response) => {
     const token = (req as any).tokenHash;
     const refreshTokenCookie = req.cookies?.refresh_token;
 
-    // Blacklist access token immediately
+    // Blacklist access token immediately (token is already a SHA-256 hash)
     if (token && token.length === 64) {
-      const accessTokenHash = sha256Hex(token);
+      const accessTokenHash = token;
       await TokenBlacklistService.blacklistToken(
         accessTokenHash,
         7 * 24 * 60 * 60, // 7 days
