@@ -7,9 +7,9 @@ import * as NotificationController from './controllers/notification.controller.j
 export { MessagingController, NotificationController };
 
 // Services
-export { default as ConversationService } from './services/conversation.service.js';
-export { default as MessageService } from './services/message.service.js';
-export { default as NotificationService } from './services/notification.service.js';
+export { default as ConversationService } from './services/conversationService.js';
+export { default as MessageService } from './services/messageService.js';
+export { default as NotificationService } from './services/notificationService.js';
 
 // Routes
 export { default as messagingRoutes } from './routes/messaging.routes.js';

@@ -52,7 +52,7 @@ async function isUserParticipant(conversationId: string, userId: string): Promis
  */
 export class ConversationController {
   /**
-   * Get all conversations for the authenticated user
+   * Get all conversations for authenticated user
    */
   static async getConversations(req: Request | any, res: Response | any): Promise<void> {
     try {
@@ -62,7 +62,7 @@ export class ConversationController {
       const limit = Math.min(Math.max(Number(rawLimit) || 20, 1), 50);
       const cursor = req.query?.cursor as string | undefined;
 
-      // Step 1: Get conversation IDs the user participates in
+      // Step 1: Get conversation IDs user participates in
       const participantRows = await (ConversationParticipant as any).findAll({
         where: { user_id: userId },
         attributes: ["conversation_id"],
@@ -100,13 +100,30 @@ export class ConversationController {
             model: User,
             as: "user",
             attributes: ["id", "username", "name", "role"],
+            required: false, // Allow participants even if user data is missing
           },
         ],
       });
       const otherUserByConv: Record<string, any> = {};
       for (const row of partRows) {
         if ((row as any).user_id !== userId) {
-          otherUserByConv[(row as any).conversation_id] = (row as any).user;
+          const userData = (row as any).user;
+          // Create fallback user data if user association is null
+          if (userData) {
+            otherUserByConv[(row as any).conversation_id] = userData;
+          } else {
+            // Fallback: create minimal user object to prevent "Unknown User"
+            otherUserByConv[(row as any).conversation_id] = {
+              id: (row as any).user_id,
+              username: `User_${(row as any).user_id?.slice(0, 8) || 'Unknown'}`,
+              name: "Unknown User",
+              role: "lainnya"
+            };
+            (logger as any).warn('[getConversations] Missing user association for participant', {
+              conversationId: (row as any).conversation_id,
+              userId: (row as any).user_id
+            });
+          }
         }
       }
 
