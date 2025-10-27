@@ -1,89 +1,143 @@
-import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { config } from '../../config/index.js';
+/**
+ * Token Validation Module
+ * Handles JWT token extraction, verification, and validation
+ */
 
-export interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    username: string;
-    role: string;
+import { Request, Response, NextFunction } from "express";
+import {
+  verifyAccessToken,
+  extractToken,
+  JWTError,
+} from "../../utils/jwt.js";
+import { hashToken } from "../../utils/tokenHash.js";
+import { User } from "../../models/index.js";
+import { AuthenticationError } from "../../utils/standardErrors.js";
+import logger from "../../config/logger.js";
+import { config } from "../../config/index.js";
+
+export interface TokenValidationResult {
+  token: string;
+  tokenHash: string;
+  payload: any;
+  user: any;
+}
+
+/**
+ * Extract and verify JWT token from request
+ */
+export async function validateAndExtractToken(
+  req: Request
+): Promise<TokenValidationResult> {
+  const token = extractToken(req);
+
+  if (!token) {
+    throw new AuthenticationError("Authentication required");
+  }
+
+  // Generate token hash for session tracking
+  const tokenHash = hashToken(token);
+
+  // Verify JWT token using centralized config
+  const { payload } = await verifyAccessToken(token);
+
+  // Get user from database
+  const user = await User.findByPk(payload.userId);
+  if (!user || user.status !== "active") {
+    throw new AuthenticationError("User not found or inactive");
+  }
+
+  return {
+    token,
+    tokenHash,
+    payload,
+    user,
   };
 }
 
-export function validateToken(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
-  
-  if (!token) {
-    return res.status(401).json({ 
-      error: 'Access token required',
-      code: 'TOKEN_MISSING'
-    });
-  }
-
+/**
+ * Optional token validation - doesn't throw if token is missing
+ */
+export async function optionalTokenValidation(
+  req: Request
+): Promise<TokenValidationResult | null> {
   try {
-    const decoded = jwt.verify(token, config.auth.jwtSecret!) as any;
-    
-    // Validate required fields
-    if (!decoded.id || !decoded.username) {
-      return res.status(401).json({ 
-        error: 'Invalid token structure',
-        code: 'TOKEN_INVALID'
+    return await validateAndExtractToken(req);
+  } catch (error) {
+    // Return null for optional validation
+    return null;
+  }
+}
+
+/**
+ * Main token validation middleware
+ */
+export const TokenValidator = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await validateAndExtractToken(req);
+
+    // Attach to request
+    (req as any).tokenHash = result.tokenHash;
+
+    // Debug logging with centralized config
+    if (config.app.env === "development") {
+      logger.debug("[TokenValidator] Token validated successfully", {
+        userId: result.user.id,
+        path: req.path,
+        method: req.method,
       });
     }
 
-    req.user = {
-      id: decoded.id,
-      username: decoded.username,
-      role: decoded.role || 'user',
-    };
-    
     next();
-  } catch (error) {
-    if (error instanceof jwt.TokenExpiredError) {
-      return res.status(401).json({ 
-        error: 'Token expired',
-        code: 'TOKEN_EXPIRED'
-      });
+  } catch (error: any) {
+    if (error instanceof AuthenticationError || error instanceof JWTError) {
+      throw error;
     }
-    
-    if (error instanceof jwt.JsonWebTokenError) {
-      return res.status(401).json({ 
-        error: 'Invalid token',
-        code: 'TOKEN_INVALID'
-      });
-    }
-    
-    return res.status(500).json({ 
-      error: 'Token validation failed',
-      code: 'TOKEN_ERROR'
-    });
+    logger.error("Token validation error:", error);
+    throw new AuthenticationError("Authentication failed");
   }
+};
+
+/**
+ * Map user object for request
+ */
+export function mapUserForRequest(user: any) {
+  const kdKanwil =
+    user?.kd_kanwil ??
+    user?.kdKanwil ??
+    user?.kdkanwil ??
+    null;
+
+  const kdKppn =
+    user?.kd_kppn ??
+    user?.kdKppn ??
+    user?.kdkppn ??
+    null;
+
+  return {
+    id: user.id,
+    username: user.username,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    kd_kanwil: kdKanwil,
+    kdKanwil: kdKanwil,
+    kdkanwil: kdKanwil,
+    kd_kppn: kdKppn,
+    kdKppn: kdKppn,
+    kdkppn: kdKppn,
+  };
 }
 
-export function optionalTokenValidation(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  const token = authHeader && authHeader.split(' ')[1];
-  
-  if (!token) {
-    // No token provided, continue without authentication
-    return next();
-  }
-
-  // Try to validate token but don't block if it fails
-  try {
-    const decoded = jwt.verify(token, config.auth.jwtSecret!) as any;
-    
-    if (decoded.id && decoded.username) {
-      req.user = {
-        id: decoded.id,
-        username: decoded.username,
-        role: decoded.role || 'user',
-      };
-    }
-  } catch (error) {
-    // Ignore token validation errors for optional validation
-  }
-  
-  next();
-}
+/**
+ * Token refresh threshold configuration
+ */
+export const DEFAULT_AUTO_REFRESH_THRESHOLD_SECONDS = 5 * 60; // 5 minutes
+export const AUTO_REFRESH_THRESHOLD_SECONDS = Number.parseInt(
+  process.env.AUTH_ACCESS_AUTO_REFRESH_THRESHOLD_SECONDS || "",
+  10,
+) || DEFAULT_AUTO_REFRESH_THRESHOLD_SECONDS;
