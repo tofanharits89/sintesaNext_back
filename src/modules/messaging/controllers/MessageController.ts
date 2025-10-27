@@ -477,6 +477,7 @@ export class MessageController {
           otherParticipant: recipientInfo,
         },
       });
+// Emit socket events for real-time updates      try {        const io = (req as any).io as Server;        if (io) {          const messageEvent = {            message: {              id: (fullMessage as any).id,              content: (fullMessage as any).content,              timestamp: (fullMessage as any).created_at,              sender: (fullMessage as any).sender,              senderType: (fullMessage as any).sender_type,              conversationId: conversation.id,              sequence: (fullMessage as any).sequence,              tempId,            },            conversationId: conversation.id,          };          // Emit to sender          io.to(`user:${senderId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);          // Emit to recipient if exists          if (actualRecipientId) {            io.to(`user:${actualRecipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);          }          logger.debug("Socket events emitted for message", {            messageId: (fullMessage as any).id,            senderId,            recipientId: actualRecipientId,          });        }      } catch (e) {        (logger as any).warn("Failed to emit socket events", { error: e });      }
     } catch (error: any) {
       (logger as any).error("Error sending message:", error);
       res.status(500).json({

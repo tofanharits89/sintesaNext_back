@@ -2,7 +2,11 @@
 // This maintains backward compatibility while organizing code
 
 // Controllers
-export * from './controllers/auth.controller.js';
+export * from './controllers/login.controller.js';
+export * from './controllers/session.controller.js';
+export * from './controllers/user.controller.js';
+export * from './controllers/csrf.controller.js';
+export * from './controllers/debug.controller.js';
 
 // Services
 export * from './services/session.service.js';

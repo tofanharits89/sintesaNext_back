@@ -59,31 +59,18 @@ export const login = async (req: Request, res: Response) => {
       throw new AuthenticationError("Invalid credentials");
     }
 
-    // Invalidate old sessions if single session is enabled
-    let previousTokenHash: string | null = null;
+    // Clear all stale sessions and caches before creating new session
     const singleSessionEnabled = process.env.AUTH_SINGLE_SESSION === "1";
 
     if (singleSessionEnabled) {
-      const existing = await sessionCache.get(`user_session:${user.id}`);
-      if (typeof existing === "string" && existing.length === 64) {
-        previousTokenHash = existing;
-
-        // FIX: Invalidate old token in cache
-        const { cache } = await import("../../../services/cache.js");
-        await cache.del(`session:token_active:${previousTokenHash}`);
-
-        // FIX: Also invalidate old session in database (prevents session fixation)
-        const { Session } = await import("../../../models/index.js");
-        await Session.update(
-          { is_active: false },
-          {
-            where: {
-              token_hash: previousTokenHash,
-              is_active: true,
-            },
-          },
-        );
-        logger.info(`Previous session invalidated for user: ${user.id}`);
+      try {
+        // Use comprehensive cleanup that already exists and is tested
+        const { SimplifiedSessionService } = await import("../services/session/simplified-index.js");
+        await SimplifiedSessionService.executeLoginCacheInvalidationWorkflow(user.id);
+        logger.info(`Comprehensive session cleanup completed for user: ${user.id}`);
+      } catch (error: any) {
+        logger.warn(`Session cleanup failed for user ${user.id}: ${error.message}`);
+        // Don't block login - continue with session creation
       }
     }
 
@@ -157,15 +144,6 @@ export const login = async (req: Request, res: Response) => {
     CookieManager.setAuthCookies(res, accessToken.token, refreshToken.token);
     CookieManager.setCSRFToken(res, csrfToken);
     CookieManager.clearCSRFSession(res);
-
-    // Disconnect existing sockets if single session
-    if (singleSessionEnabled) {
-      try {
-        await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE");
-      } catch (sockErr: any) {
-        logger.warn(`Socket disconnect failed for user ${user.id}: ${sockErr.message}`);
-      }
-    }
 
     logger.info(`Login successful for user ID: ${user.id}`);
 

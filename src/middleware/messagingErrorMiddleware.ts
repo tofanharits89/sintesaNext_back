@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import logger from '../config/logger.js';
-import ErrorHandlingService from '../services/messaging/errorHandlingService.js';
+import ErrorHandlingService from '../modules/messaging/services/errorHandlingService.js';
 
 // Types
 interface AuthenticatedRequest extends Request {

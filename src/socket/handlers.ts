@@ -10,7 +10,7 @@ import logger from "../config/logger.js";
 import { SOCKET_EVENTS } from "../types/socket-events.js";
 import { SessionService } from "../modules/auth/services/session.service.js";
 import { getBlockStatus } from "../middleware/ipBlocker.js";
-import AcknowledgmentHandler from "./acknowledgmentHandler.js";
+import SimpleAcknowledgmentHandler from "./simpleAcknowledgment.js";
 
 type AuthenticatedSocket = Socket & {
   user: {
@@ -24,7 +24,7 @@ type AuthenticatedSocket = Socket & {
 // Connection tracking
 const connectedUsers = new Map<string, AuthenticatedSocket>();
 const conversationRooms = new Map<string, Set<string>>(); // conversationId -> Set of socketIds
-let ackHandler: AcknowledgmentHandler | null = null; // Acknowledgment handler (Phase 4)
+let ackHandler: SimpleAcknowledgmentHandler | null = null; // Simplified acknowledgment handler
 
 /**
  * Middleware for authentication
@@ -209,15 +209,11 @@ function joinUserRooms(socket: AuthenticatedSocket, user: any) {
  * Setup simplified message handlers
  */
 function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
-  // Handle new message - NOW WITH DATABASE PERSISTENCE
+  // Handle new message - REFACTORED to use MessageService
   socket.on(SOCKET_EVENTS.MESSAGE_SEND, async (data, callback) => {
     try {
-      // Import models at handler level to avoid circular dependencies
-      const { Message, Conversation, ConversationParticipant, User } = await import(
-        "../models/index.js"
-      );
-      const { v4: uuidv4 } = await import("uuid");
-      const sequelize = (await import("../config/sequelize.js")).default;
+      // Import MessageService at handler level to avoid circular dependencies
+      const { MessageService } = await import("../domains/messaging/services/MessageService.js");
 
       // Validation
       if (!data?.content || (!data?.recipientId && !data?.conversationId)) {
@@ -225,214 +221,45 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
       }
 
       const senderId = socket.user.id;
-      const content = String(data.content).trim();
-      const recipientId = data.recipientId ? String(data.recipientId) : null;
-      const conversationId = data.conversationId ? String(data.conversationId) : null;
+      const senderRole = socket.user.role;
 
-      if (!content) {
-        return callback?.({ success: false, error: "Message content cannot be empty" });
-      }
-
-      // Find or create conversation
-      let conversation: any = null;
-      let actualRecipientId: string | null = recipientId;
-
-      if (conversationId) {
-        // Use existing conversation
-        conversation = await (Conversation as any).findByPk(conversationId);
-        if (!conversation) {
-          return callback?.({ success: false, error: "Conversation not found" });
-        }
-        // Verify sender is a participant
-        const isParticipant = await (ConversationParticipant as any).findOne({
-          where: { conversation_id: conversationId, user_id: senderId },
-        });
-        if (!isParticipant) {
-          return callback?.({ success: false, error: "Access denied to this conversation" });
-        }
-        // Determine recipient from other participant
-        if (!actualRecipientId) {
-          const participants = await (ConversationParticipant as any).findAll({
-            where: { conversation_id: conversationId },
-            attributes: ["user_id"],
-          });
-          actualRecipientId =
-            (participants as any[]).find((p: any) => p.user_id !== senderId)?.user_id || null;
-        }
-      } else if (recipientId) {
-        // Find or create conversation with recipient
-        const { Op } = await import("sequelize");
-        const existingParticipants = await (ConversationParticipant as any).findAll({
-          attributes: ["conversation_id"],
-          where: { user_id: { [Op.in]: [senderId, recipientId] } },
-          group: ["conversation_id"],
-          having: (sequelize as any).literal("COUNT(DISTINCT user_id) = 2"),
-          subQuery: false,
-          raw: true,
-        });
-
-        if (existingParticipants.length > 0) {
-          conversation = await (Conversation as any).findByPk(
-            (existingParticipants as any)[0].conversation_id,
-          );
-        } else {
-          // Create new conversation
-          const newId = uuidv4();
-          conversation = await (Conversation as any).create({
-            id: newId,
-            participant1_id: senderId,
-            participant2_id: recipientId,
-          });
-          await (ConversationParticipant as any).bulkCreate([
-            { id: uuidv4(), conversation_id: conversation.id, user_id: senderId },
-            { id: uuidv4(), conversation_id: conversation.id, user_id: recipientId },
-          ]);
-        }
-        actualRecipientId = recipientId;
-      }
-
-      if (!conversation || !actualRecipientId) {
-        return callback?.({
-          success: false,
-          error: "Could not determine conversation or recipient",
-        });
-      }
-
-      // Prevent duplicate: if exact same message exists within 2 seconds, return it
-      try {
-        const twoSecondsAgo = new Date(Date.now() - 2000);
-        const [recentDuplicates] = await (sequelize as any).query(
-          `SELECT id FROM messages
-           WHERE conversation_id = ?
-           AND sender_id = ?
-           AND content = ?
-           AND created_at > ?
-           LIMIT 1`,
-          {
-            replacements: [conversation.id, senderId, content.trim(), twoSecondsAgo],
-            type: (sequelize as any).QueryTypes.SELECT,
-          },
-        );
-
-        if (Array.isArray(recentDuplicates) && recentDuplicates.length > 0) {
-          const existingId = (recentDuplicates as any)[0].id;
-          logger.warn("Duplicate message prevented", {
-            existingId,
-            tempId: data.tempId,
-            conversationId: conversation.id,
-          });
-          const fullMessage = await (Message as any).findByPk(existingId, {
-            include: [
-              { model: User, as: "sender", attributes: ["id", "username", "name", "role"] },
-              { model: User, as: "recipient", attributes: ["id", "username", "name", "role"] },
-            ],
-          });
-          return callback?.({
-            success: true,
-            data: {
-              message: {
-                id: fullMessage.id,
-                content: fullMessage.content,
-                timestamp: fullMessage.created_at,
-                conversationId: conversation.id,
-                sender: fullMessage.sender,
-                recipient: fullMessage.recipient,
-                senderType: fullMessage.sender_type,
-                tempId: data.tempId,
-              },
-              conversationId: conversation.id,
-              isDuplicate: true,
-            },
-          });
-        }
-      } catch (e) {
-        logger.debug("Duplicate check error (non-blocking)", { error: (e as any).message });
-      }
-
-      // **CRITICAL: SAVE MESSAGE TO DATABASE**
-      const message = await (sequelize as any).transaction(async (t: any) => {
-        const [results] = await (sequelize as any).query(
-          `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence
-           FROM messages
-           WHERE conversation_id = :conversationId`,
-          {
-            replacements: { conversationId: conversation.id },
-            transaction: t,
-            type: (sequelize as any).QueryTypes.SELECT,
-          },
-        );
-        const sequence = (results as any).next_sequence;
-
-        const newMessage = await (Message as any).create(
-          {
-            id: uuidv4(),
-            conversation_id: conversation.id,
-            sender_id: senderId,
-            recipient_id: actualRecipientId,
-            // Treat super_admin and co_admin as admin senders
-            sender_type:
-              socket.user?.role === "super_admin" ||
-              socket.user?.role === "co_admin" ||
-              socket.user?.role === "admin"
-                ? "admin"
-                : "user",
-            content: content,
-            sequence,
-            client_timestamp: data.clientTimestamp ? new Date(data.clientTimestamp) : null,
-            read_status: { [senderId]: new Date().toISOString() },
-          },
-          { transaction: t },
-        );
-        return newMessage;
-      });
-
-      // Update conversation metadata
-      await (conversation as any).update({
-        last_message_at: new Date(),
-        last_message_id: message.id,
-        updated_at: new Date(),
-      });
-
-      // Get full message with sender info (recipient association not defined in models)
-      const fullMessage = await (Message as any).findByPk(message.id, {
-        include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
-      });
-
-      const messageResponse = {
-        id: fullMessage.id,
-        content: fullMessage.content,
-        timestamp: fullMessage.created_at,
-        conversationId: conversation.id,
-        sender: fullMessage.sender,
-        recipient: null, // Recipient info not loaded due to missing association
-        senderType: fullMessage.sender_type,
+      // Create message using service
+      const messageService = new MessageService();
+      const messageResult = await messageService.createMessage({
+        content: String(data.content).trim(),
+        senderId,
+        recipientId: data.recipientId ? String(data.recipientId) : null,
+        conversationId: data.conversationId ? String(data.conversationId) : null,
+        senderRole,
+        clientTimestamp: data.clientTimestamp ? new Date(data.clientTimestamp) : undefined,
         tempId: data.tempId,
-      };
+      });
 
       // Broadcast to both sender and recipient so both see the conversation update
-      // This ensures the sender's percakapan (conversations list) reflects the new conversation immediately
       const messageEvent = {
-        message: messageResponse,
-        conversationId: conversation.id,
+        message: messageResult,
+        conversationId: messageResult.conversationId,
       };
 
       io.to(`user:${senderId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
-      socket.to(`user:${actualRecipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
+      io.to(`user:${messageResult.recipient?.id || ''}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
 
       // Acknowledge to sender (callback)
       callback?.({
         success: true,
         data: {
-          message: messageResponse,
-          conversationId: conversation.id,
-          sequence: message.sequence,
+          message: messageResult,
+          conversationId: messageResult.conversationId,
+          sequence: messageResult.sequence,
+          isDuplicate: messageResult.isDuplicate,
         },
       });
 
       logger.debug("Message saved via socket", {
-        messageId: message.id,
-        conversationId: conversation.id,
-        sequence: message.sequence,
+        messageId: messageResult.id,
+        conversationId: messageResult.conversationId,
+        sequence: messageResult.sequence,
+        isDuplicate: messageResult.isDuplicate,
       });
     } catch (error) {
       logger.error("Error sending message via socket:", error);
@@ -610,9 +437,9 @@ function updateConversationParticipants(io: Server, conversationId: string, mess
 export function setupSocketHandlers(io: Server) {
   logger.info("Setting up simplified socket handlers with middleware");
 
-  // Phase 4: Initialize acknowledgment handler
-  ackHandler = new AcknowledgmentHandler(io);
-  logger.info("Acknowledgment handler initialized");
+  // Initialize simplified acknowledgment handler
+  ackHandler = new SimpleAcknowledgmentHandler(io);
+  logger.info("Simplified acknowledgment handler initialized");
 
   // Apply global middleware
   io.use(ipBlockMiddleware);
@@ -656,14 +483,12 @@ export function isUserConnected(userId: string): boolean {
 }
 
 /**
- * Get acknowledgment handler stats (Phase 4 - for monitoring)
+ * Get acknowledgment handler stats (simplified - for monitoring)
  */
 export function getAcknowledgmentStats() {
-  if (!ackHandler) {
-    return { pendingAcknowledgments: 0 };
-  }
-
+  // Simplified - no pending acknowledgments to track
   return {
-    pendingAcknowledgments: ackHandler.getPendingCount(),
+    pendingAcknowledgments: 0,
+    note: "Using Socket.IO built-in callbacks, no manual tracking needed",
   };
 }
