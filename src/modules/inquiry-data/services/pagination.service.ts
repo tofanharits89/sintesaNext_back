@@ -54,7 +54,7 @@ export class PaginationService {
     const cols = columns.filter(isSummableColumn);
     if (cols.length === 0) return {};
     
-    const selects = cols.map((c) => `SUM(COALESCE(t.${c}::numeric, 0)) AS ${c}`).join(", ");
+    const selects = cols.map((c) => `SUM(COALESCE(t.${c}::numeric, 0::numeric)) AS ${c}`).join(", ");
     const totalsSql = `SELECT ${selects} FROM (${stripOrderByFn(rawSql)}) AS t`;
     const [rows]: any = await (sequelizeMonev2025 as any).query(totalsSql, { raw: true, timeout: 240000 });
     const row = Array.isArray(rows) && rows.length ? rows[0] : {};
