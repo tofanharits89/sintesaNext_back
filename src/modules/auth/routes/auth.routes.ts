@@ -16,7 +16,7 @@ const router = Router();
 
 // Rate limiting for sensitive endpoints
 const loginRateLimit = rateLimit({
-  windowMs: process.env.NODE_ENV === 'production' ? 15 * 60 * 1000 : 60 * 1000, // 15 min in prod, 1 min in dev
+  windowMs: 60 * 1000, // 1 minute for both prod and dev
   max: process.env.NODE_ENV === 'production' ? 5 : 100, // 5 attempts in prod, 100 in dev
   message: "Too many login attempts, please try again later",
   standardHeaders: true,
@@ -24,7 +24,7 @@ const loginRateLimit = rateLimit({
 });
 
 const refreshRateLimit = rateLimit({
-  windowMs: process.env.NODE_ENV === 'production' ? 15 * 60 * 1000 : 60 * 1000, // 15 min in prod, 1 min in dev
+  windowMs: 60 * 1000, // 1 minute for both prod and dev
   max: process.env.NODE_ENV === 'production' ? 10 : 200, // 10 refreshes in prod, 200 in dev
   message: "Too many refresh attempts, please try again later",
   standardHeaders: true,
@@ -32,7 +32,7 @@ const refreshRateLimit = rateLimit({
 });
 
 const logoutRateLimit = rateLimit({
-  windowMs: process.env.NODE_ENV === 'production' ? 15 * 60 * 1000 : 60 * 1000, // 15 min in prod, 1 min in dev
+  windowMs: 60 * 1000, // 1 minute for both prod and dev
   max: process.env.NODE_ENV === 'production' ? 20 : 300, // 20 logout in prod, 300 in dev
   message: "Too many logout attempts, please try again later",
   standardHeaders: true,
