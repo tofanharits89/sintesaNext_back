@@ -62,7 +62,7 @@ export async function extendActiveSession(
         // Clear all refresh keys for this user (pattern)
         try {
           const { cache } = await import("../../services/cache.js");
-          await cache.clearPattern(`user_refresh:${user.id}:*`);
+          await cache.clearPattern(`session:user_refresh:${user.id}:*`);
         } catch {}
 
         throw new AuthenticationError("Session expired due to inactivity");
