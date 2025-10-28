@@ -152,7 +152,7 @@ export const refreshToken = async (req: Request, res: Response) => {
       throw new AuthenticationError("Invalid refresh token");
     }
 
-    const payload = validationResult.payload!;
+    const payload = validationResult.payload as import("../../../utils/jwt.js").RefreshTokenPayload;
     const refreshHash = validationResult.tokenHash!;
 
     // Step 3: Get user from database

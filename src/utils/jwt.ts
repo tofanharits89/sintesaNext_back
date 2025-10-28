@@ -41,12 +41,24 @@ export const JWT_ERRORS = {
 } as const;
 
 /**
- * Token payload interface
+ * Token payload interface for access tokens
  */
 export interface TokenPayload {
   userId: string;
   username: string;
   role: string;
+  iat?: number;
+  exp?: number;
+}
+
+/**
+ * Token payload interface for refresh tokens
+ */
+export interface RefreshTokenPayload {
+  userId: string;
+  role: string;
+  version: number;
+  type: 'refresh';
   iat?: number;
   exp?: number;
 }
@@ -186,7 +198,7 @@ export async function validateAccessToken(token: string): Promise<{
  */
 export async function verifyRefreshToken(token: string): Promise<{
   valid: true;
-  payload: { userId: string; role: string; version: number };
+  payload: RefreshTokenPayload;
 }> {
   try {
     if (!token || typeof token !== "string") {
@@ -213,7 +225,8 @@ export async function verifyRefreshToken(token: string): Promise<{
         userId: payload.userId,
         role: payload.role,
         version: payload.version,
-      },
+        type: 'refresh',
+      } as RefreshTokenPayload,
     };
   } catch (error: any) {
     if (error instanceof JWTError) throw error;
