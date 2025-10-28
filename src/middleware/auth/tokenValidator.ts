@@ -25,6 +25,8 @@ export interface TokenValidationResult {
 
 /**
  * Extract and verify JWT token from request
+ * SECURITY FIX: Uses combined validator that checks blacklist BEFORE JWT verification
+ * This eliminates the race condition window where blacklisted tokens might still be accepted
  */
 export async function validateAndExtractToken(
   req: Request
@@ -35,23 +37,36 @@ export async function validateAndExtractToken(
     throw new AuthenticationError("Authentication required");
   }
 
-  // Generate token hash for session tracking
-  const tokenHash = hashToken(token);
+  // SECURITY FIX: Use combined validator to check blacklist BEFORE JWT verification
+  const { validateTokenWithBlacklist } = await import("../../utils/tokenValidator.js");
+  const validationResult = await validateTokenWithBlacklist(token, {
+    requireActive: true,
+    checkBlacklist: true,
+  });
 
-  // Verify JWT token using centralized config
-  const { payload } = await verifyAccessToken(token);
-
-  // Enforce blacklist before any DB work
-  const blacklistEntry = await TokenBlacklistService.isBlacklisted(tokenHash);
-  if (blacklistEntry) {
-    throw new AuthenticationError("Token revoked");
+  if (!validationResult.valid) {
+    if (validationResult.errorType === "BLACKLISTED") {
+      throw new AuthenticationError("Token has been revoked");
+    }
+    if (validationResult.errorType === "EXPIRED") {
+      throw new AuthenticationError("Session expired");
+    }
+    if (validationResult.errorType === "MISSING_TOKEN") {
+      throw new AuthenticationError("Authentication required");
+    }
+    throw new AuthenticationError("Invalid token");
   }
+
+  const payload = validationResult.payload!;
+  const tokenHash = validationResult.tokenHash!;
 
   // Get user from database
   const user = await User.findByPk(payload.userId);
   if (!user || user.status !== "active") {
     throw new AuthenticationError("User not found or inactive");
   }
+
+  logger.debug(`[TokenValidator] Token extracted and validated - User: ${user.id}, TokenHash: ${tokenHash.slice(0, 12)}...`);
 
   return {
     token,

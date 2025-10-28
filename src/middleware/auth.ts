@@ -228,6 +228,7 @@ export default {
 
 /**
  * Refresh tokens if needed (auto-refresh logic)
+ * Implements distributed locking to prevent race conditions during concurrent token refresh
  */
 async function maybeRefreshTokensIfNeeded(
   req: Request,
@@ -253,10 +254,6 @@ async function maybeRefreshTokensIfNeeded(
   }
 
   const requestAny = req as any;
-  if (requestAny.__autoRefreshInFlight) {
-    return tokenHash;
-  }
-
   const cookies = (requestAny.cookies || {}) as Record<string, string>;
   const refreshToken = cookies[COOKIE_NAMES.REFRESH];
 
@@ -266,102 +263,117 @@ async function maybeRefreshTokensIfNeeded(
     return tokenHash;
   }
 
-  requestAny.__autoRefreshInFlight = true;
+  // Generate a unique lock key for this user's token refresh operation
+  const lockKey = `auth:refresh_lock:${user.id}`;
 
-  try {
-    const { payload: refreshPayload } = await verifyRefreshToken(refreshToken);
+  // Import distributed lock manager
+  const { executeWithLock } = await import("../utils/lockManager.js");
 
-    if (refreshPayload.userId !== user.id) {
-      throw new AuthenticationError("Session invalidated");
-    }
+  // Execute token refresh under distributed lock to prevent race conditions
+  return await executeWithLock(
+    lockKey,
+    async () => {
+      logger.info(`[Auth AutoRefresh] Starting token refresh for user ${user.id}`);
 
-    // Check if access token is blacklisted before attempting refresh
-    const { TokenBlacklistService } = await import("../services/tokenBlacklist.service.js");
-    const blacklistEntry = await TokenBlacklistService.isBlacklisted(tokenHash);
-    if (blacklistEntry) {
-      logger.info(`[Auth AutoRefresh] Access token blacklisted for user ${user.id}, rejecting refresh`);
-      throw new AuthenticationError("Token has been revoked");
-    }
+      const { payload: refreshPayload } = await verifyRefreshToken(refreshToken);
 
-    const { Session } = await import("../models/index.js");
-    const activeSession: any = await Session.findOne({
-      where: {
-        token_hash: tokenHash,
-        user_id: user.id,
-        is_active: true,
-      },
-    });
+      if (refreshPayload.userId !== user.id) {
+        throw new AuthenticationError("Session invalidated");
+      }
 
-    if (!activeSession) {
-      throw new AuthenticationError("Session invalidated");
-    }
+      // Check if access token is blacklisted before attempting refresh
+      const { TokenBlacklistService } = await import("../services/tokenBlacklist.service.js");
+      const blacklistEntry = await TokenBlacklistService.isBlacklisted(tokenHash);
+      if (blacklistEntry) {
+        logger.info(`[Auth AutoRefresh] Access token blacklisted for user ${user.id}, rejecting refresh`);
+        throw new AuthenticationError("Token has been revoked");
+      }
 
-    const { getSessionConfig } = await import("../config/sessionConfig.js");
-    const roleConfig = getSessionConfig(user.role);
+      const { Session } = await import("../models/index.js");
+      const activeSession: any = await Session.findOne({
+        where: {
+          token_hash: tokenHash,
+          user_id: user.id,
+          is_active: true,
+        },
+      });
 
-    // Burn the used refresh token mapping (best effort), mirroring /auth/refresh atomic delete
-    try {
-      const refreshHash = hashToken(refreshToken);
-      await (await import("../modules/auth/services/session/config.js")).sessionCache.del(
-        `user_refresh:${user.id}:${refreshHash}`,
+      if (!activeSession) {
+        throw new AuthenticationError("Session invalidated");
+      }
+
+      const { getSessionConfig } = await import("../config/sessionConfig.js");
+      const roleConfig = getSessionConfig(user.role);
+
+      // Burn the used refresh token mapping (best effort), mirroring /auth/refresh atomic delete
+      try {
+        const refreshHash = hashToken(refreshToken);
+        await (await import("../modules/auth/services/session/config.js")).sessionCache.del(
+          `user_refresh:${user.id}:${refreshHash}`,
+        );
+      } catch {}
+
+      // Versioned rotation like /auth/refresh
+      const newVersion = (typeof refreshPayload.version === 'number' ? refreshPayload.version : 1) + 1;
+      const { generateAccessToken, generateRefreshToken } = await import("../utils/jwt.js");
+      const newAccessToken = await generateAccessToken({ id: user.id, username: user.username, role: user.role });
+      const newRefreshToken = await generateRefreshToken({ id: user.id, role: user.role, refreshTokenVersion: newVersion });
+
+      const newAccessHash = hashToken(newAccessToken.token);
+      const newRefreshHash = hashToken(newRefreshToken.token);
+
+      await Session.update(
+        {
+          token_hash: newAccessHash,
+          refresh_token_hash: newRefreshHash,
+          refresh_token_version: newVersion,
+          last_activity: new Date(),
+        },
+        { where: { id: activeSession.id } },
       );
-    } catch {}
 
-    // Versioned rotation like /auth/refresh
-    const newVersion = (typeof refreshPayload.version === 'number' ? refreshPayload.version : 1) + 1;
-    const { generateAccessToken, generateRefreshToken } = await import("../utils/jwt.js");
-    const newAccessToken = await generateAccessToken({ id: user.id, username: user.username, role: user.role });
-    const newRefreshToken = await generateRefreshToken({ id: user.id, role: user.role, refreshTokenVersion: newVersion });
+      try {
+        const { cache } = await import("../services/cache.js");
+        await cache.del(`session:token_active:${tokenHash}`);
+      } catch (cacheErr) {
+        logger.debug("[Auth AutoRefresh] Failed pre-invalidating old token cache:", cacheErr);
+      }
 
-    const newAccessHash = hashToken(newAccessToken.token);
-    const newRefreshHash = hashToken(newRefreshToken.token);
+      const { cleanupSessionCache, prefillSessionCache } = await import("./auth/CacheValidator.js");
 
-    await Session.update(
-      {
-        token_hash: newAccessHash,
-        refresh_token_hash: newRefreshHash,
-        refresh_token_version: newVersion,
-        last_activity: new Date(),
-      },
-      { where: { id: activeSession.id } },
-    );
+      // Clean up old session
+      await cleanupSessionCache(user.id, tokenHash);
 
-    try {
-      const { cache } = await import("../services/cache.js");
-      await cache.del(`session:token_active:${tokenHash}`);
-    } catch (cacheErr) {
-      logger.debug("[Auth AutoRefresh] Failed pre-invalidating old token cache:", cacheErr);
-    }
+      // Prefill cache with new session mappings and seed refresh mapping for anti-reuse checks
+      await prefillSessionCache(user.id, user.role, newAccessHash, Date.now());
+      try {
+        const { sessionCache } = await import("../modules/auth/services/session/config.js");
+        await sessionCache.set(
+          `user_refresh:${user.id}:${newRefreshHash}`,
+          user.id,
+          roleConfig.refreshTokenTTL,
+        );
+      } catch {}
 
-    const { cleanupSessionCache, prefillSessionCache } = await import("./auth/CacheValidator.js");
+      CookieManager.setAuthCookies(res, newAccessToken.token, newRefreshToken.token);
 
-    // Clean up old session
-    await cleanupSessionCache(user.id, tokenHash);
+      await resetCsrfForRotatedSession(req, res, tokenHash, newAccessHash);
 
-    // Prefill cache with new session mappings and seed refresh mapping for anti-reuse checks
-    await prefillSessionCache(user.id, user.role, newAccessHash, Date.now());
-    try {
-      const { sessionCache } = await import("../modules/auth/services/session/config.js");
-      await sessionCache.set(
-        `user_refresh:${user.id}:${newRefreshHash}`,
-        user.id,
-        roleConfig.refreshTokenTTL,
+      logger.info(
+        `[Auth AutoRefresh] ✅ Successfully rotated access token for user ${user.id} with ${Math.max(
+          0,
+          Math.floor(timeRemainingMs / 1000),
+        )}s remaining (v${newVersion}).`,
       );
-    } catch {}
 
-    CookieManager.setAuthCookies(res, newAccessToken.token, newRefreshToken.token);
-
-    await resetCsrfForRotatedSession(req, res, tokenHash, newAccessHash);
-
-    logger.debug(
-      `[Auth AutoRefresh] Rotated access token for user ${user.id} with ${Math.max(
-        0,
-        Math.floor(timeRemainingMs / 1000),
-      )}s remaining (v${newVersion}).`,
-    );
-
-    return newAccessHash;
-  } finally {
-    requestAny.__autoRefreshInFlight = false;
-  }
+      return newAccessHash;
+    },
+    {
+      // Lock configuration for token refresh
+      ttl: 5000, // 5 seconds TTL
+      retries: 3,
+      retryDelay: 100,
+      acquireTimeout: 2000, // 2 seconds to acquire lock
+    }
+  );
 }

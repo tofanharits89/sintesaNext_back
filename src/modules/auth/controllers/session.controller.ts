@@ -134,17 +134,26 @@ export const refreshToken = async (req: Request, res: Response) => {
   }
 
   try {
-    // Step 1: Verify refresh token signature and payload
-    const { payload } = await verifyRefreshToken(refreshTokenCookie);
+    // Step 1: Verify refresh token signature and check blacklist atomically
+    // SECURITY FIX: Check blacklist BEFORE verifying refresh token to eliminate race condition
+    const { validateRefreshTokenWithBlacklist } = await import("../../../utils/tokenValidator.js");
+    const validationResult = await validateRefreshTokenWithBlacklist(refreshTokenCookie, {
+      requireActive: true,
+      checkBlacklist: true,
+    });
 
-    // Step 2: Check if refresh token is blacklisted
-    const refreshHashForBlacklist = crypto.createHash("sha256").update(refreshTokenCookie).digest("hex");
-    const { TokenBlacklistService } = await import("../../../services/tokenBlacklist.service.js");
-    const refreshBlacklistEntry = await TokenBlacklistService.isBlacklisted(refreshHashForBlacklist);
-    if (refreshBlacklistEntry) {
-      logger.info(`Refresh token blacklisted for user ${payload.userId}, reason: ${refreshBlacklistEntry.reason}`);
-      throw new AuthenticationError("Token has been revoked");
+    if (!validationResult.valid) {
+      if (validationResult.errorType === "BLACKLISTED") {
+        throw new AuthenticationError("Refresh token has been revoked");
+      }
+      if (validationResult.errorType === "EXPIRED") {
+        throw new AuthenticationError("Refresh token expired");
+      }
+      throw new AuthenticationError("Invalid refresh token");
     }
+
+    const payload = validationResult.payload!;
+    const refreshHash = validationResult.tokenHash!;
 
     // Step 3: Get user from database
     const user = await User.findOne({
@@ -155,12 +164,10 @@ export const refreshToken = async (req: Request, res: Response) => {
       throw new AuthenticationError("Invalid session");
     }
 
-    // Step 3: Hash the refresh token
-    const refreshHash = crypto.createHash("sha256").update(refreshTokenCookie).digest("hex");
-
     // Step 4: CRITICAL FIX - Atomic check-and-delete refresh token
     // This prevents race conditions where multiple concurrent requests
     // could use the same refresh token successfully
+    // SECURITY NOTE: refreshHash already calculated by validateRefreshTokenWithBlacklist
     const cacheKey = `user_refresh:${user.id}:${refreshHash}`;
     const atomicDeleted = await sessionCache.del(cacheKey);
 

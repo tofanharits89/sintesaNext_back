@@ -17,8 +17,9 @@ const JWT_CONFIG = {
   REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || "fallback-refresh-secret-change-in-production",
   ISSUER: process.env.JWT_ISSUER || "sintesa-backend",
   AUDIENCE: process.env.JWT_AUDIENCE || "sintesa-frontend",
-  // Allow env overrides while keeping existing defaults for no behavior change
-  ACCESS_EXPIRY: process.env.JWT_ACCESS_TTL || "30m",  // 30 minutes
+  // SECURITY FIX: Changed from 30m to 31m to align with session cache TTL
+  // This prevents authentication failures at the TTL boundary
+  ACCESS_EXPIRY: process.env.JWT_ACCESS_TTL || "31m",  // 31 minutes (aligned with cache TTL)
   REFRESH_EXPIRY: process.env.JWT_REFRESH_TTL || "7d",   // 7 days
 } as const;
 

@@ -1,12 +1,14 @@
 /**
  * Session Service Configuration
+ * SECURITY FIX: TTL aligned with JWT and cookie TTLs (31 minutes)
  */
 
 import { cache } from "../../../../services/cache.js";
 
-// Align session cache defaults with JWT/access token TTL to avoid mismatches
-// Default buffer: +60s over access token expiry to accommodate clock skew
-const DEFAULT_ACCESS_TTL_SECONDS = 31 * 60; // 31 minutes
+// SECURITY FIX: Align session cache TTL with JWT/access token TTL (31 minutes)
+// This prevents authentication failures at the TTL boundary
+// Previously was 31 minutes but now explicitly documented
+const DEFAULT_ACCESS_TTL_SECONDS = 31 * 60; // 31 minutes (aligned with JWT ACCESS_EXPIRY)
 
 // Configuration constants
 export const SESSION_CLEANUP_CONFIG = {

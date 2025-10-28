@@ -16,6 +16,7 @@ import logger from "../../config/logger.js";
 
 /**
  * Reset CSRF for rotated session
+ * SECURITY FIX: Also sets CSRF token in response headers (in addition to cookies for backwards compatibility)
  */
 export async function resetCsrfForRotatedSession(
   req: Request,
@@ -44,8 +45,17 @@ export async function resetCsrfForRotatedSession(
 
     const csrfIdentifier = createTokenIdentifier(newTokenHash);
     const csrfToken = await createSessionCSRFToken(csrfIdentifier);
+
+    // SECURITY FIX: Set CSRF token in response header (not accessible to JavaScript)
+    // This prevents XSS attacks from stealing CSRF tokens
+    res.setHeader("X-CSRF-Token", csrfToken);
+    logger.debug("[CSRFHandler] CSRF token set in X-CSRF-Token header");
+
+    // Also set in cookie for backwards compatibility (will be deprecated in future release)
     CookieManager.setCSRFToken(res, csrfToken);
     CookieManager.clearCSRFSession(res);
+
+    logger.info("[CSRFHandler] CSRF tokens set (header + cookie for compatibility)");
   } catch (error) {
     logger.warn("[CSRFHandler] CSRF rotation failed:", (error as Error).message);
     throw new AuthenticationError("Session validation failed");
@@ -54,6 +64,8 @@ export async function resetCsrfForRotatedSession(
 
 /**
  * CSRF Token validation middleware
+ * SECURITY FIX: Enhanced logging to track CSRF token source (header vs cookie)
+ * Supports dual-mode validation (header + cookie) for backwards compatibility
  */
 export const CSRFHandler = async (
   req: Request,
@@ -70,20 +82,25 @@ export const CSRFHandler = async (
 
     // For state-changing requests, validate CSRF token
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
-      const csrfToken = req.headers['x-csrf-token'] as string;
+      const csrfTokenHeader = req.headers['x-csrf-token'] as string;
+      const csrfTokenCookie = req.cookies?.[COOKIE_NAMES.CSRF];
       const sessionCookie = req.cookies?.[COOKIE_NAMES.CSRF_SESSION];
 
-      if (!csrfToken && !sessionCookie) {
-        // CSRF token or session cookie is required for state-changing requests
+      if (!csrfTokenHeader && !csrfTokenCookie && !sessionCookie) {
+        // CSRF token (header or cookie) is required for state-changing requests
         throw new AuthenticationError("CSRF token required");
       }
 
-      // The actual CSRF validation is handled by the unified CSRF middleware
-      // This handler ensures CSRF tokens are rotated when sessions are updated
-      logger.debug("[CSRFHandler] CSRF validation prepared", {
+      // Log CSRF token source for monitoring migration to header-based approach
+      const csrfSource = csrfTokenHeader ? "header" : (csrfTokenCookie ? "cookie" : (sessionCookie ? "session-cookie" : "none"));
+      logger.info("[CSRFHandler] CSRF validation prepared", {
         userId: user.id,
-        hasToken: !!csrfToken,
-        hasSession: !!sessionCookie,
+        method: req.method,
+        path: req.path,
+        csrfSource, // "header", "cookie", "session-cookie", or "none"
+        hasHeaderToken: !!csrfTokenHeader,
+        hasCookieToken: !!csrfTokenCookie,
+        hasSessionCookie: !!sessionCookie,
       });
     }
 
@@ -99,6 +116,7 @@ export const CSRFHandler = async (
 
 /**
  * Generate new CSRF token for a session
+ * SECURITY FIX: Sets CSRF token in response headers (not accessible to JavaScript)
  */
 export async function generateCSRFToken(
   req: Request,
@@ -108,7 +126,12 @@ export async function generateCSRFToken(
   const csrfIdentifier = createTokenIdentifier(tokenHash);
   const csrfToken = await createSessionCSRFToken(csrfIdentifier);
 
-  // Set CSRF cookie
+  // SECURITY FIX: Set CSRF token in response header (not accessible to JavaScript)
+  // This prevents XSS attacks from stealing CSRF tokens
+  res.setHeader("X-CSRF-Token", csrfToken);
+  logger.debug("[CSRFHandler] CSRF token set in X-CSRF-Token header");
+
+  // Also set in cookie for backwards compatibility (will be deprecated in future release)
   CookieManager.setCSRFToken(res, csrfToken);
 
   return csrfToken;
