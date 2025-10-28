@@ -29,7 +29,7 @@ export const sessionConfigs: Record<SessionType, SessionConfig> = {
     accessTokenTTL: 30 * 60, // 30 minutes (aligns with JWT/cookie)
     refreshTokenTTL: 7 * 24 * 60 * 60, // 7 days (matches JWT) - FIXED from 4 hours
     absoluteSessionTimeout: 8 * 60 * 60, // 8 hours max session
-    inactivityTimeout: 30 * 60, // 30 minutes inactivity = logout
+    inactivityTimeout: 2 * 60 * 60, // 2 hours inactivity = logout (increased from 30 min)
   },
 
   // Standard sessions: Balanced for regular users
