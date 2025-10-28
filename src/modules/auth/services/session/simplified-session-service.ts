@@ -7,10 +7,8 @@ import { Session, User } from "../../../../models/index.js";
 import { sha256Hex } from "../../../../utils/tokenHash.js";
 import { Op } from "sequelize";
 import logger from "../../../../config/logger.js";
-import { sessionCache } from "./config.js";
-import { getSecurityOptimizedTTL } from "../../../../config/cacheConfig.js";
 import { SimplifiedCacheManager } from "./simplified-cache-manager.js";
-import { CacheKeyFormat, CleanupResult } from "./simplified-types.js";
+import { CleanupResult } from "./simplified-types.js";
 import { TokenBlacklistService } from "../../../../services/tokenBlacklist.service.js";
 
 export class SimplifiedSessionService {
@@ -64,63 +62,10 @@ export class SimplifiedSessionService {
    */
   static async getSessionByToken(token: string): Promise<any> {
     const tokenHash = sha256Hex(token);
-    const cacheKey = `session:${tokenHash}`;
 
     try {
-      // Step 1: Check cache
-      const cachedSession = await sessionCache.get(cacheKey);
-
-      if (cachedSession && cachedSession.is_active) {
-        // Step 2: CRITICAL FIX - Verify database BEFORE returning cached data
-        const dbSession = await Session.findOne({
-          where: {
-            token_hash: tokenHash,
-            is_active: true,
-            expires_at: { [Op.gt]: new Date() },
-          },
-          include: [
-            {
-              model: User,
-              as: "user",
-              attributes: [
-                "id",
-                "username",
-                "name",
-                "email",
-                "role",
-                "status",
-                "kd_kanwil",
-                "nm_kanwil",
-                "kd_kppn",
-                "nm_kppn",
-                "limit_kode_ba",
-              ],
-            },
-          ],
-        });
-
-        // Remove stale cache if DB verification fails
-        if (!dbSession) {
-          await sessionCache.del(cacheKey);
-          return null;
-        }
-
-        // Return ONLY verified data (never serve unverified cache)
-        const sessionTTL = getSecurityOptimizedTTL("session");
-        const verifiedSession = {
-          ...dbSession.toJSON(),
-          created: Date.now(),
-        };
-
-        // Update cache in background with fresh verified data (non-blocking)
-        sessionCache.set(cacheKey, verifiedSession, sessionTTL).catch((err) => {
-          logger.warn(`Failed to update session cache: ${err.message}`);
-        });
-
-        return verifiedSession;
-      }
-
-      // Cache miss - fetch from database
+      // Single source of truth: database + mapping triple elsewhere.
+      // Return active session with user when present; no per-token blob cache.
       const session = await Session.findOne({
         where: {
           token_hash: tokenHash,
@@ -147,17 +92,6 @@ export class SimplifiedSessionService {
           },
         ],
       });
-
-      if (session) {
-        // Cache the session with TTL
-        const sessionTTL = getSecurityOptimizedTTL("session");
-        const enhancedSession = {
-          ...session.toJSON(),
-          created: Date.now(),
-        };
-
-        sessionCache.set(cacheKey, enhancedSession, sessionTTL);
-      }
 
       return session;
     } catch (error) {
@@ -188,9 +122,7 @@ export class SimplifiedSessionService {
       );
 
       if (updatedCount > 0) {
-        // Invalidate cache to ensure fresh data
-        const cacheKey = `session:${tokenHash}`;
-        await sessionCache.del(cacheKey);
+        // No per-token blob cache to invalidate anymore
         return true;
       }
 
@@ -214,11 +146,7 @@ export class SimplifiedSessionService {
       // Deactivate session
       await session.update({ is_active: false });
 
-      // Clear from cache
-      if (session.token_hash) {
-        const cacheKey = `session:${session.token_hash}`;
-        await sessionCache.del(cacheKey);
-      }
+      // No per-token blob cache to clear
 
       logger.info(`Session deactivated: ${sessionId}`);
       return true;

@@ -14,6 +14,7 @@ import { User } from "../../models/index.js";
 import { AuthenticationError } from "../../utils/standardErrors.js";
 import logger from "../../config/logger.js";
 import { config } from "../../config/index.js";
+import { TokenBlacklistService } from "../../services/tokenBlacklist.service.js";
 
 export interface TokenValidationResult {
   token: string;
@@ -39,6 +40,12 @@ export async function validateAndExtractToken(
 
   // Verify JWT token using centralized config
   const { payload } = await verifyAccessToken(token);
+
+  // Enforce blacklist before any DB work
+  const blacklistEntry = await TokenBlacklistService.isBlacklisted(tokenHash);
+  if (blacklistEntry) {
+    throw new AuthenticationError("Token revoked");
+  }
 
   // Get user from database
   const user = await User.findByPk(payload.userId);
