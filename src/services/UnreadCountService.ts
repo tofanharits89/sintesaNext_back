@@ -309,19 +309,9 @@ export class UnreadCountService {
   ): Promise<UnreadCountMap> {
     const counts: UnreadCountMap = {};
 
-    // Try different methods for computing unread counts
-
-    // Method 1: Try using opened_status field
-    const isPostgres =
-      typeof (sequelize as any).getDialect === "function" &&
-      (sequelize as any).getDialect() === "postgres";
     try {
-      const openedKeyMissingLiteral = isPostgres
-        ? (sequelize as any).literal(`(opened_status::jsonb ->> '${userId}') IS NULL`)
-        : (sequelize as any).literal(
-            `JSON_EXTRACT(CAST(opened_status AS JSON), '$."${userId}"') IS NULL`,
-          );
-      const unreadCounts = await Message.findAll({
+      const readKeyMissingLiteral = (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`);
+      const unreadCounts = await (Message as any).findAll({
         attributes: [
           "conversation_id",
           [(sequelize as any).fn("COUNT", (sequelize as any).col("id")), "unread_count"],
@@ -329,7 +319,7 @@ export class UnreadCountService {
         where: {
           conversation_id: { [Op.in]: conversationIds },
           recipient_id: userId,
-          [Op.or]: [{ opened_status: null }, { opened_status: {} }, openedKeyMissingLiteral],
+          [Op.or]: [{ read_status: null }, { read_status: {} }, readKeyMissingLiteral],
         },
         group: ["conversation_id"],
         raw: true,
@@ -339,58 +329,7 @@ export class UnreadCountService {
         counts[item.conversation_id] = Math.max(0, parseInt(item.unread_count) || 0);
       });
     } catch (error) {
-      logger.debug("opened_status method failed, trying read_status:", error);
-
-      // Method 2: Try using read_status field
-      try {
-        const readKeyMissingLiteral = isPostgres
-          ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
-          : (sequelize as any).literal(
-              `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
-            );
-        const unreadCounts = await Message.findAll({
-          attributes: [
-            "conversation_id",
-            [(sequelize as any).fn("COUNT", (sequelize as any).col("id")), "unread_count"],
-          ],
-          where: {
-            conversation_id: { [Op.in]: conversationIds },
-            recipient_id: userId,
-            [Op.or]: [{ read_status: null }, { read_status: {} }, readKeyMissingLiteral],
-          },
-          group: ["conversation_id"],
-          raw: true,
-        });
-
-        (unreadCounts as any[]).forEach((item) => {
-          counts[item.conversation_id] = Math.max(0, parseInt(item.unread_count) || 0);
-        });
-      } catch (error) {
-        logger.debug("read_status method failed, trying is_read field:", error);
-
-        // Method 3: Try using is_read boolean field
-        try {
-          const unreadRows = (await sequelize.query(
-            `SELECT conversation_id, COUNT(*) as unread_count
-             FROM messages
-             WHERE conversation_id IN (:convIds)
-               AND recipient_id = :userId
-               AND is_read = false
-               AND is_deleted = false
-             GROUP BY conversation_id`,
-            {
-              replacements: { convIds: conversationIds, userId },
-              type: (sequelize as any).QueryTypes.SELECT,
-            },
-          )) as any[];
-
-          (unreadRows || []).forEach((item: any) => {
-            counts[item.conversation_id] = Math.max(0, parseInt(item.unread_count) || 0);
-          });
-        } catch (error) {
-          logger.warn("All unread count calculation methods failed:", error);
-        }
-      }
+      logger.warn("Unread count calculation (read_status) failed:", error);
     }
 
     // Ensure all conversations have counts

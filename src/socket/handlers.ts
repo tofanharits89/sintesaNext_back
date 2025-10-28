@@ -219,7 +219,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         contentLen: typeof data?.content === 'string' ? data.content.length : 0,
       });
       // Import MessageService at handler level to avoid circular dependencies
-      const { MessageService } = await import("../domains/messaging/services/MessageService.js");
+      const { MessageService } = await import("../modules/messaging/services/messageService.js");
 
       // Validation
       if (!data?.content || (!data?.recipientId && !data?.conversationId)) {

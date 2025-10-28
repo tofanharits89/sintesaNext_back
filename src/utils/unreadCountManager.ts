@@ -33,37 +33,23 @@ export const incrementUnreadCount = async (
   }
 
   try {
-    // Try to update existing counter
-    const [, metadata] = await sequelize.query(
-      `UPDATE unread_counters
-       SET unread_count = unread_count + :increment, updated_at = NOW()
-       WHERE conversation_id = :conversationId AND user_id = :userId`,
+    // Postgres upsert: increment on conflict
+    await sequelize.query(
+      `INSERT INTO unread_counters (conversation_id, user_id, unread_count, created_at, updated_at)
+       VALUES (:conversationId, :userId, :increment, NOW(), NOW())
+       ON CONFLICT (conversation_id, user_id)
+       DO UPDATE SET
+         unread_count = unread_counters.unread_count + EXCLUDED.unread_count,
+         updated_at = EXCLUDED.updated_at`,
       {
         replacements: { conversationId, userId, increment },
-        type: QueryTypes.UPDATE,
       },
     );
-    const affectedRows = (metadata as any).affectedRows || 0;
-
-    // If no rows were affected, create a new counter
-    if (affectedRows === 0) {
-      await sequelize.query(
-        `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
-         VALUES (UUID(), :conversationId, :userId, :increment, NOW(), NOW())
-         ON DUPLICATE KEY UPDATE
-         unread_count = unread_count + VALUES(unread_count),
-         updated_at = VALUES(updated_at)`,
-        {
-          replacements: { conversationId, userId, increment },
-        },
-      );
-    }
 
     logger.info(`[UnreadCount] Incremented by ${increment}`, {
       conversationId,
       userId,
       increment,
-      affectedRows,
       action: "increment",
     });
     return true;
@@ -95,25 +81,26 @@ export const decrementUnreadCount = async (
   }
 
   try {
-    const [, metadata] = await sequelize.query(
-      `UPDATE unread_counters
-       SET unread_count = GREATEST(0, unread_count - :decrement), updated_at = NOW()
-       WHERE conversation_id = :conversationId AND user_id = :userId`,
+    // Postgres upsert: clamp to non-negative
+    await sequelize.query(
+      `INSERT INTO unread_counters (conversation_id, user_id, unread_count, created_at, updated_at)
+       VALUES (:conversationId, :userId, 0, NOW(), NOW())
+       ON CONFLICT (conversation_id, user_id)
+       DO UPDATE SET
+         unread_count = GREATEST(0, unread_counters.unread_count - :decrement),
+         updated_at = EXCLUDED.updated_at`,
       {
         replacements: { conversationId, userId, decrement },
-        type: QueryTypes.UPDATE,
       },
     );
-    const affectedRows = (metadata as any).affectedRows || 0;
 
     logger.info(`[UnreadCount] Decremented by ${decrement}`, {
       conversationId,
       userId,
       decrement,
-      affectedRows,
       action: "decrement",
     });
-    return affectedRows > 0;
+    return true;
   } catch (error: any) {
     logger.debug("Failed to decrement unread count (table may not exist)", {
       error: error.message,
@@ -140,35 +127,21 @@ export const resetUnreadCount = async (
   }
 
   try {
-    const [, metadata] = await sequelize.query(
-      `UPDATE unread_counters
-       SET unread_count = 0, updated_at = NOW()
-       WHERE conversation_id = :conversationId AND user_id = :userId`,
+    await sequelize.query(
+      `INSERT INTO unread_counters (conversation_id, user_id, unread_count, created_at, updated_at)
+       VALUES (:conversationId, :userId, 0, NOW(), NOW())
+       ON CONFLICT (conversation_id, user_id)
+       DO UPDATE SET
+         unread_count = 0,
+         updated_at = EXCLUDED.updated_at`,
       {
         replacements: { conversationId, userId },
-        type: QueryTypes.UPDATE,
       },
     );
-    const affectedRows = (metadata as any).affectedRows || 0;
-
-    // If no rows were affected, create a new counter with 0
-    if (affectedRows === 0) {
-      await sequelize.query(
-        `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
-         VALUES (UUID(), :conversationId, :userId, 0, NOW(), NOW())
-         ON DUPLICATE KEY UPDATE
-         unread_count = 0,
-         updated_at = NOW()`,
-        {
-          replacements: { conversationId, userId },
-        },
-      );
-    }
 
     logger.info(`[UnreadCount] Reset to 0`, {
       conversationId,
       userId,
-      affectedRows,
       action: "reset",
     });
     return true;
@@ -259,11 +232,11 @@ export const initializeUnreadCounters = async (
   try {
     // Initialize counters for both participants
     await sequelize.query(
-      `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
+      `INSERT INTO unread_counters (conversation_id, user_id, unread_count, created_at, updated_at)
        VALUES
-         (UUID(), :conversationId, :senderId, 0, NOW(), NOW()),
-         (UUID(), :conversationId, :recipientId, 0, NOW(), NOW())
-       ON DUPLICATE KEY UPDATE updated_at = NOW()`,
+         (:conversationId, :senderId, 0, NOW(), NOW()),
+         (:conversationId, :recipientId, 0, NOW(), NOW())
+       ON CONFLICT (conversation_id, user_id) DO NOTHING`,
       {
         replacements: { conversationId, senderId, recipientId },
       },
@@ -303,32 +276,14 @@ export const recalculateUnreadCount = async (
 
   try {
     // Use read_status JSON field to count unread messages (dialect-aware)
-    const isPostgres =
-      typeof (sequelize as any).getDialect === "function" &&
-      (sequelize as any).getDialect() === "postgres";
-
-    const query = isPostgres
-      ? `
+    const query = `
         SELECT COUNT(*) as count FROM messages
         WHERE conversation_id = :conversationId
           AND recipient_id = :userId
-          AND is_deleted = false
           AND (
             read_status IS NULL
             OR NOT (read_status::jsonb ? :userId)
-          )
-        `
-      : `
-        SELECT COUNT(*) as count FROM messages
-        WHERE conversation_id = :conversationId
-          AND recipient_id = :userId
-          AND is_deleted = 0
-          AND (
-            read_status IS NULL
-            OR read_status = ''
-            OR JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL
-          )
-        `;
+          )`;
 
     const rows = await (sequelize as any).query(query, {
       replacements: { conversationId, userId },
@@ -366,11 +321,12 @@ export const syncUnreadCount = async (conversationId: string, userId: string): P
     const actualCount = await recalculateUnreadCount(conversationId, userId);
 
     await sequelize.query(
-      `INSERT INTO unread_counters (id, conversation_id, user_id, unread_count, created_at, updated_at)
-       VALUES (UUID(), :conversationId, :userId, :actualCount, NOW(), NOW())
-       ON DUPLICATE KEY UPDATE
-       unread_count = VALUES(unread_count),
-       updated_at = VALUES(updated_at)`,
+      `INSERT INTO unread_counters (conversation_id, user_id, unread_count, created_at, updated_at)
+       VALUES (:conversationId, :userId, :actualCount, NOW(), NOW())
+       ON CONFLICT (conversation_id, user_id)
+       DO UPDATE SET
+         unread_count = EXCLUDED.unread_count,
+         updated_at = EXCLUDED.updated_at`,
       {
         replacements: { conversationId, userId, actualCount },
       },
