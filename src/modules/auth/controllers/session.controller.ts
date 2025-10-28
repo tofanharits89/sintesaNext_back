@@ -137,7 +137,16 @@ export const refreshToken = async (req: Request, res: Response) => {
     // Step 1: Verify refresh token signature and payload
     const { payload } = await verifyRefreshToken(refreshTokenCookie);
 
-    // Step 2: Get user from database
+    // Step 2: Check if refresh token is blacklisted
+    const refreshHashForBlacklist = crypto.createHash("sha256").update(refreshTokenCookie).digest("hex");
+    const { TokenBlacklistService } = await import("../../../services/tokenBlacklist.service.js");
+    const refreshBlacklistEntry = await TokenBlacklistService.isBlacklisted(refreshHashForBlacklist);
+    if (refreshBlacklistEntry) {
+      logger.info(`Refresh token blacklisted for user ${payload.userId}, reason: ${refreshBlacklistEntry.reason}`);
+      throw new AuthenticationError("Token has been revoked");
+    }
+
+    // Step 3: Get user from database
     const user = await User.findOne({
       where: { id: payload.userId, status: "active" },
     });

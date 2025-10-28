@@ -73,14 +73,22 @@ export const authenticate = async (
     // Validate and extract token
     const { token, tokenHash, payload, user } = await validateAndExtractToken(req);
 
+    logger.info(`[AUTH] Starting authentication - Path: ${req.path}, Method: ${req.method}, User: ${user?.id}, TokenHash: ${tokenHash?.slice(0, 12)}...`);
+
     // Attach to request
     (req as any).tokenHash = tokenHash;
     req.user = mapUserForRequest(user);
 
+    logger.info(`[AUTH] Token extracted and validated - User: ${user?.id}, Username: ${user?.username}, Role: ${user?.role}`);
+
     // Run session management
     await SessionManager(req, res, async () => {
+      logger.info(`[AUTH] ✅ SessionManager validated for user: ${user?.id}`);
+
       // This runs after session validation completes
       const updatedTokenHash = await maybeRefreshTokensIfNeeded(req, res, user, payload, tokenHash);
+
+      logger.info(`[AUTH] Token refresh check complete - Updated: ${updatedTokenHash !== tokenHash}`);
 
       // Update token hash if it changed
       (req as any).tokenHash = updatedTokenHash;
@@ -88,9 +96,11 @@ export const authenticate = async (
       // Generate CSRF token for the session
       await generateCSRFToken(req, res, updatedTokenHash);
 
+      logger.info(`[AUTH] ✅ Authentication complete - Allowing request to proceed: ${req.path}`);
       next();
     });
   } catch (error: any) {
+    logger.error(`[AUTH] ❌ Authentication failed - Path: ${req.path}, Error: ${error.message}`, error.stack);
     if (error instanceof AuthenticationError || error instanceof JWTError) {
       return next(error);
     }
@@ -263,6 +273,14 @@ async function maybeRefreshTokensIfNeeded(
 
     if (refreshPayload.userId !== user.id) {
       throw new AuthenticationError("Session invalidated");
+    }
+
+    // Check if access token is blacklisted before attempting refresh
+    const { TokenBlacklistService } = await import("../services/tokenBlacklist.service.js");
+    const blacklistEntry = await TokenBlacklistService.isBlacklisted(tokenHash);
+    if (blacklistEntry) {
+      logger.info(`[Auth AutoRefresh] Access token blacklisted for user ${user.id}, rejecting refresh`);
+      throw new AuthenticationError("Token has been revoked");
     }
 
     const { Session } = await import("../models/index.js");
