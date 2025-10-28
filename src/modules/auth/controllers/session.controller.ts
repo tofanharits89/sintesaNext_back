@@ -89,7 +89,7 @@ export const logout = async (req: Request, res: Response) => {
         // Clear all refresh token variations via pattern (user_refresh:userId:refreshHash)
         try {
           const { cache } = await import("../../../services/cache.js");
-          await cache.clearPattern(`session:user_refresh:${userId}:*`);
+          await cache.clearPattern(`user_refresh:${userId}:*`);
         } catch {}
       } catch (e: any) {
         logger.warn(`Failed to read session mapping for ${userId}: ${e.message}`);
