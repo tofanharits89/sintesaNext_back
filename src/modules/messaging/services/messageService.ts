@@ -1,127 +1,183 @@
-/**
- * Message creation data interface
- */
-export interface MessageData {
-  conversationId: string;
-  senderId: string;
-  recipientId: string;
+import { v4 as uuidv4 } from "uuid";
+import sequelize from "../../../config/sequelize.js";
+import { QueryTypes, Op } from "sequelize";
+import { Message, Conversation, ConversationParticipant, User } from "../../../models/index.js";
+import logger from "../../../config/logger.js";
+import { initializeUnreadCounters, incrementUnreadCount } from "../../../utils/unreadCountManager.js";
+
+export interface CreateMessageOptions {
   content: string;
+  senderId: string;
+  recipientId?: string | null;
+  conversationId?: string | null;
   senderRole: string;
-  messageHash?: string;
   clientTimestamp?: Date;
+  tempId?: string;
+  messageHash?: string;
 }
 
-/**
- * Message creation result interface
- */
-export interface MessageCreationResult {
-  message: any; // Message model instance
-  isDuplicate: boolean;
-}
-
-/**
- * Message delivery result interface
- */
-export interface MessageDeliveryResult {
-  messageIds: string[];
-  deliveredAt: string;
-}
-
-/**
- * Message read result interface
- */
-export interface MessageReadResult {
-  messageIds: string[];
-  readAt: string;
-}
-
-/**
- * Bulk message status result interface
- */
-export interface BulkMessageStatusResult {
-  deliveredMessageIds: string[];
-  readMessageIds: string[];
-  timestamp: string;
-}
-
-/**
- * Static method result interface
- */
-export interface StaticMessageResult {
-  messageIds: string[];
-  timestamp: string;
-}
-
-/**
- * Formatted message data interface
- */
-export interface FormattedMessageData {
+export interface MessageResult {
   id: string;
   content: string;
   timestamp: Date;
-  sender: any;
-  senderType: string;
   conversationId: string;
+  sender: any;
+  recipient: any | null;
+  senderType: string;
+  tempId?: string;
   sequence: number;
-  tempId?: string | null;
+  isDuplicate?: boolean;
+  isNewConversation?: boolean;
 }
 
-/**
- * MessageService - Simplified orchestration service
- * Delegates to focused handlers for specific operations
- */
 export class MessageService {
   /**
-   * Create a new message with atomic sequence generation
+   * Create a new message (replicates the working logic from the previous domain service)
    */
-  async createMessage(messageData: MessageData): Promise<MessageCreationResult> {
-    throw new Error('Method not implemented');
-  }
+  async createMessage(options: CreateMessageOptions): Promise<MessageResult> {
+    const {
+      content,
+      senderId,
+      recipientId,
+      conversationId,
+      senderRole,
+      clientTimestamp,
+      tempId,
+      messageHash,
+    } = options;
 
-  /**
-   * Find message by hash for deduplication
-   */
-  async findByHash(messageHash: string): Promise<any | null> {
-    throw new Error('Method not implemented');
-  }
+    if (!content?.trim()) throw new Error("Message content cannot be empty");
+    if (!recipientId && !conversationId) throw new Error("Either recipientId or conversationId is required");
 
-  /**
-   * Mark messages as delivered
-   */
-  async markMessagesAsDelivered(
-    messageIds: string[],
-    userId: string,
-  ): Promise<MessageDeliveryResult> {
-    throw new Error('Method not implemented');
-  }
+    let actualConversationId = conversationId || null;
+    let actualRecipientId = recipientId || null;
+    const isNewConversation = !conversationId;
 
-  /**
-   * Mark messages as read
-   */
-  async markMessagesAsRead(
-    messageIds: string[],
-    conversationId: string,
-    userId: string,
-  ): Promise<MessageReadResult> {
-    throw new Error('Method not implemented');
-  }
+    // Find or create conversation by participants
+    if (!conversationId && recipientId) {
+      // Try existing conversation with both users
+      const existing = await (ConversationParticipant as any).findAll({
+        attributes: ["conversation_id"],
+        where: { user_id: { [Op.in]: [senderId, recipientId] } },
+        group: ["conversation_id"],
+        having: (sequelize as any).literal("COUNT(DISTINCT user_id) = 2"),
+        raw: true,
+      });
+      if (existing.length > 0) {
+        actualConversationId = (existing as any)[0].conversation_id;
+      } else {
+        const convId = uuidv4();
+        const conv = await (Conversation as any).create({
+          id: convId,
+          participant1_id: senderId,
+          participant2_id: recipientId,
+        });
+        await (ConversationParticipant as any).bulkCreate([
+          {
+            id: uuidv4(),
+            conversation_id: conv.id,
+            user_id: senderId,
+            user_type: ["super_admin", "co_admin", "admin"].includes(senderRole) ? "admin" : "user",
+          },
+          {
+            id: uuidv4(),
+            conversation_id: conv.id,
+            user_id: recipientId,
+            user_type: "user",
+          },
+        ]);
+        actualConversationId = conv.id;
+      }
+      actualRecipientId = recipientId;
+    }
 
-  /**
-   * Mark messages as both delivered and read (bulk operation)
-   */
-  async markMessagesAsDeliveredAndRead(
-    messageIds: string[],
-    conversationId: string,
-    userId: string,
-  ): Promise<BulkMessageStatusResult> {
-    throw new Error('Method not implemented');
-  }
+    if (!actualConversationId || !actualRecipientId) {
+      throw new Error("Could not determine conversation or recipient");
+    }
 
-  /**
-   * Get unread message IDs for a user in a conversation
-   */
-  async getUnreadMessageIds(conversationId: string, userId: string): Promise<string[]> {
-    throw new Error('Method not implemented');
+    // Deduplicate by message_hash or recent duplicate
+    let finalHash = messageHash || null;
+    if (!finalHash) {
+      const data = `${content}:${senderId}:${clientTimestamp?.getTime?.() || Date.now()}`;
+      const crypto = await import("node:crypto");
+      finalHash = crypto.createHash("sha256").update(data).digest("hex").substring(0, 32);
+    }
+
+    if (finalHash) {
+      const existing = await (Message as any).findOne({ where: { message_hash: finalHash } });
+      if (existing) {
+        const full = await (Message as any).findByPk(existing.id, {
+          include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
+        });
+        return {
+          id: (full as any).id,
+          content: (full as any).content,
+          timestamp: (full as any).created_at,
+          conversationId: (full as any).conversation_id,
+          sender: (full as any).sender,
+          recipient: null,
+          senderType: (full as any).sender_type,
+          tempId,
+          sequence: (full as any).sequence,
+          isDuplicate: true,
+        };
+      }
+    }
+
+    // Create the message in a transaction with atomic sequence generation
+    const newMessage = await (sequelize as any).transaction(async (t: any) => {
+      const [res] = await (sequelize as any).query(
+        `SELECT COALESCE(MAX(sequence), 0) + 1 as next_sequence FROM messages WHERE conversation_id = :conversationId`,
+        { replacements: { conversationId: actualConversationId }, transaction: t, type: QueryTypes.SELECT },
+      );
+      const sequence = (res as any).next_sequence;
+
+      const created = await (Message as any).create(
+        {
+          id: uuidv4(),
+          conversation_id: actualConversationId,
+          sender_id: senderId,
+          recipient_id: actualRecipientId,
+          sender_type: ["super_admin", "co_admin", "admin"].includes(senderRole) ? "admin" : "user",
+          content: content.trim(),
+          sequence,
+          message_hash: finalHash,
+          client_timestamp: clientTimestamp || null,
+          read_status: { [senderId]: new Date().toISOString() },
+        },
+        { transaction: t },
+      );
+
+      await (Conversation as any).update(
+        { last_message_at: (created as any).created_at, last_message_id: (created as any).id, updated_at: new Date() },
+        { where: { id: actualConversationId }, transaction: t },
+      );
+
+      return created;
+    });
+
+    // Maintain denormalized unread counters (best-effort)
+    try {
+      await initializeUnreadCounters(actualConversationId, senderId, actualRecipientId);
+      await incrementUnreadCount(actualConversationId, actualRecipientId, 1);
+    } catch {}
+
+    const fullMessage = await (Message as any).findByPk((newMessage as any).id, {
+      include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],
+    });
+
+    return {
+      id: (fullMessage as any).id,
+      content: (fullMessage as any).content,
+      timestamp: (fullMessage as any).created_at,
+      conversationId: actualConversationId,
+      sender: (fullMessage as any).sender,
+      recipient: { id: actualRecipientId },
+      senderType: (fullMessage as any).sender_type,
+      tempId,
+      sequence: (fullMessage as any).sequence,
+      isNewConversation,
+    };
   }
 }
 
