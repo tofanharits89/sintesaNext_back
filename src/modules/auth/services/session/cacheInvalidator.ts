@@ -263,7 +263,7 @@ export class CacheInvalidator {
       // Clear all refresh keys for this user as a safety net
       try {
         const { cache } = await import("../../../../services/cache.js");
-        await cache.clearPattern(`user_refresh:${userId}:*`);
+        await cache.clearPattern(`session:user_refresh:${userId}:*`);
       } catch {}
 
       // Clear any cache entries that might use user ID patterns

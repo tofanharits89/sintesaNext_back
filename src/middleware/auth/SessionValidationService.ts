@@ -226,7 +226,7 @@ export async function enforceAbsoluteTimeout(
       ]).catch(() => {});
       try {
         const { cache } = await import("../../services/cache.js");
-        await cache.clearPattern(`user_refresh:${userId}:*`);
+        await cache.clearPattern(`session:user_refresh:${userId}:*`);
       } catch {}
       throw new AuthenticationError("Session invalidated");
     }
@@ -241,7 +241,7 @@ export async function enforceAbsoluteTimeout(
       ]).catch(() => {});
       try {
         const { cache } = await import("../../services/cache.js");
-        await cache.clearPattern(`user_refresh:${userId}:*`);
+        await cache.clearPattern(`session:user_refresh:${userId}:*`);
       } catch {}
       throw new AuthenticationError("Session expired due to absolute timeout");
     }
