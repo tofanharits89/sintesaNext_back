@@ -4,7 +4,7 @@
  * Integrates token validation with blacklist checking in a single atomic operation
  */
 
-import { verifyAccessToken, extractToken, JWTError, TokenPayload } from "./jwt.js";
+import { verifyAccessToken, extractToken, JWTError, TokenPayload, RefreshTokenPayload } from "./jwt.js";
 import { hashToken } from "./tokenHash.js";
 import { TokenBlacklistService } from "../services/tokenBlacklist.service.js";
 import logger from "../config/logger.js";
@@ -14,7 +14,7 @@ import logger from "../config/logger.js";
  */
 export interface TokenValidationResult {
   valid: boolean;
-  payload?: TokenPayload;
+  payload?: TokenPayload | RefreshTokenPayload;
   tokenHash?: string;
   error?: string;
   errorType?: string;

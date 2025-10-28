@@ -4,9 +4,13 @@
  * Ensures atomic operations across multiple server instances
  */
 
-import Redlock from "redlock";
+import RedlockModule from "redlock";
 import { cache } from "../services/cache.js";
 import logger from "../config/logger.js";
+
+// Extract Lock class from Redlock module
+const Redlock = (RedlockModule as any).default;
+const Lock = (RedlockModule as any).Lock;
 
 /**
  * Lock configuration
@@ -49,7 +53,7 @@ export interface LockResult {
   /**
    * Lock instance (undefined if failed to acquire)
    */
-  lock?: Redlock.Lock;
+  lock?: Lock;
 
   /**
    * Error message if lock failed
@@ -72,7 +76,7 @@ const DEFAULT_LOCK_CONFIG: LockConfig = {
  * Provides atomic distributed locking using Redis and Redlock algorithm
  */
 export class LockManager {
-  private redlock: Redlock;
+  private redlock: typeof Redlock;
   private config: LockConfig;
 
   constructor(config: Partial<LockConfig> = {}) {
@@ -95,7 +99,7 @@ export class LockManager {
     });
 
     // Set up error handling
-    this.redlock.on("error", (error) => {
+    this.redlock.on("error", (error: any) => {
       logger.error("[LockManager] Redlock error:", error);
     });
 
@@ -123,7 +127,7 @@ export class LockManager {
     try {
       logger.debug(`[LockManager] Attempting to acquire lock: ${lockKey}`);
 
-      const lock = await this.redlock.acquire(lockKey, lockConfig.ttl);
+      const lock = await this.redlock.acquire([lockKey], lockConfig.ttl);
 
       if (lock) {
         logger.debug(`[LockManager] Lock acquired successfully: ${lockKey}`);
@@ -161,7 +165,7 @@ export class LockManager {
    * @param key - Lock key (for logging purposes)
    * @returns Promise<boolean> - True if released successfully
    */
-  async releaseLock(lock: Redlock.Lock, key: string): Promise<boolean> {
+  async releaseLock(lock: Lock, key: string): Promise<boolean> {
     const lockKey = this.formatLockKey(key);
 
     try {
@@ -184,7 +188,7 @@ export class LockManager {
    */
   async withLock<T>(
     key: string,
-    fn: (lock: Redlock.Lock) => Promise<T>,
+    fn: (lock: Lock) => Promise<T>,
     config: Partial<LockConfig> = {}
   ): Promise<T> {
     const lockResult = await this.acquireLock(key, config);
@@ -230,7 +234,7 @@ export class LockManager {
    * @param ttl - New TTL in milliseconds
    * @returns Promise<boolean> - True if extended successfully
    */
-  async extendLock(lock: Redlock.Lock, key: string, ttl?: number): Promise<boolean> {
+  async extendLock(lock: Lock, key: string, ttl?: number): Promise<boolean> {
     const lockKey = this.formatLockKey(key);
     const newTtl = ttl || this.config.ttl;
 
@@ -296,7 +300,7 @@ export async function acquireLockWithTimeout(
  */
 export async function executeWithLock<T>(
   key: string,
-  fn: (lock: Redlock.Lock) => Promise<T>,
+  fn: (lock: Lock) => Promise<T>,
   config: Partial<LockConfig> = {}
 ): Promise<T> {
   return lockManager.withLock(key, fn, config);
