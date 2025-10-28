@@ -308,7 +308,7 @@ export class MessageController {
       // Prevent duplicate: if exact same message exists within 2 seconds, return it
       try {
         const twoSecondsAgo = new Date(Date.now() - 2000);
-        const [recentDuplicates] = await (sequelize as any).query(
+        const recentDuplicates = await (sequelize as any).query(
           `SELECT id FROM messages
          WHERE conversation_id = ?
          AND sender_id = ?

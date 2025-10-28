@@ -212,6 +212,12 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
   // Handle new message - REFACTORED to use MessageService
   socket.on(SOCKET_EVENTS.MESSAGE_SEND, async (data, callback) => {
     try {
+      logger.info("[Socket] MESSAGE_SEND received", {
+        userId: socket.user?.id,
+        hasRecipientId: !!data?.recipientId,
+        hasConversationId: !!data?.conversationId,
+        contentLen: typeof data?.content === 'string' ? data.content.length : 0,
+      });
       // Import MessageService at handler level to avoid circular dependencies
       const { MessageService } = await import("../domains/messaging/services/MessageService.js");
 
@@ -241,8 +247,17 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         conversationId: messageResult.conversationId,
       };
 
+      // Emit to sender
       io.to(`user:${senderId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
-      io.to(`user:${messageResult.recipient?.id || ''}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
+
+      // Emit to recipient (fallback to request data if not present in result)
+      const recipientId = messageResult.recipient?.id || (data?.recipientId ? String(data.recipientId) : null);
+      if (recipientId) {
+        io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
+      }
+
+      // Also emit to conversation room for clients that joined it
+      io.to(String(messageResult.conversationId)).emit(SOCKET_EVENTS.MESSAGE_NEW, messageEvent);
 
       // Acknowledge to sender (callback)
       callback?.({
@@ -255,11 +270,12 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         },
       });
 
-      logger.debug("Message saved via socket", {
+      logger.info("[Socket] MESSAGE_SEND persisted", {
         messageId: messageResult.id,
         conversationId: messageResult.conversationId,
         sequence: messageResult.sequence,
         isDuplicate: messageResult.isDuplicate,
+        recipientId: messageResult.recipient?.id || data?.recipientId || null,
       });
     } catch (error) {
       logger.error("Error sending message via socket:", error);

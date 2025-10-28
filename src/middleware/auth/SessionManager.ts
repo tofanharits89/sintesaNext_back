@@ -161,9 +161,14 @@ export async function extendActiveSession(
           Session.update({ is_active: false }, { where: { token_hash: tokenHash } }),
           sessionCache.del(`user_session:${user.id}`),
           sessionCache.del(`token_active:${tokenHash}`),
-          sessionCache.del(`user_refresh:${user.id}`),
           sessionCache.del(`last_activity:${tokenHash}`),
         ]);
+
+        // Clear all refresh keys for this user (pattern)
+        try {
+          const { cache } = await import("../../services/cache.js");
+          await cache.clearPattern(`session:user_refresh:${user.id}:*`);
+        } catch {}
 
         throw new AuthenticationError("Session expired due to inactivity");
       }
@@ -226,8 +231,11 @@ export async function enforceAbsoluteTimeout(
       await Promise.all([
         sessionCache.del(`user_session:${userId}`),
         sessionCache.del(`token_active:${tokenHash}`),
-        sessionCache.del(`user_refresh:${userId}`),
       ]).catch(() => {});
+      try {
+        const { cache } = await import("../../services/cache.js");
+        await cache.clearPattern(`session:user_refresh:${userId}:*`);
+      } catch {}
       throw new AuthenticationError("Session invalidated");
     }
 
@@ -238,8 +246,11 @@ export async function enforceAbsoluteTimeout(
       await Promise.all([
         sessionCache.del(`user_session:${userId}`),
         sessionCache.del(`token_active:${tokenHash}`),
-        sessionCache.del(`user_refresh:${userId}`),
       ]).catch(() => {});
+      try {
+        const { cache } = await import("../../services/cache.js");
+        await cache.clearPattern(`session:user_refresh:${userId}:*`);
+      } catch {}
       throw new AuthenticationError("Session expired due to absolute timeout");
     }
   } catch (err: any) {

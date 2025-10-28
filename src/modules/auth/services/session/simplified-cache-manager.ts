@@ -86,16 +86,18 @@ export class SimplifiedCacheManager {
    * Generate cache keys without device fingerprinting
    */
   static generateCacheKeys(tokenHash?: string, refreshHash?: string, userId?: string): {
-    sessionKey: string;
-    authKey: string;
-    userKey: string;
-    refreshKey: string;
+    sessionKey: string;      // session mapping for current user → token hash
+    authKey: string;         // token_active mapping for token hash → user id
+    userKey: string;         // optional logical user key (not used by sessionCache)
+    refreshKey: string;      // refresh token mapping for user + refresh hash
   } {
     return {
-      sessionKey: tokenHash ? `session:token:${tokenHash}` : '',
-      authKey: tokenHash ? `auth:${tokenHash}` : '',
+      // IMPORTANT: sessionCache already prefixes keys with "session:".
+      // We should NOT include that prefix here, just the logical suffix.
+      sessionKey: userId ? `user_session:${userId}` : '',
+      authKey: tokenHash ? `token_active:${tokenHash}` : '',
       userKey: userId ? `user:${userId}` : '',
-      refreshKey: refreshHash ? `session:refresh:${refreshHash}` : ''
+      refreshKey: refreshHash && userId ? `user_refresh:${userId}:${refreshHash}` : ''
     };
   }
 

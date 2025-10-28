@@ -62,17 +62,17 @@ export class LoginManager {
             userId,
           );
 
-          // Clear session cache
+          // Clear session mapping for the user (only removes user → token mapping)
           if (keys.sessionKey) {
-            sessionCache.del(keys.sessionKey);
+            await sessionCache.del(keys.sessionKey);
           }
-          // Clear auth cache
+          // Clear token_active mapping for the old token hash
           if (keys.authKey) {
-            authCache.del(keys.authKey);
+            await sessionCache.del(keys.authKey);
           }
-          // Clear refresh token cache
+          // Clear refresh token mapping for this session
           if (keys.refreshKey) {
-            sessionCache.del(keys.refreshKey);
+            await sessionCache.del(keys.refreshKey);
           }
 
           logger.debug(`[Single Session] Invalidated cache for session: ${session.id}`);

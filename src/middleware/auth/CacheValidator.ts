@@ -111,20 +111,27 @@ export async function cleanupSessionCache(
   tokenHash: string
 ): Promise<void> {
   try {
-    const keysToDelete = [
-      `user_session:${userId}`,
-      `token_active:${tokenHash}`,
-      `last_activity:${tokenHash}`,
-      `user_refresh:${userId}`,
-    ];
+    // Only delete the user_session mapping if it currently points to this token
+    try {
+      const current = await sessionCache.get(`user_session:${userId}`);
+      if (typeof current === 'string' && current === tokenHash) {
+        await sessionCache.del(`user_session:${userId}`);
+      }
+    } catch {}
 
-    await Promise.all(
-      keysToDelete.map(key => sessionCache.del(key).catch(() => {}))
-    );
+    // Always clear token-indexed mappings for this token
+    await Promise.all([
+      sessionCache.del(`token_active:${tokenHash}`).catch(() => {}),
+      sessionCache.del(`last_activity:${tokenHash}`).catch(() => {}),
+    ]);
 
-    logger.debug(`[CacheValidator] Cleaned up session cache for user ${userId}`, {
-      cleanedKeys: keysToDelete.length,
-    });
+    // Clear all refresh keys for this user (new pattern: user_refresh:userId:refreshHash)
+    try {
+      const { cache } = await import("../../services/cache.js");
+      await cache.clearPattern(`session:user_refresh:${userId}:*`);
+    } catch {}
+
+    logger.debug(`[CacheValidator] Cleaned up session cache for user ${userId}`);
   } catch (error) {
     logger.warn(`[CacheValidator] Cache cleanup error for user ${userId}:`, error);
     // Don't throw - cleanup should not block the operation

@@ -24,7 +24,7 @@ export class MessageRepository {
     timeWindowMs: number = 2000
   ) {
     const twoSecondsAgo = new Date(Date.now() - timeWindowMs);
-    const [rows] = await (sequelize as any).query(
+    const rows = await (sequelize as any).query(
       `SELECT id FROM messages
        WHERE conversation_id = ?
        AND sender_id = ?
@@ -36,7 +36,7 @@ export class MessageRepository {
         type: QueryTypes.SELECT,
       }
     );
-    return rows;
+    return rows as any[];
   }
 
   /**
