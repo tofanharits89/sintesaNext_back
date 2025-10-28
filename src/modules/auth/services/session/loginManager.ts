@@ -257,6 +257,11 @@ export class LoginManager {
    */
   private static async callInternalSessionInvalidation(userId: string): Promise<void> {
     try {
+      // Feature flag: disable by default to avoid dead calls/timeouts
+      if (process.env.INTERNAL_SESSION_INVALIDATION_ENABLED !== 'true') {
+        return;
+      }
+
       // Get backend URL from environment or use default
       const backendUrl =
         process.env.BACKEND_URL || process.env.API_BASE_URL || "http://localhost:3001";

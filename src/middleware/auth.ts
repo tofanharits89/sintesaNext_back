@@ -281,11 +281,19 @@ async function maybeRefreshTokensIfNeeded(
     const { getSessionConfig } = await import("../config/sessionConfig.js");
     const roleConfig = getSessionConfig(user.role);
 
-    const { accessToken: newAccessToken, refreshToken: newRefreshToken } = await generateTokens({
-      id: user.id,
-      username: user.username,
-      role: user.role,
-    });
+    // Burn the used refresh token mapping (best effort), mirroring /auth/refresh atomic delete
+    try {
+      const refreshHash = hashToken(refreshToken);
+      await (await import("../modules/auth/services/session/config.js")).sessionCache.del(
+        `user_refresh:${user.id}:${refreshHash}`,
+      );
+    } catch {}
+
+    // Versioned rotation like /auth/refresh
+    const newVersion = (typeof refreshPayload.version === 'number' ? refreshPayload.version : 1) + 1;
+    const { generateAccessToken, generateRefreshToken } = await import("../utils/jwt.js");
+    const newAccessToken = await generateAccessToken({ id: user.id, username: user.username, role: user.role });
+    const newRefreshToken = await generateRefreshToken({ id: user.id, role: user.role, refreshTokenVersion: newVersion });
 
     const newAccessHash = hashToken(newAccessToken.token);
     const newRefreshHash = hashToken(newRefreshToken.token);
@@ -294,6 +302,7 @@ async function maybeRefreshTokensIfNeeded(
       {
         token_hash: newAccessHash,
         refresh_token_hash: newRefreshHash,
+        refresh_token_version: newVersion,
         last_activity: new Date(),
       },
       { where: { id: activeSession.id } },
@@ -311,8 +320,16 @@ async function maybeRefreshTokensIfNeeded(
     // Clean up old session
     await cleanupSessionCache(user.id, tokenHash);
 
-    // Prefill cache with new session
+    // Prefill cache with new session mappings and seed refresh mapping for anti-reuse checks
     await prefillSessionCache(user.id, user.role, newAccessHash, Date.now());
+    try {
+      const { sessionCache } = await import("../modules/auth/services/session/config.js");
+      await sessionCache.set(
+        `user_refresh:${user.id}:${newRefreshHash}`,
+        user.id,
+        roleConfig.refreshTokenTTL,
+      );
+    } catch {}
 
     CookieManager.setAuthCookies(res, newAccessToken.token, newRefreshToken.token);
 
@@ -322,7 +339,7 @@ async function maybeRefreshTokensIfNeeded(
       `[Auth AutoRefresh] Rotated access token for user ${user.id} with ${Math.max(
         0,
         Math.floor(timeRemainingMs / 1000),
-      )}s remaining.`,
+      )}s remaining (v${newVersion}).`,
     );
 
     return newAccessHash;
