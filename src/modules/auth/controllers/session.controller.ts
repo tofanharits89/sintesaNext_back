@@ -85,15 +85,12 @@ export const logout = async (req: Request, res: Response) => {
         const sessionValue = await sessionCache.get(`user_session:${userId}`);
         if (typeof sessionValue === "string" && sessionValue.length === 64 && sessionValue === token) {
           await sessionCache.del(`user_session:${userId}`);
-          // Delete all refresh token variations (both old and new patterns)
-          await sessionCache.del(`user_refresh:${userId}`);
-          // Also try to delete with token hash if we have it
-          if (token && token.length === 64) {
-            // The refresh token hash pattern is user_refresh:userId:refreshHash
-            // We don't have the refresh hash here, but we can try to clear the general pattern
-            // This is a best-effort cleanup
-          }
         }
+        // Clear all refresh token variations via pattern (user_refresh:userId:refreshHash)
+        try {
+          const { cache } = await import("../../../services/cache.js");
+          await cache.clearPattern(`session:user_refresh:${userId}:*`);
+        } catch {}
       } catch (e: any) {
         logger.warn(`Failed to read session mapping for ${userId}: ${e.message}`);
       }

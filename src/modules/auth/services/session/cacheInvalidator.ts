@@ -30,42 +30,27 @@ export class CacheInvalidator {
       if (tokenHash) {
         const keys = SimplifiedCacheManager.generateCacheKeys(tokenHash, undefined, userId);
 
-        // Operation 1: Mark session as inactive before deletion
+        // Delete user → token mapping
         invalidationOperations.push(
           (async () => {
-            const sessionExists = await sessionCache.has(keys.sessionKey);
-            if (sessionExists) {
-              const cachedSession = await sessionCache.get(keys.sessionKey);
-              if (cachedSession) {
-                cachedSession.is_active = false;
-                await sessionCache.set(keys.sessionKey, cachedSession, 1); // 1 second TTL
-                logger.debug(`[Cache Invalidation] Marked cached session as inactive`);
-              }
-            }
+            const deleted = await sessionCache.del(keys.sessionKey);
+            logger.debug(`[Cache Invalidation] user_session deletion: ${deleted}`);
           })(),
         );
 
-        // Operation 2: Delete from session cache
+        // Delete token_active mapping
         invalidationOperations.push(
           (async () => {
-            const sessionDeleted = await sessionCache.del(keys.sessionKey);
-            logger.debug(`[Cache Invalidation] Session cache deletion: ${sessionDeleted}`);
+            const deleted = await sessionCache.del(keys.authKey);
+            logger.debug(`[Cache Invalidation] token_active deletion: ${deleted}`);
           })(),
         );
 
-        // Operation 3: Delete from auth cache
-        invalidationOperations.push(
-          (async () => {
-            const authDeleted = await authCache.del(keys.authKey);
-            logger.debug(`[Cache Invalidation] Auth cache deletion: ${authDeleted}`);
-          })(),
-        );
-
-        // Operation 4: Verify deletion was successful
+        // Verify deletion was successful (best-effort)
         invalidationOperations.push(
           (async () => {
             const sessionStillExists = await sessionCache.has(keys.sessionKey);
-            const authStillExists = await authCache.has(keys.authKey);
+            const authStillExists = await sessionCache.has(keys.authKey);
 
             if (sessionStillExists || authStillExists) {
               logger.warn(`[Cache Invalidation] Cache entries still exist after deletion`, {
@@ -74,7 +59,7 @@ export class CacheInvalidator {
               });
               // Force delete again
               await sessionCache.del(keys.sessionKey);
-              await authCache.del(keys.authKey);
+              await sessionCache.del(keys.authKey);
             }
           })(),
         );
@@ -255,7 +240,7 @@ export class CacheInvalidator {
           deletedCount++;
         }
         if (keys.authKey) {
-          await authCache.del(keys.authKey);
+          await sessionCache.del(keys.authKey);
           clearedKeys.push(keys.authKey);
           deletedCount++;
         }
@@ -274,6 +259,12 @@ export class CacheInvalidator {
         clearedKeys.push(userKey);
         deletedCount += 2;
       }
+
+      // Clear all refresh keys for this user as a safety net
+      try {
+        const { cache } = await import("../../../../services/cache.js");
+        await cache.clearPattern(`session:user_refresh:${userId}:*`);
+      } catch {}
 
       // Clear any cache entries that might use user ID patterns
       // Note: Simplified cache doesn't expose keys() method

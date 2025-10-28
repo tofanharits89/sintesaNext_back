@@ -24,6 +24,7 @@ interface MessageResult {
   tempId?: string;
   sequence: number;
   isDuplicate?: boolean;
+  isNewConversation?: boolean;
 }
 
 export class MessageService {
@@ -60,6 +61,7 @@ export class MessageService {
 
     let actualConversationId = conversationId;
     let actualRecipientId = recipientId;
+    const isNewConversation = !conversationId;
 
     // Find or create conversation
     if (!conversationId && recipientId) {
@@ -144,6 +146,13 @@ export class MessageService {
       return newMessage;
     });
 
+    logger.info("[MessageService] Created message", {
+      id: message.id,
+      conversationId: actualConversationId,
+      senderId,
+      recipientId: actualRecipientId,
+    });
+
     // Get full message
     const fullMessage = await this.messageRepository.findById(message.id);
 
@@ -153,10 +162,11 @@ export class MessageService {
       timestamp: fullMessage.created_at,
       conversationId: actualConversationId,
       sender: (fullMessage as any).sender,
-      recipient: null,
+      recipient: { id: actualRecipientId },
       senderType: fullMessage.sender_type,
       tempId,
       sequence: fullMessage.sequence,
+      isNewConversation,
     };
   }
 }
