@@ -7,7 +7,6 @@ import { Op, QueryTypes } from 'sequelize';
 import sequelize from '../../../config/sequelize.js';
 import { Message, Conversation, ConversationParticipant } from '../../../models/index.js';
 import logger from '../../../config/logger.js';
-import MessagingLogger from '../../../utils/messagingLogger.js';
 
 export interface UnreadValidationResult {
   userId: string;
@@ -80,11 +79,10 @@ export class UnreadValidationService {
         });
       }
 
-      MessagingLogger.logUnreadSync({
+      logger.debug('[UnreadValidation] Sync summary', {
         userId,
         conversationId,
         totalCount: unreadMessages,
-        duration: 0,
         drift: isDrifted ? drift : 0,
       });
 
