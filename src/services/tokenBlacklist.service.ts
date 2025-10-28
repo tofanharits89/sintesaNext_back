@@ -69,7 +69,7 @@ export class TokenBlacklistService {
     reason: string = "User logout all devices",
   ): Promise<void> {
     // Get all session tokens for the user
-    const sessionKeys = await cache.keys(`session:user_session:${userId}:*`);
+    const sessionKeys = await cache.keys(`user_session:${userId}:*`);
 
     if (sessionKeys.length === 0) {
       return;

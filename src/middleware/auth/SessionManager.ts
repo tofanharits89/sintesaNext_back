@@ -167,7 +167,7 @@ export async function extendActiveSession(
         // Clear all refresh keys for this user (pattern)
         try {
           const { cache } = await import("../../services/cache.js");
-          await cache.clearPattern(`session:user_refresh:${user.id}:*`);
+          await cache.clearPattern(`user_refresh:${user.id}:*`);
         } catch {}
 
         throw new AuthenticationError("Session expired due to inactivity");
@@ -234,7 +234,7 @@ export async function enforceAbsoluteTimeout(
       ]).catch(() => {});
       try {
         const { cache } = await import("../../services/cache.js");
-        await cache.clearPattern(`session:user_refresh:${userId}:*`);
+        await cache.clearPattern(`user_refresh:${userId}:*`);
       } catch {}
       throw new AuthenticationError("Session invalidated");
     }
@@ -249,7 +249,7 @@ export async function enforceAbsoluteTimeout(
       ]).catch(() => {});
       try {
         const { cache } = await import("../../services/cache.js");
-        await cache.clearPattern(`session:user_refresh:${userId}:*`);
+        await cache.clearPattern(`user_refresh:${userId}:*`);
       } catch {}
       throw new AuthenticationError("Session expired due to absolute timeout");
     }

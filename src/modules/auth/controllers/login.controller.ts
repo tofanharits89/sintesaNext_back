@@ -128,6 +128,7 @@ export const login = async (req: Request, res: Response) => {
       sessionCache.set(`user_session:${user.id}`, tokenHash, roleConfig.accessTokenTTL),
       sessionCache.set(`user_refresh:${user.id}:${refreshTokenHash}`, user.id, roleConfig.refreshTokenTTL),
       sessionCache.set(`token_active:${tokenHash}`, user.id, roleConfig.accessTokenTTL),
+      sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout + 60),
     ]);
 
     // Clear previous CSRF tokens

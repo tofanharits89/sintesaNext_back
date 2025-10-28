@@ -128,7 +128,7 @@ export async function cleanupSessionCache(
     // Clear all refresh keys for this user (new pattern: user_refresh:userId:refreshHash)
     try {
       const { cache } = await import("../../services/cache.js");
-      await cache.clearPattern(`session:user_refresh:${userId}:*`);
+      await cache.clearPattern(`user_refresh:${userId}:*`);
     } catch {}
 
     logger.debug(`[CacheValidator] Cleaned up session cache for user ${userId}`);
