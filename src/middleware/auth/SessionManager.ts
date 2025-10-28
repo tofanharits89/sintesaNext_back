@@ -20,10 +20,26 @@ export async function validateSessionMappings(
   path: string
 ): Promise<void> {
   try {
+    // Check if token is blacklisted FIRST
+    const { TokenBlacklistService } = await import("../../services/tokenBlacklist.service.js");
+    const blacklistEntry = await TokenBlacklistService.isBlacklisted(tokenHash);
+    if (blacklistEntry) {
+      logger.info(`[SessionManager] Token blacklisted for user ${userId}, reason: ${blacklistEntry.reason}`);
+      // Clear cache mappings
+      await Promise.all([
+        sessionCache.del(`user_session:${userId}`),
+        sessionCache.del(`token_active:${tokenHash}`),
+      ]).catch(() => {});
+      throw new AuthenticationError("Session invalidated");
+    }
+
     const [currentSessionHash, activeUserId] = await Promise.all([
       sessionCache.get(`user_session:${userId}`),
       sessionCache.get(`token_active:${tokenHash}`)
     ]);
+
+    logger.info(`[SessionManager.validateMappings] Cache check - user_session:${userId} = ${currentSessionHash?.slice(0, 12) ?? 'null'}...`);
+    logger.info(`[SessionManager.validateMappings] Cache check - token_active:${tokenHash.slice(0, 12)}... = ${activeUserId}`);
 
     // Debug logging with reduced verbosity in production
     if (config.app.env === "development") {
@@ -34,8 +50,11 @@ export async function validateSessionMappings(
 
     // Fast-path: both mappings are present and consistent
     if (activeUserId === String(userId) && currentSessionHash === tokenHash) {
+      logger.info(`[SessionManager.validateMappings] ✅ Fast-path: Cache mappings consistent, validation passed`);
       return;
     }
+
+    logger.info(`[SessionManager.validateMappings] ⚠️ Cache miss/mismatch - activeUserId match: ${activeUserId === String(userId)}, currentSessionHash match: ${currentSessionHash === tokenHash}`);
 
     // Cache miss or mismatch → graceful DB fallback to avoid false logouts
     logger.info(
@@ -49,7 +68,10 @@ export async function validateSessionMappings(
       attributes: ["id", "last_activity", "expires_at"],
     });
 
+    logger.info(`[SessionManager.validateMappings] DB query result - Session found: ${!!dbSession}, ID: ${dbSession?.id}, LastActivity: ${dbSession?.last_activity}`);
+
     if (!dbSession) {
+      logger.warn(`[SessionManager.validateMappings] ❌ No active session found in DB`);
       // Truly invalid → clear any stale cache remnants
       await Promise.all([
         sessionCache.del(`user_session:${userId}`),
@@ -58,35 +80,54 @@ export async function validateSessionMappings(
       throw new AuthenticationError("Session invalidated");
     }
 
+    logger.info(`[SessionManager.validateMappings] ✅ DB session found and valid`);
+
     // Enforce inactivity using Redis-tracked last_activity when available
     const { getSessionConfig } = await import("../../config/sessionConfig.js");
     const roleConfig = getSessionConfig(userRole);
 
+    logger.info(`[SessionManager.validateMappings] Inactivity check - Role: ${userRole}, Timeout: ${roleConfig.inactivityTimeout}s`);
+
     let lastActivityMs: number | null = null;
     try {
       const redisLast = await sessionCache.get(`last_activity:${tokenHash}`);
+      logger.info(`[SessionManager.validateMappings] Redis last_activity: ${redisLast}`);
+
       if (redisLast !== null && redisLast !== undefined) {
         const parsed = Number(redisLast);
         if (!Number.isNaN(parsed) && parsed > 0) {
           lastActivityMs = parsed;
+          logger.info(`[SessionManager.validateMappings] Using Redis last_activity: ${new Date(lastActivityMs).toISOString()}`);
         }
       }
-    } catch {}
+    } catch (e) {
+      logger.warn(`[SessionManager.validateMappings] Failed to get Redis last_activity: ${e}`);
+    }
 
     if (!lastActivityMs) {
+      logger.info(`[SessionManager.validateMappings] No Redis last_activity, using DB last_activity`);
       const last = dbSession.last_activity ? new Date(dbSession.last_activity).getTime() : 0;
       lastActivityMs = last || 0;
+      logger.info(`[SessionManager.validateMappings] DB last_activity: ${dbSession.last_activity}, timestamp: ${lastActivityMs}`);
 
       // ADD: Check inactivity even when using DB fallback
       const inactiveMs = Date.now() - lastActivityMs;
+      logger.info(`[SessionManager.validateMappings] Inactivity check (DB) - Now: ${new Date().toISOString()}, LastActivity: ${new Date(lastActivityMs).toISOString()}, Inactive: ${Math.floor(inactiveMs/1000)}s, Timeout: ${roleConfig.inactivityTimeout}s`);
+
       if (inactiveMs >= roleConfig.inactivityTimeout * 1000) {
+        logger.error(`[SessionManager.validateMappings] ❌ INACTIVITY TIMEOUT - Inactive: ${Math.floor(inactiveMs/1000)}s >= Timeout: ${roleConfig.inactivityTimeout}s`);
         throw new AuthenticationError("Session expired due to inactivity");
       }
+
+      logger.info(`[SessionManager.validateMappings] ✅ Inactivity check passed (from DB)`);
     }
 
     const inactiveMs = lastActivityMs ? Date.now() - lastActivityMs : Number.POSITIVE_INFINITY;
+    logger.info(`[SessionManager.validateMappings] Final inactivity check - Inactive: ${Math.floor(inactiveMs/1000)}s, Timeout: ${roleConfig.inactivityTimeout}s`);
+
     if (inactiveMs >= roleConfig.inactivityTimeout * 1000) {
       // Mark session inactive and clear caches
+      logger.error(`[SessionManager.validateMappings] ❌ INACTIVITY TIMEOUT - Inactive: ${Math.floor(inactiveMs/1000)}s >= Timeout: ${roleConfig.inactivityTimeout}s`);
       logger.info(`[SessionManager] User ${userId} timeout: ${Math.floor(inactiveMs/1000)}s/${roleConfig.inactivityTimeout}s`);
 
       await Session.update({ is_active: false }, { where: { id: dbSession.id } }).catch(() => {});
@@ -272,21 +313,32 @@ export const SessionManager = async (
     const user = (req as any).user;
     const tokenHash = (req as any).tokenHash;
 
+    logger.info(`[SessionManager] Starting for user: ${user?.id}, path: ${req.path}, tokenHash: ${tokenHash?.slice(0, 12)}...`);
+
     if (!user || !tokenHash) {
+      logger.error(`[SessionManager] ❌ Missing user or tokenHash - User: ${!!user}, TokenHash: ${!!tokenHash}`);
       throw new AuthenticationError("Session validation failed");
     }
 
     // Validate session mappings
+    logger.info(`[SessionManager] Step 1: Validating session mappings...`);
     await validateSessionMappings(user.id, user.role, tokenHash, req.path);
+    logger.info(`[SessionManager] ✅ Session mappings valid`);
 
     // Enforce absolute timeout
+    logger.info(`[SessionManager] Step 2: Enforcing absolute timeout...`);
     await enforceAbsoluteTimeout(user.id, tokenHash);
+    logger.info(`[SessionManager] ✅ Absolute timeout check passed`);
 
     // Extend active session with sliding window
+    logger.info(`[SessionManager] Step 3: Extending active session...`);
     await extendActiveSession(user, tokenHash);
+    logger.info(`[SessionManager] ✅ Session extended successfully`);
 
+    logger.info(`[SessionManager] ✅ All checks passed for user: ${user.id}`);
     next();
   } catch (error: any) {
+    logger.error(`[SessionManager] ❌ Session validation failed for user: ${(req as any).user?.id}, error: ${error.message}`, error.stack);
     if (error instanceof AuthenticationError) {
       throw error;
     }

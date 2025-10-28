@@ -100,7 +100,7 @@ export const login = async (req: Request, res: Response) => {
         ? xffHeader.split(",")[0].trim()
         : req.ip;
 
-    await Session.create({
+    const sessionRecord = await Session.create({
       user_id: user.id,
       token_hash: tokenHash,
       refresh_token_hash: refreshTokenHash,
@@ -111,6 +111,8 @@ export const login = async (req: Request, res: Response) => {
       last_activity: new Date(),
     });
 
+    logger.info(`[LOGIN] Session created - User: ${user.id}, Username: ${user.username}, SessionID: ${sessionRecord.id}, TokenHash: ${tokenHash.slice(0, 12)}..., Expires: ${expiresAt.toISOString()}`);
+
     // Record login history
     try {
       await LoginHistoryService.recordLogin(
@@ -118,6 +120,7 @@ export const login = async (req: Request, res: Response) => {
         sessionIp || req.ip,
         req.headers["user-agent"],
       );
+      logger.debug(`[LOGIN] Login history recorded for user: ${user.id}`);
     } catch (error: any) {
       logger.warn(`Failed to record login history for user ${user.id}:`, error.message);
     }
@@ -131,10 +134,13 @@ export const login = async (req: Request, res: Response) => {
       sessionCache.set(`last_activity:${tokenHash}`, Date.now(), roleConfig.inactivityTimeout + 60),
     ]);
 
+    logger.info(`[LOGIN] Cache mappings set for user ${user.id}: user_session, token_active, last_activity, user_refresh`);
+
     // Clear previous CSRF tokens
     const anonymousCsrfId = req.cookies?.[COOKIE_NAMES.CSRF_SESSION];
     if (typeof anonymousCsrfId === "string" && anonymousCsrfId.length > 0) {
       await clearSessionCSRF(createAnonymousIdentifier(anonymousCsrfId));
+      logger.debug(`[LOGIN] Cleared anonymous CSRF token for user: ${user.id}`);
     }
 
     // Set new CSRF token
@@ -146,7 +152,7 @@ export const login = async (req: Request, res: Response) => {
     CookieManager.setCSRFToken(res, csrfToken);
     CookieManager.clearCSRFSession(res);
 
-    logger.info(`Login successful for user ID: ${user.id}`);
+    logger.info(`[LOGIN] ✅ SUCCESS - User: ${user.id}, Username: ${user.username}, Role: ${user.role}, Cookies set, Redirecting to dashboard`);
 
     const userResponse = {
       id: user.id,
