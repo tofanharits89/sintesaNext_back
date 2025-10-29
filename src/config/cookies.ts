@@ -7,11 +7,10 @@
 import type { CookieOptions } from "express";
 import logger from "./logger.js";
 
-// Single cookie names - no legacy variations
+// Cookie names
 export const COOKIE_NAMES = {
-  ACCESS: "access_token",
-  REFRESH: "refresh_token",
-  CSRF: "XSRF-TOKEN", // Non-HTTP-only for client access
+  SID: "sid", // Primary HTTP-only session cookie
+  CSRF: "XSRF-TOKEN", // Non-HTTP-only for client access (read by browser/axios)
   CSRF_SESSION: "csrf_sid",
 } as const;
 
@@ -45,20 +44,11 @@ export function getCookieConfig(): CookieOptions {
   };
 }
 
-// Access token cookie (31 minutes - aligned with JWT TTL)
-// SECURITY FIX: Changed from 30m to 31m to align with session cache TTL
-export function getAccessTokenOptions(): CookieOptions {
+// Session cookie options
+export function getSessionCookieOptions(maxAgeSeconds: number): CookieOptions {
   return {
     ...getCookieConfig(),
-    maxAge: 31 * 60 * 1000, // 31 minutes (aligned with JWT and cache)
-  };
-}
-
-// Refresh token cookie (7 days)
-export function getRefreshTokenOptions(): CookieOptions {
-  return {
-    ...getCookieConfig(),
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    maxAge: maxAgeSeconds * 1000,
   };
 }
 
@@ -158,17 +148,13 @@ export class CookieManager {
     }
   }
 
-  /**
-   * Set authentication cookies
-   */
-  static setAuthCookies(res: any, accessToken: string, refreshToken: string): void {
+  // Set HTTP-only session cookie
+  static setSessionCookie(res: any, sid: string, maxAgeSeconds: number): void {
     try {
-      res.cookie(COOKIE_NAMES.ACCESS, accessToken, getAccessTokenOptions());
-      res.cookie(COOKIE_NAMES.REFRESH, refreshToken, getRefreshTokenOptions());
-
-      logger.info("Auth cookies set successfully");
+      res.cookie(COOKIE_NAMES.SID, sid, getSessionCookieOptions(maxAgeSeconds));
+      logger.info("Session cookie set successfully");
     } catch (error) {
-      logger.error("Failed to set auth cookies:", error);
+      logger.error("Failed to set session cookie:", error);
     }
   }
 
@@ -224,9 +210,8 @@ export class CookieManager {
       const clearOptions = getClearOptions();
       const csrfClearOptions = { ...clearOptions, httpOnly: false };
 
-      // Clear each cookie type with comprehensive domain handling
-      this.clearCookieWithDomains(res, COOKIE_NAMES.ACCESS, clearOptions);
-      this.clearCookieWithDomains(res, COOKIE_NAMES.REFRESH, clearOptions);
+      // Clear session and CSRF cookies with comprehensive domain handling
+      this.clearCookieWithDomains(res, COOKIE_NAMES.SID, clearOptions);
       this.clearCookieWithDomains(res, COOKIE_NAMES.CSRF, csrfClearOptions);
 
       // Also clear CSRF session cookie with comprehensive domain handling

@@ -1,1 +1,0 @@
-// Legacy index.ts removed - use simplified-index.ts instead

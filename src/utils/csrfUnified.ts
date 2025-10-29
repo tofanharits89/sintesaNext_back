@@ -10,7 +10,6 @@ import { Request, Response } from 'express';
 import { cache } from '../services/cache.js';
 import logger from '../config/logger.js';
 import { COOKIE_NAMES, CookieManager } from '../config/cookies.js';
-import { extractToken } from './jwt.js';
 
 const CSRF_TOKEN_TTL_SECONDS = 8 * 60 * 60; // 8 hours
 
@@ -56,13 +55,11 @@ function getAnonymousIdentifierFromValue(sessionId: string): CsrfIdentifier {
 }
 
 function getTokenIdentifierFromRequest(req: Request): CsrfIdentifier | null {
-  const rawToken = extractToken(req);
-  if (!rawToken) {
-    return null;
-  }
-
-  const tokenHash = hashTokenValue(rawToken);
-  return getTokenIdentifierFromHash(tokenHash);
+  // New model: bind CSRF to session id (sid) cookie
+  const sid = req.cookies?.[COOKIE_NAMES.SID];
+  if (!sid || typeof sid !== 'string') return null;
+  const sidHash = hashTokenValue(sid);
+  return { key: `sid:${sidHash}`, type: 'sid', value: sidHash };
 }
 
 function getAnonymousIdentifierFromRequest(req: Request): CsrfIdentifier | null {

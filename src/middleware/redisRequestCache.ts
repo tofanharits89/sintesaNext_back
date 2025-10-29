@@ -76,8 +76,20 @@ export function redisRequestCache(options: Options = {}) {
 
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
+      // Allow callers to bypass cache explicitly for freshness (e.g., refresh buttons)
+      const bypass = String(req.headers['x-bypass-cache'] || '').toLowerCase();
+      if (bypass === '1' || bypass === 'true' || bypass === 'yes') {
+        try { res.set('X-Cache-Bypass', '1'); } catch {}
+        return next();
+      }
       if (skipMethods.includes(req.method)) return next();
       if (skipPaths.some((p) => req.path.includes(p))) return next();
+      // Do not cache real-time analytics endpoints by default
+      if (
+        req.path.includes('/analytics/login-history') ||
+        req.path.includes('/analytics/login-stats') ||
+        req.path.includes('/analytics/menu-usage')
+      ) return next();
       if (req.method !== "GET") return next();
 
       // Add Vary headers

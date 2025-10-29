@@ -1,1 +1,0 @@
-// Legacy sessionManager.ts removed - use simplified-session-service.ts instead

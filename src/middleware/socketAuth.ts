@@ -6,10 +6,9 @@
  */
 
 import logger from "../config/logger.js";
-import { verifyAccessToken } from "../utils/jwt.js";
-import { hashToken } from "../utils/tokenHash.js";
 import { User } from "../models/index.js";
-import { sessionCache } from "../modules/auth/services/session/config.js";
+import { COOKIE_NAMES } from "../config/cookies.js";
+import { getSessionBySid } from "../services/sessionStore.js";
 
 type AuthenticatedRequest = any & {
   user?: any;
@@ -45,44 +44,14 @@ function onlyForHandshake(middleware: (req: any, res: any, next: any) => void | 
  * Extract authentication token from request
  * Priority: Authorization header -> cookies -> auth object
  */
-function extractAuthToken(req: any): string | null {
-  // Try Authorization header first (preferred method)
-  const authHeader = req.headers?.authorization || req.headers?.Authorization;
-  if (typeof authHeader === "string" && authHeader.toLowerCase().startsWith("bearer ")) {
-    const token = authHeader.slice(7).trim();
-    if (token) return token;
-  }
-
-  // Try auth object (Socket.IO client can pass token here)
-  if (req.auth?.token) {
-    return req.auth.token;
-  }
-
-  // Try cookies (httpOnly cookie from browser)
+function extractSid(req: any): string | null {
   const cookieHeader = req.headers?.cookie;
-  if (cookieHeader) {
-    const cookies = cookieHeader.split(";").reduce((acc: any, cookie: string) => {
-      const [key, value] = cookie.trim().split("=");
-      if (key && value) {
-        acc[key] = decodeURIComponent(value);
-      }
-      return acc;
-    }, {});
-
-    // Try common cookie names
-    const token =
-      cookies.accessToken ||
-      cookies.access_token ||
-      cookies.authToken ||
-      cookies.auth_token ||
-      cookies.token;
-    if (token) {
-      logger.debug("[Socket Auth] Token extracted from cookie");
-      return token;
-    }
-  }
-
-  return null;
+  if (!cookieHeader) return null;
+  const cookies = cookieHeader.split(';').map((c: string) => c.trim());
+  const sidPair = cookies.find((c: string) => c.startsWith(`${COOKIE_NAMES.SID}=`));
+  if (!sidPair) return null;
+  const value = sidPair.split('=')[1] || '';
+  try { return decodeURIComponent(value); } catch { return value; }
 }
 
 /**
@@ -91,23 +60,21 @@ function extractAuthToken(req: any): string | null {
  */
 async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: any) {
   try {
-    const token = extractAuthToken(req);
-    if (!token) {
-      logger.warn("[Socket Auth] No authentication token provided");
+    const sid = extractSid(req);
+    if (!sid) {
+      logger.warn("[Socket Auth] No session cookie provided");
       return next(new Error("Authentication required"));
     }
 
-    // Verify JWT token
-    const verification = await verifyAccessToken(token);
-    if (!verification?.payload?.userId) {
-      logger.warn("[Socket Auth] Invalid token payload");
-      return next(new Error("Invalid authentication token"));
+    const session = await getSessionBySid(String(sid));
+    if (!session) {
+      logger.warn("[Socket Auth] Session not found");
+      return next(new Error("Session invalidated"));
     }
 
-    // Get user from database
-    const user = await User.findByPk(verification.payload.userId);
+    const user = await User.findByPk(session.userId);
     if (!user) {
-      logger.warn(`[Socket Auth] User not found: ${verification.payload.userId}`);
+      logger.warn(`[Socket Auth] User not found: ${session.userId}`);
       return next(new Error("User not found"));
     }
 
@@ -116,37 +83,7 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
       return next(new Error("User account is not active"));
     }
 
-    // Enforce single-session via cache mapping
-    // CRITICAL: Check BOTH mappings - if either fails, reject immediately
-    try {
-      const tokenHash = hashToken(token);
-      
-      const [currentSessionHash, activeUserId] = await Promise.all([
-        sessionCache.get(`user_session:${verification.payload.userId}`),
-        sessionCache.get(`token_active:${tokenHash}`)
-      ]);
-
-      // First check: Is this token still marked as active?
-      if (!activeUserId || activeUserId !== String(user.id)) {
-        logger.warn(
-          `[Socket Auth] Token not active for user ${verification.payload.userId}: tokenActive=${activeUserId}, user=${user.id}`,
-        );
-        return next(new Error("Session invalidated"));
-      }
-
-      // Second check: Is this the current session for this user?
-      if (!currentSessionHash || currentSessionHash !== tokenHash) {
-        logger.warn(
-          `[Socket Auth] Session mapping mismatch for user ${verification.payload.userId}: expected=${currentSessionHash?.toString()?.slice(0,12)}..., got=${tokenHash.slice(0,12)}...`,
-        );
-        // Proactively clean up stale token
-        await sessionCache.del(`token_active:${tokenHash}`).catch(() => {});
-        return next(new Error("Session invalidated"));
-      }
-    } catch (e: any) {
-      logger.warn(`[Socket Auth] Session mapping check failed: ${e.message}`);
-      return next(new Error("Authentication failed"));
-    }
+    // Single-session enforced server-side; if session exists, accept
 
     // Attach user data to request for later use
     req.userId = user.id;
