@@ -139,11 +139,23 @@ export async function validateCSRFToken(
   identifier: CsrfIdentifier | null = null,
 ): Promise<{ valid: boolean; error?: string; detail?: Record<string, any> }> {
   const context = identifier || resolveIdentifierForValidation(req);
+  const forwardedInfo = {
+    hash: typeof req.headers['x-csrf-token-hash'] === 'string'
+      ? String(req.headers['x-csrf-token-hash']).substring(0, 12) + '...'
+      : undefined,
+    length: typeof req.headers['x-csrf-token-len'] === 'string'
+      ? Number(req.headers['x-csrf-token-len'])
+      : undefined,
+    source: typeof req.headers['x-csrf-token-source'] === 'string'
+      ? req.headers['x-csrf-token-source']
+      : undefined,
+  };
 
   if (!context) {
     logger.warn('[CSRF] Validation failed - missing identifier', {
       path: req.path,
       method: req.method,
+      forwarded: forwardedInfo,
     });
     return { valid: false, error: 'Missing CSRF session identifier' };
   }
@@ -157,6 +169,7 @@ export async function validateCSRFToken(
         'x-xsrf-token': !!req.headers['x-xsrf-token'],
         'x-xsrf-token-upper': !!req.headers['X-XSRF-TOKEN'],
       },
+      forwarded: forwardedInfo,
     });
     return { valid: false, error: 'Missing CSRF token in headers' };
   }
@@ -170,6 +183,7 @@ export async function validateCSRFToken(
       identifier: maskIdentifier(context),
       cacheKeySuffix: cacheKey.slice(-12),
       headerName,
+      forwarded: forwardedInfo,
     });
     return {
       valid: false,
@@ -177,6 +191,7 @@ export async function validateCSRFToken(
       detail: {
         reason: 'CACHE_MISS',
         identifier: maskIdentifier(context),
+        forwarded: forwardedInfo,
       },
     };
   }
@@ -196,6 +211,7 @@ export async function validateCSRFToken(
       tokenPreview: maskedToken,
       tokenLength: token.length,
       headerName,
+      forwarded: forwardedInfo,
     });
     return {
       valid: false,
@@ -204,6 +220,7 @@ export async function validateCSRFToken(
         reason: 'TOKEN_MISMATCH',
         headerName,
         tokenLength: token.length,
+        forwarded: forwardedInfo,
       },
     };
   }
@@ -212,6 +229,7 @@ export async function validateCSRFToken(
     valid: true,
     detail: {
       headerName,
+      forwarded: forwardedInfo,
     },
   };
 }
