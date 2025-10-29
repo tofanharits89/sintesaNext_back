@@ -30,7 +30,6 @@ interface RegisterApiRoutesOptions {
   environment: string;
   authRateLimiters: {
     login: RequestHandler;
-    refresh: RequestHandler;
     register: RequestHandler;
   };
   generalApiRateLimit?: RequestHandler | null;
@@ -51,7 +50,6 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
 
   authBases.forEach((base) => {
     app.use(`${base}/auth/login`, authRateLimiters.login);
-    app.use(`${base}/auth/refresh`, authRateLimiters.refresh);
     app.use(`${base}/auth/register`, authRateLimiters.register);
   });
 

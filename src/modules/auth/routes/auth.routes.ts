@@ -5,10 +5,9 @@
 
 import { Router } from "express";
 import { login } from "../controllers/login.controller.js";
-import { logout, refreshToken } from "../controllers/session.controller.js";
+import { logout } from "../controllers/session.controller.js";
 import { getMe, validateSession } from "../controllers/user.controller.js";
 import { getCSRFToken } from "../controllers/csrf.controller.js";
-import { debugSessionState } from "../controllers/debug.controller.js";
 import { authenticate, logoutAuthenticate, requireAdmin } from "../../../middleware/auth.js";
 import rateLimit from "express-rate-limit";
 
@@ -23,13 +22,6 @@ const loginRateLimit = rateLimit({
   legacyHeaders: false,
 });
 
-const refreshRateLimit = rateLimit({
-  windowMs: 60 * 1000, // 1 minute for both prod and dev
-  max: process.env.NODE_ENV === 'production' ? 10 : 200, // 10 refreshes in prod, 200 in dev
-  message: "Too many refresh attempts, please try again later",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
 
 const logoutRateLimit = rateLimit({
   windowMs: 60 * 1000, // 1 minute for both prod and dev
@@ -42,7 +34,7 @@ const logoutRateLimit = rateLimit({
 /**
  * POST /api/v1/auth/login
  * Login with username and password
- * Sets HTTP-only cookies with access and refresh tokens
+ * Sets single HTTP-only session cookie
  */
 router.post("/login", loginRateLimit, login);
 
@@ -50,13 +42,9 @@ router.post("/login", loginRateLimit, login);
  * POST /api/v1/auth/logout
  * Logout user and clear HTTP-only cookies
  */
-router.post("/logout", logoutRateLimit, logoutAuthenticate, logout);
+router.post("/logout", logoutRateLimit, logout);
 
-/**
- * POST /api/v1/auth/refresh
- * Refresh access token using valid refresh token
- */
-router.post("/refresh", refreshRateLimit, refreshToken);
+// Refresh endpoint removed in single-session model
 
 /**
  * GET /api/v1/auth/me
@@ -92,11 +80,6 @@ router.post("/test", requireAdmin, (req, res) => {
   });
 });
 
-/**
- * GET /api/v1/auth/debug/session-state?userId=xxx
- * Debug endpoint to compare Redis vs DB session state
- * Admin only - helps diagnose session issues
- */
-router.get("/debug/session-state", requireAdmin, debugSessionState);
+// Debug endpoints removed in simplified model
 
 export default router;

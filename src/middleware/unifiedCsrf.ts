@@ -116,7 +116,7 @@ export function createUnifiedCsrfMiddleware(options: {
       (req as any).originalUrl,
     ].filter(Boolean) as string[];
 
-    const defaultExemptTails = ['/auth/login', '/auth/refresh', '/auth/refresh-token'];
+    const defaultExemptTails = ['/auth/login', '/auth/logout'];
 
     const isExempt =
       exemptPaths.some((p) =>

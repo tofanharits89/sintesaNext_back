@@ -8,7 +8,7 @@
 import { Server, Socket } from "socket.io";
 import logger from "../config/logger.js";
 import { SOCKET_EVENTS } from "../types/socket-events.js";
-import { SessionService } from "../modules/auth/services/session.service.js";
+// Auth is handled at Engine.IO handshake via setupSocketAuthentication
 import { getBlockStatus } from "../middleware/ipBlocker.js";
 import SimpleAcknowledgmentHandler from "./simpleAcknowledgment.js";
 
@@ -29,56 +29,7 @@ let ackHandler: SimpleAcknowledgmentHandler | null = null; // Simplified acknowl
 /**
  * Middleware for authentication
  */
-const authMiddleware = async (socket: Socket, next: (err?: Error) => void) => {
-  try {
-    // Prefer token from handshake auth, otherwise fall back to Authorization header or cookies
-    let token: string | null = socket.handshake?.auth?.token || null;
-
-    if (!token) {
-      try {
-        const { extractAuthToken } = await import("../middleware/socketAuth.js");
-        // Build a minimal req-like object for the extractor
-        const reqLike: any = {
-          headers: socket.handshake?.headers || {},
-          auth: { token: socket.handshake?.auth?.token },
-        };
-        token = extractAuthToken(reqLike);
-        if (token) {
-          logger.debug("[Socket Auth] Token extracted via fallback (header/cookie)");
-        }
-      } catch (e) {
-        // If import fails, continue without fallback (should not happen)
-      }
-    }
-
-    if (!token) {
-      return next(new Error("Authentication required"));
-    }
-
-    // Validate token and get user data
-    const authResult = await SessionService.verifyAuthToken(token);
-
-    if (!authResult || !authResult.valid) {
-      return next(new Error("Invalid authentication token"));
-    }
-
-    // Extract user data from the validated session
-    const user = {
-      id: authResult.payload?.userId || "unknown",
-      username: authResult.payload?.username || "unknown", 
-      name: authResult.payload?.name || authResult.payload?.username || "unknown",
-      role: authResult.payload?.role || "user",
-    };
-
-    // Attach user to socket
-    (socket as AuthenticatedSocket).user = user;
-
-    next();
-  } catch (error) {
-    logger.error("Socket authentication error:", error);
-    next(new Error("Authentication failed"));
-  }
-};
+// Auth middleware no longer needed; socket.user is set by setupSocketAuthentication
 
 /**
  * Middleware for rate limiting
@@ -459,7 +410,6 @@ export function setupSocketHandlers(io: Server) {
 
   // Apply global middleware
   io.use(ipBlockMiddleware);
-  io.use(authMiddleware);
   io.use(rateLimitMiddleware);
 
   // Connection handler

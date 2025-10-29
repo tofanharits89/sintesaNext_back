@@ -1,1 +1,0 @@
-// Legacy types.ts removed - use simplified-types.ts instead

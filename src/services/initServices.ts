@@ -6,7 +6,6 @@
  */
 
 import { Redis } from "ioredis";
-import { initTokenVersioningService } from "../modules/auth/services/token-versioning.service.js";
 import logger from "../config/logger.js";
 
 let servicesInitialized = false;
@@ -23,9 +22,7 @@ export async function initializeServices(redis: Redis): Promise<void> {
   try {
     logger.info("[Services] Initializing services...");
 
-    // Initialize token versioning service
-    initTokenVersioningService(redis);
-    logger.info("[Services] ✅ Token versioning service initialized");
+    // No additional services needed in simplified model
 
     servicesInitialized = true;
     logger.info("[Services] ✅ All services initialized successfully");
@@ -51,10 +48,5 @@ export async function getServiceHealth(): Promise<{
     tokenVersioning: boolean;
   };
 }> {
-  return {
-    initialized: servicesInitialized,
-    services: {
-      tokenVersioning: servicesInitialized,
-    },
-  };
+  return { initialized: servicesInitialized, services: {} as any };
 }

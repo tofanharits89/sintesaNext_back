@@ -102,9 +102,8 @@ function createApp(
 
   const authRateLimiters = {
     login: generalRateLimit("auth-login", 60, 15),
-    refresh: generalRateLimit("auth-refresh", 60, NODE_ENV === "development" ? 100 : 30),
     register: generalRateLimit("auth-register", 300, 15),
-  };
+  } as any;
 
   const generalApiRateLimit =
     NODE_ENV === "production"
@@ -137,9 +136,8 @@ function createApp(
   // IMPORTANT: Exclude refresh token endpoints from CSRF to prevent circular dependency
   // (refresh is needed to recover from expired sessions, but CSRF tokens expire with sessions)
   const csrfExemptPaths = [
-    `${API_PREFIX}/auth/refresh-token`,
-    `${API_PREFIX}/auth/refresh`,
     `${API_PREFIX}/auth/login`,
+    `${API_PREFIX}/auth/logout`,
   ];
 
   // CSRF middleware will be applied later in the function flow
