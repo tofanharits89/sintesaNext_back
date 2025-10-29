@@ -121,11 +121,11 @@ export async function createSessionCSRFToken(identifier: CsrfIdentifier): Promis
 
 const HEADER_CANDIDATES = ['x-csrf-token', 'x-xsrf-token'];
 
-function getRequestHeaderToken(req: Request): string | null {
+function getRequestHeaderToken(req: Request): { header: string; value: string } | null {
   for (const header of HEADER_CANDIDATES) {
     const value = req.headers[header] || req.headers[header.toUpperCase()];
     if (typeof value === 'string' && value.trim().length > 0) {
-      return value;
+      return { header, value };
     }
   }
   return null;
@@ -137,40 +137,83 @@ function getRequestHeaderToken(req: Request): string | null {
 export async function validateCSRFToken(
   req: Request,
   identifier: CsrfIdentifier | null = null,
-): Promise<{ valid: boolean; error?: string }> {
+): Promise<{ valid: boolean; error?: string; detail?: Record<string, any> }> {
   const context = identifier || resolveIdentifierForValidation(req);
 
   if (!context) {
+    logger.warn('[CSRF] Validation failed - missing identifier', {
+      path: req.path,
+      method: req.method,
+    });
     return { valid: false, error: 'Missing CSRF session identifier' };
   }
 
-  const token = getRequestHeaderToken(req);
-  if (!token) {
+  const headerToken = getRequestHeaderToken(req);
+  if (!headerToken) {
+    logger.warn('[CSRF] Validation failed - no token header', {
+      identifier: maskIdentifier(context),
+      headersPresent: {
+        'x-csrf-token': !!req.headers['x-csrf-token'],
+        'x-xsrf-token': !!req.headers['x-xsrf-token'],
+        'x-xsrf-token-upper': !!req.headers['X-XSRF-TOKEN'],
+      },
+    });
     return { valid: false, error: 'Missing CSRF token in headers' };
   }
 
+  const { header: headerName, value: token } = headerToken;
   const cacheKey = buildCacheKey(context);
   const storedHash = await cache.get(cacheKey);
 
   if (!storedHash) {
-    logger.warn('[CSRF] No stored token for identifier', {
+    logger.warn('[CSRF] Validation failed - cache miss', {
       identifier: maskIdentifier(context),
+      cacheKeySuffix: cacheKey.slice(-12),
+      headerName,
     });
-    return { valid: false, error: 'CSRF token expired or not found' };
+    return {
+      valid: false,
+      error: 'CSRF token expired or not found',
+      detail: {
+        reason: 'CACHE_MISS',
+        identifier: maskIdentifier(context),
+      },
+    };
   }
 
   const tokenHash = hashTokenValue(token);
   const isValid = tokenHash === storedHash;
 
   if (!isValid) {
-    logger.warn('[CSRF] Token validation failed', {
+    const maskedToken =
+      token.length > 12
+        ? `${token.substring(0, 6)}...${token.substring(token.length - 6)}`
+        : token.replace(/./g, '*');
+    logger.warn('[CSRF] Token validation failed - mismatch', {
       identifier: maskIdentifier(context),
       providedHash: tokenHash.substring(0, 12) + '...',
       storedHash: storedHash.substring(0, 12) + '...',
+      tokenPreview: maskedToken,
+      tokenLength: token.length,
+      headerName,
     });
+    return {
+      valid: false,
+      error: 'CSRF token mismatch',
+      detail: {
+        reason: 'TOKEN_MISMATCH',
+        headerName,
+        tokenLength: token.length,
+      },
+    };
   }
 
-  return { valid: isValid };
+  return {
+    valid: true,
+    detail: {
+      headerName,
+    },
+  };
 }
 
 /**

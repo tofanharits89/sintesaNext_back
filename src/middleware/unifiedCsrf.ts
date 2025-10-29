@@ -50,6 +50,7 @@ export async function unifiedCsrfProtection(
         path: req.path,
         identifier: `${identifier.type}:${identifier.value.substring(0, 8)}...`,
         error: result.error,
+        detail: result.detail,
         providedHeaders: {
           'x-csrf-token': !!req.headers['x-csrf-token'],
           'X-CSRF-Token': !!req.headers['X-CSRF-Token'],
@@ -70,6 +71,7 @@ export async function unifiedCsrfProtection(
       method: req.method,
       path: req.path,
       identifier: `${identifier.type}:${identifier.value.substring(0, 8)}...`,
+      header: result.detail?.headerName,
     });
     
     next();
@@ -105,8 +107,25 @@ export function createUnifiedCsrfMiddleware(options: {
     }
     
     // Check if path is exempt
-    if (exemptPaths.some(path => req.path === path || req.path.endsWith(path))) {
-      logger.debug('[CSRF] Path exempt from validation', { path: req.path });
+    // Express modifies req.path based on mount point; when mounted at 
+    // app.use('/api', middleware), req.path will exclude '/api'.
+    // Normalize by checking multiple candidates.
+    const candidates = [
+      req.path,
+      `${req.baseUrl || ''}${req.path || ''}`,
+      (req as any).originalUrl,
+    ].filter(Boolean) as string[];
+
+    const defaultExemptTails = ['/auth/login', '/auth/refresh', '/auth/refresh-token'];
+
+    const isExempt =
+      exemptPaths.some((p) =>
+        candidates.some((c) => typeof c === 'string' && (c === p || c.endsWith(p)))
+      ) ||
+      candidates.some((c) => defaultExemptTails.some((t) => c.endsWith(t)));
+
+    if (isExempt) {
+      logger.debug('[CSRF] Path exempt from validation', { path: req.path, baseUrl: (req as any).baseUrl, originalUrl: (req as any).originalUrl });
       return next();
     }
     
