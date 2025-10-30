@@ -6,18 +6,18 @@ import { hashPassword } from "../utils/password.js";
 interface UserModel extends Model<InferAttributes<UserModel>, InferCreationAttributes<UserModel>> {
   // Primary key
   id: CreationOptional<string>;
-  
+
   // Required fields
   name: string;
   username: string;
   email: string;
   password: string;
   role: "super_admin" | "co_admin" | "kantor_pusat" | "kanwil_djpb" | "kppn" | "lainnya";
-  
+
   // Optional fields with defaults
   status: CreationOptional<"active" | "disabled">;
   login_attempts: CreationOptional<number>;
-  
+
   // Optional fields
   limit_kode_ba?: string | null;
   kd_kanwil?: string | null;
@@ -26,6 +26,10 @@ interface UserModel extends Model<InferAttributes<UserModel>, InferCreationAttri
   nm_kppn?: string | null;
   last_login?: Date | null;
   locked_until?: Date | null;
+
+  // Timestamps (added by Sequelize automatically)
+  createdAt: CreationOptional<Date>;
+  updatedAt: CreationOptional<Date>;
 }
 
 const User = sequelize.define<UserModel>(
@@ -104,6 +108,16 @@ const User = sequelize.define<UserModel>(
     locked_until: {
       type: DataTypes.DATE,
       allowNull: true,
+    },
+    createdAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    updatedAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
     },
   },
   {

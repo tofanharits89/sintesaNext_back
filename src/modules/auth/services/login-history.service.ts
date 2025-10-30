@@ -26,9 +26,11 @@ export class LoginHistoryService {
     start.setDate(end.getDate() - (days - 1));
     start.setHours(0, 0, 0, 0);
 
+
+
     // Use raw SQL for broad dialect compatibility
     const dateExpr = 'DATE(login_timestamp)';
-    const [rows] = await sequelize.query<any>(
+    const rows = await sequelize.query<any>(
       `SELECT ${dateExpr} AS date,
               COUNT(*) AS "totalLogins",
               COUNT(DISTINCT user_id) AS "distinctUsers"
@@ -42,9 +44,15 @@ export class LoginHistoryService {
       }
     );
 
+    // Ensure rows is an array - add defensive check
+    if (!Array.isArray(rows)) {
+      console.error('Unexpected query result format. Expected array, got:', typeof rows, rows);
+      throw new Error('Query result is not iterable');
+    }
+
     // Fill missing days with zeroes to keep chart continuous
     const map = new Map<string, { distinctUsers: number; totalLogins: number }>();
-    for (const r of (rows || []) as any[]) {
+    for (const r of rows) {
       const key = String((r as any).date).slice(0, 10);
       map.set(key, {
         distinctUsers: Number((r as any).distinctUsers) || 0,
@@ -81,42 +89,50 @@ export class LoginHistoryService {
       where.user_id = opts.userId;
     }
 
-    const { rows, count } = await (UserLoginHistory as any).findAndCountAll({
-      where,
-      include: [
-        {
-          model: User as any,
-          as: 'user',
-          attributes: ['id', 'username', 'name', 'role'],
-        },
-      ],
-      order: [[ 'login_timestamp', 'DESC' ]],
-      limit: limit || undefined,
-      offset,
-    });
-
-    const data = (rows as any[]).map((row) => ({
-      id: (row as any).id,
-      userId: (row as any).user_id,
-      userName: (row as any).user?.name || (row as any).user?.username || '',
-      username: (row as any).user?.username || '',
-      userRole: (row as any).user?.role || '',
-      loginTimestamp: (row as any).login_timestamp?.toISOString?.() || String((row as any).login_timestamp),
-      ipAddress: (row as any).ip_address || null,
-      userAgent: (row as any).user_agent || '',
-      location: (row as any).location || null,
-      createdAt: (row as any).created_at?.toISOString?.() || String((row as any).created_at),
-    }));
-
-    return {
-      data,
-      pagination: {
-        total: Number(count) || 0,
-        limit,
+    try {
+      // First test if the table exists and is accessible
+      await (UserLoginHistory as any).findOne({ limit: 1 });
+      
+      const { rows, count } = await (UserLoginHistory as any).findAndCountAll({
+        where,
+        include: [
+          {
+            model: User as any,
+            as: 'user',
+            attributes: ['id', 'username', 'name', 'role'],
+          },
+        ],
+        order: [[ 'login_timestamp', 'DESC' ]],
+        limit: limit || undefined,
         offset,
-        hasMore: offset + (limit || 0) < Number(count || 0),
-      },
-    };
+      });
+
+      const data = (rows as any[]).map((row) => ({
+        id: (row as any).id,
+        userId: (row as any).user_id,
+        userName: (row as any).user?.name || (row as any).user?.username || '',
+        username: (row as any).user?.username || '',
+        userRole: (row as any).user?.role || '',
+        loginTimestamp: (row as any).login_timestamp?.toISOString?.() || String((row as any).login_timestamp),
+        ipAddress: (row as any).ip_address || null,
+        userAgent: (row as any).user_agent || '',
+        location: (row as any).location || null,
+        createdAt: (row as any).created_at?.toISOString?.() || String((row as any).created_at),
+      }));
+
+      return {
+        data,
+        pagination: {
+          total: Number(count) || 0,
+          limit,
+          offset,
+          hasMore: offset + (limit || 0) < Number(count || 0),
+        },
+      };
+    } catch (error: any) {
+      console.error('[LoginHistoryService] Error in getLoginHistory:', error);
+      throw error;
+    }
   }
 }
 

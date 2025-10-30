@@ -194,6 +194,7 @@ export const syncModels = async (options: { force?: boolean } = {}): Promise<voi
     await Notification.sync(options);
     await NotificationRead.sync(options);
     await UserLoginHistory.sync(options);
+    await MenuUsage.sync(options);
     await Carisatker.sync(options);
     await SavedQuery.sync(options);
 
@@ -215,6 +216,7 @@ export const validateAssociations = (): Record<string, string[]> => {
     Notification: Object.keys(Notification.associations),
     NotificationRead: Object.keys(NotificationRead.associations),
     UserLoginHistory: Object.keys(UserLoginHistory.associations),
+    MenuUsage: Object.keys(MenuUsage.associations),
   };
 
   if (process.env.NODE_ENV === 'development') {

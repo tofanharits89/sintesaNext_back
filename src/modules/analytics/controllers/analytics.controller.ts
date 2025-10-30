@@ -121,6 +121,8 @@ export const getTopMenuUsage = async (req: Request, res: Response) => {
     const start = new Date(y, m - 1, 1, 0, 0, 0, 0);
     const end = new Date(y, m, 0, 23, 59, 59, 999); // last day of month
 
+    logger.debug(`[MenuUsage] Querying for month: ${y}-${String(m).padStart(2, "0")}, range: ${start} to ${end}`);
+
     // Fetch counts grouped by menu+submenu within month
     const rows = await (MenuUsage as any).findAll({
       attributes: [
@@ -135,14 +137,20 @@ export const getTopMenuUsage = async (req: Request, res: Response) => {
       raw: true,
     });
 
+    logger.debug(`[MenuUsage] Found ${rows.length} menu usage records for the month`);
+
     // Flatten to submenu rows with resolved count
     const submenuRows = (rows as any[])
       .map((r) => ({ menu: (r as any).menu, submenu: (r as any).submenu || null, count: Number((r as any).count) || 0 }))
       .filter((r) => (r as any).submenu);
 
+    logger.debug(`[MenuUsage] After filtering submenus: ${submenuRows.length} records`);
+
     // Sort by count desc and take top N
     submenuRows.sort((a, b) => (b as any).count - (a as any).count);
     const topSubmenus = submenuRows.slice(0, Number(limit));
+
+    logger.debug(`[MenuUsage] Top ${topSubmenus.length} submenus selected`);
 
     // Group back by parent and compute parent totals from included submenus
     const parentMap = new Map<string, Array<{ submenu: string; count: number }>>();
@@ -160,6 +168,7 @@ export const getTopMenuUsage = async (req: Request, res: Response) => {
       data: result,
       period: { month: `${y}-${String(m).padStart(2, "0")}` },
       limit: Number(limit),
+      debug: { recordsQueried: rows.length, submenuRecords: submenuRows.length, parentsFound: result.length },
     });
   } catch (error: any) {
     logger.error("Error getting top menu usage:", error);

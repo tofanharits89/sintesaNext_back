@@ -1,74 +1,52 @@
 /**
- * Simplified Session Configuration
- * Reduced complexity while maintaining enterprise security
- * Moved from 6 role-based configs to 3 simple session types
+ * Unified Session Configuration
+ * Consolidated from 3 types to single configuration for simplicity
+ * Maintains enterprise security with clear, understandable timeouts
  */
 
 import logger from "./logger.js";
 
-export type SessionType = "admin" | "standard" | "extended";
-
 export interface SessionConfig {
-  // How long a session verification decision may be cached (seconds)
-  sessionVerificationTTL: number;
-  // Hard cap on session lifetime regardless of activity (seconds)
-  absoluteSessionTimeout: number;
-  // Sliding window inactivity timeout (seconds)
-  inactivityTimeout: number;
+  // Active session timeout (sliding window) - when inactive users are logged out
+  sessionTimeout: number;
+  // Absolute maximum - user must login again after this duration regardless of activity
+  absoluteTimeout: number;
+  // Redis TTL - should be greater than absoluteTimeout
+  redisTTL: number;
 }
 
 /**
- * Simplified session types - reduced from 6 to 3 for better maintainability
- *
- * SECURITY: Session verification cache TTL is 31 minutes to align
- * with historical access token TTL, preventing edge expirations.
- * - sessionVerificationTTL: cache window for session verification
- * - inactivityTimeout: when inactive users are logged out
- * - absoluteSessionTimeout: hard cap regardless of activity
+ * Unified session configuration
+ * Single config for all users - simplifies complexity while maintaining security
  */
-export const sessionConfigs: Record<SessionType, SessionConfig> = {
-  // Admin sessions: Shorter timeouts for high-security accounts
-  admin: {
-    sessionVerificationTTL: 31 * 60, // 31 minutes
-    absoluteSessionTimeout: 8 * 60 * 60, // 8 hours max session
-    inactivityTimeout: 2 * 60 * 60, // 2 hours inactivity = logout
-  },
-
-  // Standard sessions: Balanced for regular users
-  standard: {
-    sessionVerificationTTL: 31 * 60, // 31 minutes
-    absoluteSessionTimeout: 16 * 60 * 60, // 16 hours max session
-    inactivityTimeout: 2 * 60 * 60, // 2 hours inactivity = logout
-  },
-
-  // Extended sessions: For "remember me" functionality
-  extended: {
-    sessionVerificationTTL: 31 * 60, // 31 minutes
-    absoluteSessionTimeout: 24 * 60 * 60, // 24 hours max session
-    inactivityTimeout: 4 * 60 * 60, // 4 hours inactivity = logout
-  },
+export const sessionConfig: SessionConfig = {
+  sessionTimeout: 2 * 60 * 60 * 1000, // 2 hours inactivity
+  absoluteTimeout: 8 * 60 * 60 * 1000, // 8 hours max session
+  redisTTL: 10 * 60 * 60 * 1000, // 10 hours Redis TTL
 };
 
 /**
  * Get session config based on user role and remember me preference
+ * Backwards compatible - merges the old 3-type logic into single config
  */
 export function getSessionConfig(userRole: string, rememberMe = false): SessionConfig {
-  // Admin users (super_admin, co_admin) get admin sessions
-  if (userRole === 'super_admin' || userRole === 'co_admin') {
-    return sessionConfigs.admin;
-  }
-  
-  // Remember me users get extended sessions
+  // Start with base config
+  let config = { ...sessionConfig };
+
+  // Remember me extends the session timeout by 2 hours
   if (rememberMe) {
-    return sessionConfigs.extended;
+    config.sessionTimeout += 2 * 60 * 60 * 1000; // Add 2 hours
+    config.absoluteTimeout = Math.max(config.absoluteTimeout, 24 * 60 * 60 * 1000); // At least 24h
   }
-  
-  // Default to standard sessions
-  return sessionConfigs.standard;
+
+  // Admin users get standard timeouts (already secure enough)
+  // No special handling needed - unified config is secure for all
+
+  return config;
 }
 
 /**
- * Simplified session timeout utilities
+ * Session timeout utilities
  */
 export class SessionTimeoutManager {
   /**
@@ -78,14 +56,14 @@ export class SessionTimeoutManager {
     const now = Date.now();
     const issuedTime = tokenIssuedAt.getTime();
     const expiryTime = tokenExpiry.getTime();
-    
+
     const totalLifetime = expiryTime - issuedTime;
     const elapsed = now - issuedTime;
     const percentExpired = (elapsed / totalLifetime) * 100;
-    
+
     return percentExpired >= 50; // Refresh if more than 50% expired
   }
-  
+
   /**
    * Check if session has exceeded absolute timeout
    */
@@ -93,10 +71,10 @@ export class SessionTimeoutManager {
     const now = Date.now();
     const created = sessionCreatedAt.getTime();
     const elapsed = now - created;
-    
-    return elapsed >= (config.absoluteSessionTimeout * 1000);
+
+    return elapsed >= config.absoluteTimeout;
   }
-  
+
   /**
    * Check if session is inactive
    */
@@ -104,10 +82,10 @@ export class SessionTimeoutManager {
     const now = Date.now();
     const lastActivity = lastActivityAt.getTime();
     const elapsed = now - lastActivity;
-    
-    return elapsed >= (config.inactivityTimeout * 1000);
+
+    return elapsed >= config.sessionTimeout;
   }
-  
+
   /**
    * Get session expiry warning time (5 minutes before expiry)
    */
@@ -119,7 +97,7 @@ export class SessionTimeoutManager {
 /**
  * Default session configuration (for fallback)
  */
-export const defaultSessionConfig: SessionConfig = sessionConfigs.standard;
+export const defaultSessionConfig: SessionConfig = sessionConfig;
 
 /**
  * Get configuration summary for logging
@@ -127,24 +105,29 @@ export const defaultSessionConfig: SessionConfig = sessionConfigs.standard;
 export function getSessionConfigSummary(config: SessionConfig): string {
   return `
 Session Configuration:
-- Verification TTL: ${config.sessionVerificationTTL / 60} minutes
-- Absolute Timeout: ${config.absoluteSessionTimeout / 3600} hours
-- Inactivity Timeout: ${config.inactivityTimeout / 3600} hours
+- Session Timeout: ${config.sessionTimeout / 3600000} hours
+- Absolute Timeout: ${config.absoluteTimeout / 3600000} hours
+- Redis TTL: ${config.redisTTL / 3600000} hours
   `.trim();
 }
 
-export default sessionConfigs;
+export default sessionConfig;
 
 /**
  * Validate session TTL relationships at startup to prevent configuration issues
  */
 export function validateSessionTTLs(): void {
-  Object.entries(sessionConfigs).forEach(([type, config]) => {
-    if (config.inactivityTimeout <= config.sessionVerificationTTL) {
-      logger.warn(
-        `[Session Config] WARNING: ${type} inactivityTimeout (${config.inactivityTimeout}s) ` +
-        `should be > sessionVerificationTTL (${config.sessionVerificationTTL}s) for proper sliding window`
-      );
-    }
-  });
+  if (sessionConfig.sessionTimeout >= sessionConfig.absoluteTimeout) {
+    logger.warn(
+      `[Session Config] WARNING: sessionTimeout (${sessionConfig.sessionTimeout / 3600000}h) ` +
+      `should be < absoluteTimeout (${sessionConfig.absoluteTimeout / 3600000}h) for proper session management`
+    );
+  }
+
+  if (sessionConfig.redisTTL <= sessionConfig.absoluteTimeout) {
+    logger.warn(
+      `[Session Config] WARNING: redisTTL (${sessionConfig.redisTTL / 3600000}h) ` +
+      `should be > absoluteTimeout (${sessionConfig.absoluteTimeout / 3600000}h) to prevent premature expiration`
+    );
+  }
 }

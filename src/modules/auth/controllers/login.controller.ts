@@ -94,8 +94,8 @@ export const login = async (req: Request, res: Response) => {
 
     const session = await createSession(user.id, user.role, Boolean(rememberMe));
 
-    const { inactivitySeconds } = getSessionTtls(user.role);
-    CookieManager.setSessionCookie(res, session.sid, inactivitySeconds);
+    const { sessionTimeoutMs } = getSessionTtls(user.role);
+    CookieManager.setSessionCookie(res, session.sid, Math.floor(sessionTimeoutMs / 1000));
 
     // Generate CSRF token bound to sid (hash sid for identifier privacy)
     try {

@@ -36,7 +36,7 @@ export async function unifiedCsrfProtection(
       success: false,
       message: 'Missing CSRF session',
       code: 'EBADCSRFTOKEN',
-      error: 'No CSRF session established for request',
+      error: { code: 'EBADCSRFTOKEN', message: 'No CSRF session established for request' },
     });
     return;
   }
@@ -63,7 +63,7 @@ export async function unifiedCsrfProtection(
         success: false,
         message: 'Invalid CSRF token',
         code: 'EBADCSRFTOKEN',
-        error: result.error
+        error: { code: 'EBADCSRFTOKEN', message: result.error || 'Invalid CSRF token' }
       });
       return;
     }
@@ -91,7 +91,7 @@ export async function unifiedCsrfProtection(
         success: false,
         message: 'CSRF validation error',
         code: 'EBADCSRFTOKEN',
-        error: 'Validator error',
+        error: { code: 'EBADCSRFTOKEN', message: 'Validator error' },
       });
       return;
     }

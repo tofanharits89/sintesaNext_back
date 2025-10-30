@@ -25,7 +25,7 @@ import { testConnectionMonev2025 } from "./config/sequelizeMonev2025.js";
 import { initializeTestUsers } from "./utils/initDatabase.js";
 import { initSessionCleanup } from "./services/sessionService.js";
 import { validateSidTTLAtStartup } from "./utils/ttlValidator.js";
-import { sessionConfigs } from "./config/sessionConfig.js";
+import { sessionConfig } from "./config/sessionConfig.js";
 import { CACHE_TTL_CONFIG } from "./config/cacheConfig.js";
 
 // Import cache (single import to avoid multiple instances)
@@ -218,16 +218,15 @@ const initializeApp = async () => {
       }
     }
 
-    // Validate SID TTL configuration for all session types
+    // Validate SID TTL configuration
     try {
-      Object.values(sessionConfigs).forEach((cfg: any) => {
-        validateSidTTLAtStartup({
-          sessionVerificationTTLSeconds: Number(cfg.sessionVerificationTTL),
-          inactivityTimeoutSeconds: Number(cfg.inactivityTimeout),
-          absoluteTimeoutSeconds: Number(cfg.absoluteSessionTimeout),
-          cookieMaxAgeMs: Number(cfg.inactivityTimeout) * 1000,
-          cacheAuthVerificationSeconds: Number(CACHE_TTL_CONFIG.authVerification),
-        });
+      const cfg = sessionConfig;
+      validateSidTTLAtStartup({
+        sessionVerificationTTLSeconds: Number(CACHE_TTL_CONFIG.authVerification),
+        inactivityTimeoutSeconds: Math.floor(cfg.sessionTimeout / 1000),
+        absoluteTimeoutSeconds: Math.floor(cfg.absoluteTimeout / 1000),
+        cookieMaxAgeMs: Number(cfg.sessionTimeout),
+        cacheAuthVerificationSeconds: Number(CACHE_TTL_CONFIG.authVerification),
       });
       logger.info("SID TTL configuration validated");
     } catch (e: any) {
