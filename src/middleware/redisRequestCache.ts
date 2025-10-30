@@ -63,13 +63,14 @@ export function redisRequestCache(options: Options = {}) {
   const {
     defaultTTL = DEFAULT_TTLS.requestCache,
     varyHeaders = ["Accept", "Accept-Language", "Authorization"],
+    // Do NOT cache any auth endpoints. Caching pre-login responses (e.g. /auth/validate)
+    // can cause stale 401s after login and break the flow (redirect loops, socket drops).
+    // Keep explicit exclusions for other sensitive paths as well.
     skipPaths = [
-      "/auth/login", 
-      "/auth/logout", 
-      "/auth/refresh", 
-      "/users", 
+      "/auth",            // blanket skip for all auth routes (validate, me, login, logout, etc.)
+      "/users",
       "/saved-queries",
-      "/monitoring", // Skip all monitoring endpoints - they need real-time data
+      "/monitoring",     // monitoring endpoints must reflect real-time data
     ],
     skipMethods = ["POST", "PUT", "PATCH", "DELETE"],
   } = options;

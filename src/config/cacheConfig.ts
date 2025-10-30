@@ -9,7 +9,6 @@ export interface CacheTTLConfig {
   // Authentication cache TTLs (security-critical)
   authVerification: number;      // Fast auth checks
   sessionData: number;           // Full session data
-  refreshToken: number;          // Refresh token validation
   
   // Health and monitoring cache TTLs
   healthCheck: number;           // Backend health status
@@ -45,7 +44,6 @@ export const CACHE_TTL_CONFIG: CacheTTLConfig = {
   
   // Session data with balanced security and performance
   sessionData: 300,              // 5 minutes for session-scoped cached data
-  refreshToken: 3600,            // 1 hour for refresh token validation
   
   // Health monitoring (less security-critical)
   healthCheck: 60,               // 1 minute for health checks
@@ -75,7 +73,7 @@ export const DYNAMIC_CACHE_CONFIG: DynamicCacheConfig = {
  * Get TTL based on operation type and current security context
  */
 export function getSecurityOptimizedTTL(
-  operationType: 'auth' | 'session' | 'refresh' | 'health' | 'critical',
+  operationType: 'auth' | 'session' | 'health' | 'critical',
   securityContext?: {
     isLogoutEvent?: boolean;
     isSuspiciousActivity?: boolean;
@@ -99,8 +97,6 @@ export function getSecurityOptimizedTTL(
       return CACHE_TTL_CONFIG.securityCritical;
     case 'session':
       return CACHE_TTL_CONFIG.sessionData;
-    case 'refresh':
-      return CACHE_TTL_CONFIG.refreshToken;
     case 'health':
       return CACHE_TTL_CONFIG.healthCheck;
     default:
@@ -112,7 +108,7 @@ export function getSecurityOptimizedTTL(
  * Calculate cache expiration timestamp with security optimization
  */
 export function calculateCacheExpiration(
-  operationType: 'auth' | 'session' | 'refresh' | 'health' | 'critical',
+  operationType: 'auth' | 'session' | 'health' | 'critical',
   securityContext?: {
     isLogoutEvent?: boolean;
     isSuspiciousActivity?: boolean;
@@ -128,7 +124,7 @@ export function calculateCacheExpiration(
  */
 export function isSecurityExpired(
   cacheEntry: { exp: number; created?: number },
-  operationType: 'auth' | 'session' | 'refresh' | 'health' | 'critical'
+  operationType: 'auth' | 'session' | 'health' | 'critical'
 ): boolean {
   const now = Date.now();
   

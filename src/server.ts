@@ -24,6 +24,9 @@ import { testConnectionMonev2025 } from "./config/sequelizeMonev2025.js";
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
 import { initSessionCleanup } from "./services/sessionService.js";
+import { validateSidTTLAtStartup } from "./utils/ttlValidator.js";
+import { sessionConfigs } from "./config/sessionConfig.js";
+import { CACHE_TTL_CONFIG } from "./config/cacheConfig.js";
 
 // Import cache (single import to avoid multiple instances)
 import { cache } from "./services/cache.js";
@@ -213,6 +216,23 @@ const initializeApp = async () => {
         logger.error(`Port conflict: ${PORT} is in use and no alternatives found`);
         throw new Error(`Port conflict: ${PORT} is in use and no alternatives found`);
       }
+    }
+
+    // Validate SID TTL configuration for all session types
+    try {
+      Object.values(sessionConfigs).forEach((cfg: any) => {
+        validateSidTTLAtStartup({
+          sessionVerificationTTLSeconds: Number(cfg.sessionVerificationTTL),
+          inactivityTimeoutSeconds: Number(cfg.inactivityTimeout),
+          absoluteTimeoutSeconds: Number(cfg.absoluteSessionTimeout),
+          cookieMaxAgeMs: Number(cfg.inactivityTimeout) * 1000,
+          cacheAuthVerificationSeconds: Number(CACHE_TTL_CONFIG.authVerification),
+        });
+      });
+      logger.info("SID TTL configuration validated");
+    } catch (e: any) {
+      logger.error("SID TTL configuration invalid:", { error: e?.message });
+      throw e;
     }
 
     // Start server with error handling

@@ -128,7 +128,6 @@ describe('Cache Configuration Validation', () => {
   it('should have all required TTL configurations', () => {
     expect(CACHE_TTL_CONFIG.authVerification).toBeDefined();
     expect(CACHE_TTL_CONFIG.sessionData).toBeDefined();
-    expect(CACHE_TTL_CONFIG.refreshToken).toBeDefined();
     expect(CACHE_TTL_CONFIG.healthCheck).toBeDefined();
     expect(CACHE_TTL_CONFIG.securityCritical).toBeDefined();
   });

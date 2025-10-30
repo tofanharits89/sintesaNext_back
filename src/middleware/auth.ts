@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import logger from "../config/logger.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
-import { COOKIE_NAMES } from "../config/cookies.js";
-import { getSessionBySid, touchSession } from "../services/sessionStore.js";
+import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
+import { getSessionBySid, touchSession, getSessionTtls } from "../services/sessionStore.js";
 import { User } from "../models/index.js";
 
 /**
@@ -47,6 +47,14 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
 
     // sliding window
     await touchSession(sid, user.role);
+
+    // Best practice: slide the cookie Max-Age alongside Redis TTL so the browser keeps the session while active
+    try {
+      const { inactivitySeconds } = getSessionTtls(user.role);
+      CookieManager.setSessionCookie(res, sid, inactivitySeconds);
+    } catch (e) {
+      logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
+    }
     next();
   } catch (err: any) {
     logger.error("[AUTH] Authentication failed:", err?.message || err);
@@ -75,6 +83,10 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
       kd_kppn: (user as any).kd_kppn,
     } as any;
     await touchSession(sid, user.role);
+    try {
+      const { inactivitySeconds } = getSessionTtls(user.role);
+      CookieManager.setSessionCookie(_res, sid, inactivitySeconds);
+    } catch {}
     next();
   } catch {
     req.user = null as any; next();
