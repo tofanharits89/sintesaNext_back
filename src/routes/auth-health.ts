@@ -5,12 +5,12 @@
  */
 
 import express from "express";
-import jwt from "jsonwebtoken";
 import { authenticate } from "../middleware/auth.js";
-import { validateAccessToken } from "../utils/jwt.js";
 import { healthCache } from "../middleware/cacheMiddleware.js";
 
 import { SessionService } from "../services/sessionService.js";
+import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
+import { getSessionBySid } from "../services/sessionStore.js";
 
 const router = express.Router();
 
@@ -42,19 +42,8 @@ router.get("/health", healthCache(), async (req: any, res: any) => {
       },
     };
 
-    // Test JWT functionality
-    try {
-      const testPayload = { test: true, iat: Math.floor(Date.now() / 1000) };
-      const secret = process.env.JWT_SECRET || "";
-      const testToken = jwt.sign(testPayload, secret, { expiresIn: "1m" });
-      jwt.verify(testToken, secret);
-      healthData.services.jwt = "operational";
-    } catch (jwtError) {
-      // eslint-disable-next-line no-console
-      console.error("JWT health check failed:", jwtError);
-      healthData.services.jwt = "degraded";
-      healthData.status = "degraded";
-    }
+    // JWT no longer used for browser auth; report as not_applicable
+    healthData.services.jwt = "not_applicable";
 
     // Database health can be added if desired
 
@@ -80,49 +69,20 @@ router.get("/health", healthCache(), async (req: any, res: any) => {
  */
 router.get("/status", authenticate, async (req: any, res: any) => {
   try {
-    const token =
-      req.headers.authorization?.replace("Bearer ", "") ||
-      req.cookies?.accessToken ||
-      req.cookies?.access_token ||
-      req.cookies?.authToken ||
-      req.cookies?.auth_token ||
-      req.cookies?.token;
-
-    if (!token) {
-      return res.status(401).json({ success: false, error: "No authentication token provided" });
-    }
-
-    // Verify token via session service
-    const quickValidation = await validateAccessToken(token);
-    if (!quickValidation.valid) {
-      return res.status(401).json({
-        success: false,
-        error: "Invalid authentication token",
-        details: quickValidation.error,
-        errorType: quickValidation.errorType
-      });
-    }
-
-    const authResult = await SessionService.verifyAuthToken(token);
-    if (!authResult?.valid) {
-      return res.status(401).json({ success: false, error: "Session invalid or expired" });
-    }
-
-    const decoded: any = jwt.decode(token, { complete: true });
-    const payload = decoded?.payload || {};
+    // Already authenticated by sid-based middleware; return user/session info
+    const sid = req.cookies?.[COOKIE_NAMES.SID];
+    const user = req.user || null;
 
     const statusData = {
       authenticated: true,
-      user: {
-        id: payload.userId,
-        username: payload.username,
-        role: payload.role,
-      },
-      token: {
-        type: "Bearer",
-        algorithm: decoded?.header?.alg,
-        expiresAt: payload.exp ? new Date(payload.exp * 1000).toISOString() : undefined,
-        timeToExpiry: payload.exp ? Math.max(0, payload.exp * 1000 - Date.now()) : undefined,
+      user: user ? {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+      } : null,
+      session: {
+        type: "sid",
+        hasSid: Boolean(sid),
       },
       timestamp: new Date().toISOString(),
     };
@@ -141,33 +101,21 @@ router.get("/status", authenticate, async (req: any, res: any) => {
  */
 router.post("/validate-token", async (req: any, res: any) => {
   try {
-    const { token } = req.body || {};
-    if (!token) {
-      return res.status(400).json({ success: false, error: "Token is required" });
+    // Repurpose to validate session (sid) for debugging
+    const sid = req.cookies?.[COOKIE_NAMES.SID];
+    if (!sid) {
+      return res.status(401).json({ success: false, error: "No session cookie (sid) present" });
     }
-
-    const validation = await validateAccessToken(token);
-    const response: any = { valid: validation.valid, timestamp: new Date().toISOString() };
-
-    if (validation.valid) {
-      const decoded: any = jwt.decode(token, { complete: true });
-      const payload = decoded.payload || {};
-      response.token = {
-        algorithm: decoded.header?.alg,
-        type: decoded.header?.typ,
-        issuedAt: payload.iat ? new Date(payload.iat * 1000).toISOString() : undefined,
-        expiresAt: payload.exp ? new Date(payload.exp * 1000).toISOString() : undefined,
-        timeToExpiry: payload.exp ? payload.exp * 1000 - Date.now() : undefined,
-        issuer: payload.iss,
-        audience: payload.aud,
-        userId: payload.userId,
-        username: payload.username,
-      };
-    } else {
-      response.error = validation.error;
-      response.errorType = validation.errorType;
-    }
-
+    const session = await getSessionBySid(String(sid));
+    const response: any = {
+      valid: Boolean(session && Date.now() < session.absoluteExpiresAt),
+      timestamp: new Date().toISOString(),
+      session: session ? {
+        userId: session.userId,
+        role: session.role,
+        absoluteExpiresAt: new Date(session.absoluteExpiresAt).toISOString(),
+      } : null,
+    };
     res.status(200).json({ success: true, data: response });
   } catch (error: any) {
     // eslint-disable-next-line no-console
@@ -193,13 +141,9 @@ router.get("/diagnostics", authenticate, async (req: any, res: any) => {
           referer: req.headers.referer,
         },
         cookies: {
-          accessToken: !!req.cookies?.accessToken,
-          access_token: !!req.cookies?.access_token,
-          authToken: !!req.cookies?.authToken,
-          auth_token: !!req.cookies?.auth_token,
-          token: !!req.cookies?.token,
-          refreshToken: !!req.cookies?.refreshToken,
-          refresh_token: !!req.cookies?.refresh_token,
+          sid: !!req.cookies?.[COOKIE_NAMES.SID],
+          xsrf: !!req.cookies?.[COOKIE_NAMES.CSRF],
+          csrf_sid: !!req.cookies?.[COOKIE_NAMES.CSRF_SESSION],
         },
         ip: (req.ip as string) || (req.connection as any).remoteAddress,
         method: req.method,
@@ -238,33 +182,9 @@ router.get("/diagnostics", authenticate, async (req: any, res: any) => {
  */
 router.post("/clear", authenticate, async (req: any, res: any) => {
   try {
-    // Clear all authentication cookies
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      path: "/",
-    } as const;
-
-    const cookieNames = [
-      "accessToken",
-      "access_token",
-      "authToken",
-      "auth_token",
-      "token",
-      "refreshToken",
-      "refresh_token",
-    ];
-
-    cookieNames.forEach((cookieName) => {
-      res.clearCookie(cookieName, cookieOptions as any);
-    });
-
-    res.status(200).json({
-      success: true,
-      message: "Authentication data cleared successfully",
-      data: { clearedCookies: cookieNames, timestamp: new Date().toISOString() },
-    });
+    // Clear auth cookies via CookieManager
+    CookieManager.clearAuthCookies(res);
+    res.status(200).json({ success: true, message: "Authentication cookies cleared" });
   } catch (error: any) {
     // eslint-disable-next-line no-console
     console.error("Clear authentication failed:", error);
