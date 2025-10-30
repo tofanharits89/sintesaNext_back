@@ -18,22 +18,20 @@ export const COOKIE_NAMES = {
 export function getCookieConfig(): CookieOptions {
   const isProduction = process.env.NODE_ENV === "production";
   const isHTTPS = process.env.HTTPS === "true";
-  
-  // Use environment variables for cookie configuration - respect COOKIE_SECURE setting
-  // No-behavior-change default: honor explicit setting; optional secure-by-default via flag
-  const forceSecureDefault = process.env.COOKIE_FORCE_SECURE_DEFAULT === "true";
+
+  // Secure by default in production unless explicitly disabled
   const cookieSecure =
     process.env.COOKIE_SECURE === "true"
       ? true
       : process.env.COOKIE_SECURE === "false"
         ? false
-        : forceSecureDefault && isProduction
+        : isProduction
           ? true
           : false;
   const cookieSameSite = process.env.COOKIE_SAME_SITE === "none" ? "none" : 
                         process.env.COOKIE_SAME_SITE === "lax" ? "lax" : 
                         process.env.COOKIE_SAME_SITE === "strict" ? "strict" :
-                        isProduction ? "strict" : "lax"; // FIXED: Use lax in dev instead of none
+                        isProduction ? "strict" : "lax"; // lax in dev, strict in prod by default
 
   return {
     httpOnly: true,        // Prevents JavaScript access (security)

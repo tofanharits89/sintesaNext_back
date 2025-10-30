@@ -94,7 +94,7 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
 };
 
 // No special processing on logout path in new model
-export const logoutAuthenticate = async (_req: Request, _res: Response, next: NextFunction): Promise<void> => next();
+// Removed: logoutAuthenticate stub (logout is CSRF-protected and does not need special auth bypass)
 
 /**
  * Role-based access control middleware - unchanged for compatibility
@@ -140,7 +140,6 @@ export const requireSuperAdmin = requireRole("super_admin");
 export default {
   authenticate,
   optionalAuthenticate,
-  logoutAuthenticate,
   requireRole,
   requireAdmin,
   requireSuperAdmin,
