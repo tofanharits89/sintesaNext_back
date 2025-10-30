@@ -10,6 +10,7 @@ import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { User } from "../../../models/index.js";
 import { comparePassword } from "../../../utils/password.js";
 import { createSession, destroyUserSession, getSessionTtls } from "../../../services/sessionStore.js";
+import { SocketManager } from "../services/session/socketManager.js";
 import { createSessionCSRFToken, resolveIdentifierForValidation } from "../../../utils/csrfUnified.js";
 import { cache } from "../../../services/cache.js";
 import crypto from "crypto";
@@ -79,6 +80,18 @@ export const login = async (req: Request, res: Response) => {
 
     // Enforce single session per user
     await destroyUserSession(user.id);
+
+    // Disconnect any existing socket connections from this user
+    // This ensures Device A gets notified before being logged out
+    try {
+      await SocketManager.disconnectUserSockets(
+        user.id,
+        "LOGGED_IN_ELSEWHERE"
+      );
+    } catch (e) {
+      logger.warn(`[LOGIN] Socket disconnect failed for user ${user.id}:`, (e as any)?.message);
+    }
+
     const session = await createSession(user.id, user.role, Boolean(rememberMe));
 
     const { inactivitySeconds } = getSessionTtls(user.role);
