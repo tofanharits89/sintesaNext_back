@@ -30,9 +30,9 @@ export function generateSid(): string {
 
 export async function createSession(userId: string, role: string, rememberMe = false): Promise<SessionRecord> {
   const cfg = getSessionConfig(role, rememberMe);
-  // TTL policy: use inactivity timeout for Redis TTL; enforce absolute separately
-  const maxInactivitySec = cfg.inactivityTimeout;
-  const absoluteMs = nowMs() + (cfg.absoluteSessionTimeout * 1000);
+  // TTL policy: use Redis TTL from config; enforce absolute separately
+  const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
+  const absoluteMs = nowMs() + cfg.absoluteTimeout;
 
   const existingSid = await cache.get(key.user(userId));
   if (existingSid) {
@@ -51,8 +51,8 @@ export async function createSession(userId: string, role: string, rememberMe = f
     rememberMe,
   };
 
-  await cache.set(key.sid(sid), rec, { ttl: maxInactivitySec });
-  await cache.set(key.user(userId), sid, { ttl: maxInactivitySec });
+  await cache.set(key.sid(sid), rec, { ttl: redisTTLSeconds });
+  await cache.set(key.user(userId), sid, { ttl: redisTTLSeconds });
 
   return rec;
 }
@@ -65,11 +65,11 @@ export async function getSessionBySid(sid: string): Promise<SessionRecord | null
 export async function touchSession(sid: string, role: string): Promise<void> {
   const rec = await getSessionBySid(sid);
   if (!rec) return;
-  const cfg = getSessionConfig(role);
-  const maxInactivitySec = cfg.inactivityTimeout;
+  const cfg = getSessionConfig(role, rec.rememberMe);
+  const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
   rec.lastActivity = nowMs();
-  await cache.set(key.sid(sid), rec, { ttl: maxInactivitySec });
-  await cache.set(key.user(rec.userId), sid, { ttl: maxInactivitySec });
+  await cache.set(key.sid(sid), rec, { ttl: redisTTLSeconds });
+  await cache.set(key.user(rec.userId), sid, { ttl: redisTTLSeconds });
 }
 
 export async function destroySessionBySid(sid: string): Promise<void> {
@@ -93,11 +93,12 @@ export async function getSidForUser(userId: string): Promise<string | null> {
   return (typeof sid === 'string' && sid.length > 0) ? sid : null;
 }
 
-export function getSessionTtls(role: string) {
-  const cfg = getSessionConfig(role);
+export function getSessionTtls(role: string, rememberMe = false) {
+  const cfg = getSessionConfig(role, rememberMe);
   return {
-    inactivitySeconds: cfg.inactivityTimeout,
-    absoluteSeconds: cfg.absoluteSessionTimeout,
+    sessionTimeoutMs: cfg.sessionTimeout,
+    absoluteTimeoutMs: cfg.absoluteTimeout,
+    redisTTLSeconds: Math.floor(cfg.redisTTL / 1000),
   };
 }
 

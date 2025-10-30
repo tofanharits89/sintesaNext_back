@@ -1,15 +1,14 @@
 /**
- * Simplified Authentication Routes
- * Clean routes using new HTTP-only cookie system
+ * Unified Authentication Routes
+ * Single session endpoint replaces multiple auth calls
  */
 
 import { Router } from "express";
 import { login } from "../controllers/login.controller.js";
-import { logout } from "../controllers/session.controller.js";
-import { getMe, validateSession } from "../controllers/user.controller.js";
+import { logout, getSession, validateSession } from "../controllers/session.controller.js";
 import { getCSRFToken } from "../controllers/csrf.controller.js";
 import { getCaptcha } from "../controllers/captcha.controller.js";
-import { authenticate, requireAdmin } from "../../../middleware/auth.js";
+import { requireAdmin } from "../../../middleware/auth.js";
 
 const router = Router();
 
@@ -31,18 +30,19 @@ router.post("/logout", logout);
 // Refresh endpoint removed in single-session model
 
 /**
- * GET /api/v1/auth/me
- * Get current user information
- * Requires valid access token
+ * GET /api/v1/auth/session
+ * Unified endpoint: Get session and user data in one call
+ * Returns both validation status and user information
+ * No authentication middleware needed - validates cookie internally
  */
-router.get("/me", authenticate, getMe);
+router.get("/session", getSession);
 
 /**
  * GET /api/v1/auth/validate
- * Validate current session
- * Requires valid access token
+ * Validate session only (no user data)
+ * Simplified endpoint for middleware and quick checks
  */
-router.get("/validate", authenticate, validateSession);
+router.get("/validate", validateSession);
 
 /**
  * GET /api/v1/auth/csrf

@@ -65,10 +65,26 @@ async function validatePuppeteer(): Promise<boolean> {
   try {
     const browser = await puppeteer.launch({
       headless: true,
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-software-rasterizer",
+        "--disable-background-networking",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--no-first-run",
+        "--disable-default-apps",
+        "--disable-web-security",
+        "--disable-features=TranslateUI",
+        "--disable-ipc-flooding-protection",
+        "--memory-pressure-off",
+      ],
       timeout: 60000,
       ignoreDefaultArgs: ["--disable-extensions"],
-      // Remove explicit executablePath to let Puppeteer use its bundled Chromium
+      // Use system Chrome installation
+      executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
     });
 
     await browser.close();
@@ -76,6 +92,7 @@ async function validatePuppeteer(): Promise<boolean> {
   } catch (error: any) {
     logger.error("[WhatsApp] Puppeteer validation failed", {
       error: error?.message || error?.toString(),
+      stack: error?.stack,
     });
     return false;
   }
@@ -147,7 +164,22 @@ function buildClient(): any {
     dataPath,
     clientId: "main",
     headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"],
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--disable-software-rasterizer",
+      "--disable-background-networking",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--no-first-run",
+      "--disable-default-apps",
+      "--disable-web-security",
+      "--disable-features=TranslateUI",
+      "--disable-ipc-flooding-protection",
+      "--memory-pressure-off",
+    ],
   };
 
   const c = new Client({
@@ -161,7 +193,8 @@ function buildClient(): any {
       timeout: 60000,
       ignoreDefaultArgs: ["--disable-extensions"], // Fix for Windows
       slowMo: 100,
-      // Remove explicit executablePath to let Puppeteer use its bundled Chromium
+      // Use system Chrome installation
+      executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
     },
   });
 
@@ -224,10 +257,18 @@ export async function initWhatsAppClient(): Promise<any> {
   try {
     logger.info("[WhatsApp] Initializing WhatsApp client...");
 
-    // Validate Puppeteer installation
-    const puppeteerValid = await validatePuppeteer();
-    if (!puppeteerValid) {
-      throw new Error("Puppeteer validation failed - cannot launch browser");
+    // Skip Puppeteer validation if WA_SKIP_VALIDATION is set (for development)
+    const skipValidation = process.env.WA_SKIP_VALIDATION === "true";
+    if (!skipValidation) {
+      const puppeteerValid = await validatePuppeteer();
+      if (!puppeteerValid) {
+        logger.warn(
+          "[WhatsApp] Puppeteer validation failed - you can set WA_SKIP_VALIDATION=true to skip this check",
+        );
+        throw new Error("Puppeteer validation failed - cannot launch browser");
+      }
+    } else {
+      logger.info("[WhatsApp] Skipping Puppeteer validation (WA_SKIP_VALIDATION=true)");
     }
 
     // Check session data
@@ -248,14 +289,17 @@ export async function initWhatsAppClient(): Promise<any> {
     });
 
     // Cleanup on failure
-    if (client) {
+    if (client && typeof client.destroy === "function") {
       try {
         await client.destroy();
       } catch (destroyErr) {
         logger.warn("[WhatsApp] Error during cleanup", {
           error: (destroyErr as any)?.message || (destroyErr as any)?.toString(),
         });
+      } finally {
+        client = null;
       }
+    } else {
       client = null;
     }
 

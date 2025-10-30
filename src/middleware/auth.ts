@@ -4,6 +4,7 @@ import { AuthenticationError } from "../utils/standardErrors.js";
 import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
 import { getSessionBySid, touchSession, getSessionTtls } from "../services/sessionStore.js";
 import { User } from "../models/index.js";
+import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
 
 /**
  * Single-session authentication (sid cookie)
@@ -28,6 +29,15 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       throw new AuthenticationError("Session expired");
     }
 
+    // Enforce inactivity timeout before sliding
+    {
+      const cfg = getSessionConfig(session.role, session.rememberMe);
+      const lastActivityAt = new Date(session.lastActivity);
+      if (SessionTimeoutManager.isSessionInactive(lastActivityAt, cfg)) {
+        throw new AuthenticationError("Session inactive timeout exceeded");
+      }
+    }
+
     // hydrate user for request (fresh status/role)
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'active') {
@@ -45,13 +55,13 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       kd_kppn: (user as any).kd_kppn,
     } as any;
 
-    // sliding window
+    // sliding window (only after passing inactivity check)
     await touchSession(sid, user.role);
 
     // Best practice: slide the cookie Max-Age alongside Redis TTL so the browser keeps the session while active
     try {
-      const { inactivitySeconds } = getSessionTtls(user.role);
-      CookieManager.setSessionCookie(res, sid, inactivitySeconds);
+      const { sessionTimeoutMs } = getSessionTtls(user.role);
+      CookieManager.setSessionCookie(res, sid, Math.floor(sessionTimeoutMs / 1000));
     } catch (e) {
       logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
     }
@@ -70,6 +80,16 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
     if (!session || Date.now() >= session.absoluteExpiresAt) {
       req.user = null as any; return next();
     }
+
+    // Enforce inactivity timeout before sliding (optional auth just drops user on inactivity)
+    {
+      const cfg = getSessionConfig(session.role, session.rememberMe);
+      const lastActivityAt = new Date(session.lastActivity);
+      if (SessionTimeoutManager.isSessionInactive(lastActivityAt, cfg)) {
+        req.user = null as any; return next();
+      }
+    }
+
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'active') { req.user = null as any; return next(); }
     req.user = {
@@ -84,8 +104,8 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
     } as any;
     await touchSession(sid, user.role);
     try {
-      const { inactivitySeconds } = getSessionTtls(user.role);
-      CookieManager.setSessionCookie(_res, sid, inactivitySeconds);
+      const { sessionTimeoutMs } = getSessionTtls(user.role);
+      CookieManager.setSessionCookie(_res, sid, Math.floor(sessionTimeoutMs / 1000));
     } catch {}
     next();
   } catch {
