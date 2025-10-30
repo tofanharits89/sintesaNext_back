@@ -1,4 +1,4 @@
-import { Op, fn, col, literal } from 'sequelize';
+import { Op, fn, col, literal, QueryTypes } from 'sequelize';
 import sequelize from '../../../config/sequelize.js';
 import { User, UserLoginHistory } from '../../../models/index.js';
 
@@ -36,12 +36,15 @@ export class LoginHistoryService {
         WHERE login_timestamp BETWEEN :start AND :end
         GROUP BY ${dateExpr}
         ORDER BY ${dateExpr} ASC`,
-      { replacements: { start, end } }
+      {
+        replacements: { start, end },
+        type: QueryTypes.SELECT
+      }
     );
 
     // Fill missing days with zeroes to keep chart continuous
     const map = new Map<string, { distinctUsers: number; totalLogins: number }>();
-    for (const r of rows as any[]) {
+    for (const r of (rows || []) as any[]) {
       const key = String((r as any).date).slice(0, 10);
       map.set(key, {
         distinctUsers: Number((r as any).distinctUsers) || 0,
