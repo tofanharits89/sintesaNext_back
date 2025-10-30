@@ -37,6 +37,9 @@ function createApp(
 
   const app = express();
 
+  // Trust reverse proxy (needed for secure cookies and req.secure behind proxies)
+  try { (app as any).set('trust proxy', 1); } catch {}
+
   // Configuration (centralized)
   const API_PREFIX = config.app.apiPrefix;
   const NODE_ENV = config.app.env;
@@ -137,7 +140,6 @@ function createApp(
   // (refresh is needed to recover from expired sessions, but CSRF tokens expire with sessions)
   const csrfExemptPaths = [
     `${API_PREFIX}/auth/login`,
-    `${API_PREFIX}/auth/logout`,
   ];
 
   // CSRF middleware will be applied later in the function flow

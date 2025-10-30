@@ -17,6 +17,7 @@ export async function unifiedCsrfProtection(
   res: Response,
   next: NextFunction
 ): Promise<void> {
+  const FAIL_CLOSED = process.env.CSRF_ENFORCE_FAIL_CLOSED !== 'false';
   const method = req.method?.toLowerCase();
   
   // Skip validation for safe methods
@@ -83,9 +84,18 @@ export async function unifiedCsrfProtection(
       path: req.path,
       identifier: `${identifier.type}:${identifier.value.substring(0, 8)}...`
     });
-    
-    // In case of error, allow request through (fail open)
-    // This prevents complete failure of the application
+
+    if (FAIL_CLOSED) {
+      logger.warn('[CSRF] Validation error - failing closed');
+      res.status(403).json({
+        success: false,
+        message: 'CSRF validation error',
+        code: 'EBADCSRFTOKEN',
+        error: 'Validator error',
+      });
+      return;
+    }
+
     logger.warn('[CSRF] Validation error - allowing request through (fail open)');
     next();
   }
@@ -116,7 +126,8 @@ export function createUnifiedCsrfMiddleware(options: {
       (req as any).originalUrl,
     ].filter(Boolean) as string[];
 
-    const defaultExemptTails = ['/auth/login', '/auth/logout'];
+    // Only exempt login by default; logout should be CSRF-protected
+    const defaultExemptTails = ['/auth/login'];
 
     const isExempt =
       exemptPaths.some((p) =>

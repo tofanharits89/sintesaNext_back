@@ -79,7 +79,7 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
     }
 
     if (user.status !== "active") {
-      logger.warn(`[Socket Auth] User not active: ${verification.payload.userId} (${user.status})`);
+      logger.warn(`[Socket Auth] User not active: ${user.id} (${user.status})`);
       return next(new Error("User account is not active"));
     }
 
@@ -161,4 +161,4 @@ export function setupSocketAuthentication(io: any) {
   logger.info("Socket.IO authentication middleware configured successfully");
 }
 
-export { onlyForHandshake, extractAuthToken };
+export { onlyForHandshake, extractSid };

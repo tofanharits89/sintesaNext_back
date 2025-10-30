@@ -8,41 +8,25 @@ import { login } from "../controllers/login.controller.js";
 import { logout } from "../controllers/session.controller.js";
 import { getMe, validateSession } from "../controllers/user.controller.js";
 import { getCSRFToken } from "../controllers/csrf.controller.js";
-import { authenticate, logoutAuthenticate, requireAdmin } from "../../../middleware/auth.js";
-import rateLimit from "express-rate-limit";
+import { getCaptcha } from "../controllers/captcha.controller.js";
+import { authenticate, requireAdmin } from "../../../middleware/auth.js";
 
 const router = Router();
 
-// Rate limiting for sensitive endpoints
-const loginRateLimit = rateLimit({
-  windowMs: 60 * 1000, // 1 minute for both prod and dev
-  max: process.env.NODE_ENV === 'production' ? 5 : 100, // 5 attempts in prod, 100 in dev
-  message: "Too many login attempts, please try again later",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-
-const logoutRateLimit = rateLimit({
-  windowMs: 60 * 1000, // 1 minute for both prod and dev
-  max: process.env.NODE_ENV === 'production' ? 20 : 300, // 20 logout in prod, 300 in dev
-  message: "Too many logout attempts, please try again later",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+// Rate limiting handled centrally in app.ts (Redis-backed)
 
 /**
  * POST /api/v1/auth/login
  * Login with username and password
  * Sets single HTTP-only session cookie
  */
-router.post("/login", loginRateLimit, login);
+router.post("/login", login);
 
 /**
  * POST /api/v1/auth/logout
  * Logout user and clear HTTP-only cookies
  */
-router.post("/logout", logoutRateLimit, logout);
+router.post("/logout", logout);
 
 // Refresh endpoint removed in single-session model
 
@@ -66,6 +50,12 @@ router.get("/validate", authenticate, validateSession);
  * No authentication required (used before login)
  */
 router.get("/csrf", getCSRFToken);
+
+/**
+ * GET /api/v1/auth/captcha
+ * Issue a short-lived captcha code bound to CSRF session
+ */
+router.get("/captcha", getCaptcha);
 
 /**
  * POST /api/v1/auth/test

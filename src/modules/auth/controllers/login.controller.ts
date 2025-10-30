@@ -10,29 +10,72 @@ import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { User } from "../../../models/index.js";
 import { comparePassword } from "../../../utils/password.js";
 import { createSession, destroyUserSession, getSessionTtls } from "../../../services/sessionStore.js";
-import { createSessionCSRFToken } from "../../../utils/csrfUnified.js";
+import { createSessionCSRFToken, resolveIdentifierForValidation } from "../../../utils/csrfUnified.js";
+import { cache } from "../../../services/cache.js";
 import crypto from "crypto";
 import { LoginHistoryService } from "../services/login-history.service.js";
+import { LOCKOUT_START_ATTEMPTS, LOCKOUT_BASE_MINUTES, LOCKOUT_MULTIPLIER, LOCKOUT_MAX_MINUTES } from "../../../config/auth.js";
 
 export const login = async (req: Request, res: Response) => {
   try {
-    const { username, password, rememberMe, captcha, expectedCaptcha } = req.body || {};
+    const { username, password, rememberMe, captcha } = req.body || {};
 
     if (!username || !password) {
       throw new ValidationError("Username and password are required");
     }
-    if (!captcha || !expectedCaptcha || captcha !== expectedCaptcha) {
-      throw new ValidationError("Captcha validation failed");
+    // Server-side captcha validation tied to CSRF session
+    {
+      const ident = resolveIdentifierForValidation(req);
+      const key = ident ? `captcha:${ident.key}` : null;
+      const expected = key ? await cache.get(key) : null;
+      if (!captcha || !expected || String(captcha) !== String(expected)) {
+        throw new ValidationError("Captcha validation failed");
+      }
+      try { if (key) await cache.del(key); } catch {}
     }
 
     const user = await User.findOne({ where: { username, status: "active" } });
-    if (!user) throw new AuthenticationError("Invalid credentials");
+
+    // Determine client IP once
+    const xff = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
+    const clientIp = Array.isArray(xff)
+      ? xff[0]
+      : typeof xff === "string"
+        ? xff.split(",")[0].trim()
+        : (req as any).ip;
+
+    // Check lockout (Redis and DB)
+    const uKey = String(username || '').toLowerCase();
+    const lockKey = `auth:lock:${uKey}`;
+    const lockInfo = await cache.get(lockKey);
+    const now = Date.now();
+
+    if (lockInfo && typeof lockInfo === 'object' && Number(lockInfo.lockedUntil) > now) {
+      throw new AuthenticationError("Invalid credentials");
+    }
+
+    if (user && (user as any).locked_until && new Date((user as any).locked_until).getTime() > now) {
+      throw new AuthenticationError("Invalid credentials");
+    }
+    if (!user) {
+      await handleFailedAttempt(uKey, clientIp);
+      throw new AuthenticationError("Invalid credentials");
+    }
 
     const ok = await comparePassword(password, (user as any).password);
     if (!ok) {
-      logger.warn(`Failed login attempt for user: ${username} from IP: ${req.ip}`);
+      logger.warn(`Failed login attempt for user: ${username} from IP: ${clientIp}`);
+      await handleFailedAttempt(uKey, clientIp, user as any);
       throw new AuthenticationError("Invalid credentials");
     }
+
+    // Success: reset attempts and DB lock state; enforce single session per user
+    try {
+      await resetAttempts(uKey);
+      await clearLock(uKey);
+      // reset DB fields for this user
+      try { (user as any).login_attempts = 0; (user as any).locked_until = null; await (user as any).save(); } catch {}
+    } catch {}
 
     // Enforce single session per user
     await destroyUserSession(user.id);
@@ -53,14 +96,8 @@ export const login = async (req: Request, res: Response) => {
 
     // Fire-and-forge analytics: record login event (non-blocking)
     try {
-      const xff = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
-      const ip = Array.isArray(xff)
-        ? xff[0]
-        : typeof xff === "string"
-          ? xff.split(",")[0].trim()
-          : (req as any).ip;
       const ua = (req.headers as any)["user-agent"] as string | undefined;
-      void LoginHistoryService.recordLogin(user.id, ip || null, ua || null, null);
+      void LoginHistoryService.recordLogin(user.id, clientIp || null, ua || null, null);
     } catch {}
 
     const userResponse = {
@@ -87,3 +124,66 @@ export const login = async (req: Request, res: Response) => {
     throw new AuthenticationError("Login failed");
   }
 };
+
+// Helpers for lockout handling
+function nextLockDurationMinutes(attempts: number): number {
+  if (attempts < LOCKOUT_START_ATTEMPTS) return 0;
+  const steps = attempts - LOCKOUT_START_ATTEMPTS;
+  const minutes = LOCKOUT_BASE_MINUTES * Math.pow(LOCKOUT_MULTIPLIER, steps);
+  return Math.min(minutes, LOCKOUT_MAX_MINUTES);
+}
+
+async function handleFailedAttempt(usernameKey: string, ip: string | null | undefined, user?: any) {
+  try {
+    const perUserKey = `auth:attempts:user:${usernameKey}`;
+    const perIpKey = `auth:attempts:userip:${usernameKey}:${ip || 'unknown'}`;
+
+    const current = (await cache.get(perUserKey)) || { count: 0 };
+    const count = Number(current.count || 0) + 1;
+    await cache.set(perUserKey, { count }, { ttl: 15 * 60 });
+    await cache.set(perIpKey, { count: (await getCount(perIpKey)) + 1 }, { ttl: 15 * 60 });
+
+    // Update DB attempt counter when we know the user
+    try {
+      if (user) {
+        const ua = Number((user as any).login_attempts || 0) + 1;
+        (user as any).login_attempts = ua;
+        await (user as any).save();
+      }
+    } catch {}
+
+    const lockMins = nextLockDurationMinutes(count);
+    if (lockMins > 0) {
+      const lockedUntil = Date.now() + lockMins * 60 * 1000;
+      const lockKey = `auth:lock:${usernameKey}`;
+      await cache.set(lockKey, { lockedUntil }, { ttl: lockMins * 60 });
+      // Mirror to DB for known user
+      try {
+        if (user) {
+          (user as any).locked_until = new Date(lockedUntil);
+          await (user as any).save();
+        }
+      } catch {}
+    }
+  } catch (e) {
+    logger.warn("[Lockout] Failed to handle failed attempt:", (e as any)?.message || e);
+  }
+}
+
+async function getCount(key: string): Promise<number> {
+  const v = await cache.get(key);
+  return Number(v?.count || 0);
+}
+
+async function resetAttempts(usernameKey: string) {
+  try {
+    const perUserKey = `auth:attempts:user:${usernameKey}`;
+    await cache.del(perUserKey);
+    const keys = await cache.keys(`auth:attempts:userip:${usernameKey}:*`);
+    for (const k of keys) await cache.del(k);
+  } catch {}
+}
+
+async function clearLock(usernameKey: string) {
+  try { await cache.del(`auth:lock:${usernameKey}`); } catch {}
+}

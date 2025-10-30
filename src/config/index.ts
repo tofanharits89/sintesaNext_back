@@ -52,13 +52,14 @@ export const config = {
 };
 
 // Validation
-const requiredEnvVars = ['DB_NAME', 'DB_USER', 'DB_PASSWORD', 'JWT_SECRET'];
+const requiresJwt = process.env.USE_JWT === 'true';
+const requiredEnvVars = ['DB_NAME', 'DB_USER', 'DB_PASSWORD', ...(requiresJwt ? ['JWT_SECRET'] : [])];
 const missing = requiredEnvVars.filter(key => !process.env[key]);
 if (missing.length > 0) {
   throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
 }
 
-// Ensure critical config values are not undefined
-if (!config.auth.jwtSecret) {
+// Ensure critical config values are not undefined when JWT is enabled
+if (requiresJwt && !config.auth.jwtSecret) {
   throw new Error('JWT_SECRET is required but not defined');
 }

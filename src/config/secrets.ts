@@ -20,9 +20,10 @@ export const getSecrets = () => ({
 
 // Validate required environment variables
 export const validateSecrets = () => {
+  const requiresJwt = process.env.USE_JWT === 'true';
   const required = [
     'DB_HOST', 'DB_PASSWORD', 'DB_NAME',
-    'JWT_SECRET', 'REDIS_HOST'
+    ...(requiresJwt ? ['JWT_SECRET'] : []), 'REDIS_HOST'
   ];
   
   // Check for DB_USER or DB_USERNAME
