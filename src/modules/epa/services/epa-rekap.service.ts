@@ -157,4 +157,64 @@ export class EpaRekapService {
       throw error;
     }
   }
+
+  async updateRekapEpaData(
+    filters: {
+      thang: number;
+      triwulan: number;
+      kddept: string;
+      kdgbkpk: string;
+    },
+    rencanaSisaRealisasi: number
+  ): Promise<{ affectedRows: number }> {
+    const whereConditions: string[] = [];
+    const replacements: Record<string, any> = {
+      rencana_sisa_realisasi: rencanaSisaRealisasi,
+    };
+
+    // Build WHERE clause
+    if (filters.thang) {
+      whereConditions.push('thang = :thang');
+      replacements.thang = filters.thang.toString();
+    }
+    if (filters.triwulan) {
+      whereConditions.push('triwulan = :triwulan');
+      replacements.triwulan = filters.triwulan.toString();
+    }
+    if (filters.kddept) {
+      whereConditions.push('kddept = :kddept');
+      replacements.kddept = filters.kddept;
+    }
+    if (filters.kdgbkpk) {
+      whereConditions.push('kdgbkpk = :kdgbkpk');
+      replacements.kdgbkpk = filters.kdgbkpk;
+    }
+
+    try {
+      const updateQuery = `
+        UPDATE epa25.rekap_epa
+        SET rencana_sisa_realisasi = :rencana_sisa_realisasi
+        ${whereConditions.length > 0 ? 'WHERE ' + whereConditions.join(' AND ') : ''}
+      `;
+
+      const result = await sequelizeMonev2025.query(updateQuery, {
+        type: QueryTypes.UPDATE,
+        replacements,
+      });
+
+      // Sequelize returns [affectedRows, affectedCount] for UPDATE
+      const affectedRows = Array.isArray(result) ? result[0] : 0;
+
+      console.log('[EpaRekapService] Updated rekap EPA data:', {
+        filters,
+        rencanaSisaRealisasi,
+        affectedRows,
+      });
+
+      return { affectedRows };
+    } catch (error) {
+      console.error('[EpaRekapService] Error updating rekap EPA data:', error);
+      throw error;
+    }
+  }
 }

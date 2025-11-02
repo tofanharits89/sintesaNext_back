@@ -83,4 +83,56 @@ export class EpaRekapController {
       });
     }
   }
+
+  async updateRekapEpaData(req: Request, res: Response): Promise<void> {
+    try {
+      const {
+        thang,
+        triwulan,
+        kddept,
+        kdgbkpk,
+        rencana_sisa_realisasi,
+      } = req.body;
+
+      if (!thang || !triwulan || !kddept || !kdgbkpk || rencana_sisa_realisasi === undefined) {
+        res.status(400).json({
+          success: false,
+          message: 'Missing required fields: thang, triwulan, kddept, kdgbkpk, rencana_sisa_realisasi',
+        });
+        return;
+      }
+
+      const filters = {
+        thang: parseInt(thang),
+        triwulan: parseInt(triwulan),
+        kddept,
+        kdgbkpk,
+      };
+
+      const newRencanaSisaRealisasi = parseFloat(rencana_sisa_realisasi);
+
+      const result = await this.service.updateRekapEpaData(filters, newRencanaSisaRealisasi);
+
+      if (result.affectedRows === 0) {
+        res.status(404).json({
+          success: false,
+          message: 'No records found matching the provided filters',
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: 'Successfully updated rekap EPA data',
+        affectedRows: result.affectedRows,
+      });
+    } catch (error) {
+      console.error('[EpaRekapController] Error updating rekap EPA data:', error);
+      res.status(500).json({
+        success: false,
+        message: 'Failed to update rekap EPA data',
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  }
 }
