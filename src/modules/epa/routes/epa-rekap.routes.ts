@@ -10,5 +10,6 @@ router.use(authenticate);
 // Routes
 router.get('/data', (req, res) => controller.getRekapEpaData(req, res));
 router.get('/filters', (req, res) => controller.getFilterOptions(req, res));
+router.post('/update', (req, res) => controller.updateRekapEpaData(req, res));
 
 export default router;
