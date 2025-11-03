@@ -203,7 +203,7 @@ export class EpaRekapService {
       });
 
       // Sequelize returns [affectedRows, affectedCount] for UPDATE
-      const affectedRows = Array.isArray(result) ? result[0] : 0;
+      const affectedRows = Array.isArray(result) ? (result[0] ?? 0) : 0;
 
       console.log('[EpaRekapService] Updated rekap EPA data:', {
         filters,
