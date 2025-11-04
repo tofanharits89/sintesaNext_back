@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import logger from "../config/logger.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
-import { getSessionBySid, touchSession, getSessionTtls } from "../services/sessionStore.js";
+import { getSessionBySid, touchSession, getSessionTTLs } from "../services/sessionStore.js";
 import { User } from "../models/index.js";
 import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
 
@@ -44,6 +44,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       throw new AuthenticationError("User not found or inactive");
     }
 
+    // Use consistent user object structure
     req.user = {
       id: user.id,
       username: user.username,
@@ -51,16 +52,19 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       email: user.email,
       role: user.role,
       status: user.status,
-      kd_kanwil: (user as any).kd_kanwil,
-      kd_kppn: (user as any).kd_kppn,
-    } as any;
+      kdkanwil: user.kd_kanwil,
+      kdkppn: user.kd_kppn,
+      nmkanwil: user.nm_kanwil,
+      nmkppn: user.nm_kppn,
+      limitKodeBA: user.limit_kode_ba,
+    };
 
     // sliding window (only after passing inactivity check)
     await touchSession(sid, user.role);
 
     // Best practice: slide the cookie Max-Age alongside Redis TTL so the browser keeps the session while active
     try {
-      const { sessionTimeoutMs } = getSessionTtls(user.role);
+      const { sessionTimeoutMs } = getSessionTTLs(user.role);
       CookieManager.setSessionCookie(res, sid, Math.floor(sessionTimeoutMs / 1000));
     } catch (e) {
       logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
@@ -92,6 +96,8 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
 
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'active') { req.user = null as any; return next(); }
+
+    // Use consistent user object structure
     req.user = {
       id: user.id,
       username: user.username,
@@ -99,12 +105,15 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
       email: user.email,
       role: user.role,
       status: user.status,
-      kd_kanwil: (user as any).kd_kanwil,
-      kd_kppn: (user as any).kd_kppn,
-    } as any;
+      kdkanwil: user.kd_kanwil,
+      kdkppn: user.kd_kppn,
+      nmkanwil: user.nm_kanwil,
+      nmkppn: user.nm_kppn,
+      limitKodeBA: user.limit_kode_ba,
+    };
     await touchSession(sid, user.role);
     try {
-      const { sessionTimeoutMs } = getSessionTtls(user.role);
+      const { sessionTimeoutMs } = getSessionTTLs(user.role);
       CookieManager.setSessionCookie(_res, sid, Math.floor(sessionTimeoutMs / 1000));
     } catch {}
     next();

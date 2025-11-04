@@ -93,7 +93,7 @@ export async function getSidForUser(userId: string): Promise<string | null> {
   return (typeof sid === 'string' && sid.length > 0) ? sid : null;
 }
 
-export function getSessionTtls(role: string, rememberMe = false) {
+export function getSessionTTLs(role: string, rememberMe = false) {
   const cfg = getSessionConfig(role, rememberMe);
   return {
     sessionTimeoutMs: cfg.sessionTimeout,
@@ -110,6 +110,6 @@ export default {
   destroySessionBySid,
   destroyUserSession,
   getSidForUser,
-  getSessionTtls,
+  getSessionTTLs,
 };
 

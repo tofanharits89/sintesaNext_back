@@ -7,10 +7,6 @@ export const getSecrets = () => ({
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || '',
   },
-  jwt: {
-    secret: process.env.JWT_SECRET || '',
-    expiresIn: process.env.JWT_EXPIRES_IN || '24h',
-  },
   redis: {
     host: process.env.REDIS_HOST || 'localhost',
     port: parseInt(process.env.REDIS_PORT || '6379'),
@@ -20,10 +16,8 @@ export const getSecrets = () => ({
 
 // Validate required environment variables
 export const validateSecrets = () => {
-  const requiresJwt = process.env.USE_JWT === 'true';
   const required = [
-    'DB_HOST', 'DB_PASSWORD', 'DB_NAME',
-    ...(requiresJwt ? ['JWT_SECRET'] : []), 'REDIS_HOST'
+    'DB_HOST', 'DB_PASSWORD', 'DB_NAME', 'REDIS_HOST'
   ];
   
   // Check for DB_USER or DB_USERNAME

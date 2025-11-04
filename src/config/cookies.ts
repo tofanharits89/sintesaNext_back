@@ -232,15 +232,11 @@ export class CookieManager {
 // Validate cookie configuration on startup
 export function validateCookieConfig(): void {
   const config = getCookieConfig();
-  
+
   if (process.env.NODE_ENV === "production" && !config.secure) {
     logger.warn("🚨 WARNING: Cookies are not secure in production!");
   }
-  
-  if (process.env.JWT_SECRET && process.env.JWT_SECRET.length < 32) {
-    logger.warn("🚨 WARNING: JWT_SECRET should be at least 32 characters!");
-  }
-  
+
   logger.info("Cookie configuration validated:", {
     httpOnly: config.httpOnly,
     secure: config.secure,

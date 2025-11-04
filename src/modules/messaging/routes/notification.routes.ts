@@ -21,8 +21,8 @@ router.get("/", listMyNotifications);
 // Unread count
 router.get("/unread-count", getUnreadCount);
 
-// Admin list all notifications
-router.get("/admin", requireRole("super_admin", "co_admin"), async (req: any, res: any) => {
+// Admin list all notifications (co_admin and super_admin via hierarchy)
+router.get("/admin", requireRole("co_admin"), async (req: any, res: any) => {
   try {
     const { Notification, NotificationRead, User } = await import("../../../models/index.js");
     const items = await (Notification as any).findAll({
@@ -97,11 +97,11 @@ router.put("/:id/read", markAsRead);
 // Mark all as read
 router.put("/read/all", markAllAsRead);
 
-// Create (admins only)
-router.post("/", requireRole("super_admin", "co_admin"), createNotification);
+// Create (admins only - co_admin and super_admin via hierarchy)
+router.post("/", requireRole("co_admin"), createNotification);
 
-// Delete (admins only)
-router.delete("/:id", requireRole("super_admin", "co_admin"), deleteNotification);
+// Delete (admins only - co_admin and super_admin via hierarchy)
+router.delete("/:id", requireRole("co_admin"), deleteNotification);
 
 export default router;
 

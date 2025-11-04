@@ -9,13 +9,14 @@ import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { User } from "../../../models/index.js";
 import { comparePassword } from "../../../utils/password.js";
-import { createSession, destroyUserSession, getSessionTtls } from "../../../services/sessionStore.js";
+import { createSession, destroyUserSession, getSessionTTLs } from "../../../services/sessionStore.js";
 import { SocketManager } from "../services/session/socketManager.js";
 import { createSessionCSRFToken, resolveIdentifierForValidation } from "../../../utils/csrfUnified.js";
 import { cache } from "../../../services/cache.js";
 import crypto from "crypto";
 import { LoginHistoryService } from "../services/login-history.service.js";
 import { LOCKOUT_START_ATTEMPTS, LOCKOUT_BASE_MINUTES, LOCKOUT_MULTIPLIER, LOCKOUT_MAX_MINUTES } from "../../../config/auth.js";
+import { createUserResponse } from "../../../utils/authResponses.js";
 
 export const login = async (req: Request, res: Response) => {
   try {
@@ -94,7 +95,7 @@ export const login = async (req: Request, res: Response) => {
 
     const session = await createSession(user.id, user.role, Boolean(rememberMe));
 
-    const { sessionTimeoutMs } = getSessionTtls(user.role);
+    const { sessionTimeoutMs } = getSessionTTLs(user.role);
     CookieManager.setSessionCookie(res, session.sid, Math.floor(sessionTimeoutMs / 1000));
 
     // Generate CSRF token bound to sid (hash sid for identifier privacy)
@@ -113,20 +114,8 @@ export const login = async (req: Request, res: Response) => {
       void LoginHistoryService.recordLogin(user.id, clientIp || null, ua || null, null);
     } catch {}
 
-    const userResponse = {
-      id: user.id,
-      username: user.username,
-      name: user.name || user.username,
-      email: user.email || `${user.username}@example.com`,
-      role: user.role,
-      limitKodeBA: (user as any).limit_kode_ba,
-      kdkanwil: (user as any).kd_kanwil,
-      kdkppn: (user as any).kd_kppn,
-      nmkanwil: (user as any).nm_kanwil,
-      nmkppn: (user as any).nm_kppn,
-      status: user.status,
-      createdAt: (user as any).createdAt || (user as any).created_at,
-    };
+    // Use standardized user response format
+    const userResponse = createUserResponse(user);
 
     return sendSuccess(res, { user: userResponse }, "Login successful");
   } catch (error: any) {
