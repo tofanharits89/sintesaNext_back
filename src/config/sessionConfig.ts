@@ -22,7 +22,7 @@ export interface SessionConfig {
 export const sessionConfig: SessionConfig = {
   sessionTimeout: 2 * 60 * 60 * 1000, // 2 hours inactivity
   absoluteTimeout: 8 * 60 * 60 * 1000, // 8 hours max session
-  redisTTL: 10 * 60 * 60 * 1000, // 10 hours Redis TTL
+  redisTTL: 26 * 60 * 60 * 1000, // 26 hours Redis TTL (24h max remember me + 2h buffer)
 };
 
 /**
@@ -42,7 +42,7 @@ export function getSessionConfig(userRole: string, rememberMe = false): SessionC
     config.absoluteTimeout = Math.max(config.absoluteTimeout, rememberMeAbsoluteFloorMs);
 
     // Ensure Redis keeps the session longer than the absolute timeout
-    const minimumRedisTtl = config.absoluteTimeout + rememberMeSessionBonusMs;
+    const minimumRedisTtl = config.absoluteTimeout + (2 * 60 * 60 * 1000); // 2 hour buffer
     if (config.redisTTL < minimumRedisTtl) {
       config.redisTTL = minimumRedisTtl;
     }

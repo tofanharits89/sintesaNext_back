@@ -10,8 +10,10 @@ import { Request, Response } from 'express';
 import { cache } from '../services/cache.js';
 import logger from '../config/logger.js';
 import { COOKIE_NAMES, CookieManager } from '../config/cookies.js';
+import { getSessionConfig } from '../config/sessionConfig.js';
 
-const CSRF_TOKEN_TTL_SECONDS = 8 * 60 * 60; // 8 hours
+// Default CSRF TTL (8 hours) - will be adjusted based on session config
+const DEFAULT_CSRF_TOKEN_TTL_SECONDS = 8 * 60 * 60;
 
 export interface CsrfIdentifier {
   key: string;
@@ -105,12 +107,29 @@ export async function createSessionCSRFToken(identifier: CsrfIdentifier): Promis
   const token = generateCSRFToken();
   const tokenHash = hashTokenValue(token);
 
+  // Calculate adaptive CSRF TTL based on session configuration
+  let csrfTtlSeconds = DEFAULT_CSRF_TOKEN_TTL_SECONDS;
+  
+  // If identifier is for a session (sid), try to match session TTL
+  if (identifier.type === 'sid') {
+    try {
+      // For session-based CSRF, we need to determine user role and remember me
+      // Since we only have sid hash, we'll use a conservative approach:
+      // Set CSRF TTL to match maximum possible session duration (24 hours + buffer)
+      csrfTtlSeconds = 26 * 60 * 60; // 26 hours (24h max session + 2h buffer)
+    } catch (error) {
+      logger.warn('[CSRF] Failed to determine session config, using default TTL', { error: (error as Error).message });
+      // Fall back to default TTL
+    }
+  }
+
   const cacheKey = buildCacheKey(identifier);
-  await cache.set(cacheKey, tokenHash, { ttl: CSRF_TOKEN_TTL_SECONDS });
+  await cache.set(cacheKey, tokenHash, { ttl: csrfTtlSeconds });
 
   logger.debug('[CSRF] Created token', {
     identifier: maskIdentifier(identifier),
     tokenHash: tokenHash.substring(0, 12) + '...',
+    ttlHours: csrfTtlSeconds / (60 * 60),
   });
 
   return token;
@@ -262,7 +281,7 @@ export async function generateCSRFResponse(
   const identifier = ensureIdentifierForResponse(req, res);
 
   const token = await createSessionCSRFToken(identifier);
-  const expiresIn = CSRF_TOKEN_TTL_SECONDS;
+  const expiresIn = DEFAULT_CSRF_TOKEN_TTL_SECONDS;
 
   CookieManager.setCSRFToken(res, token);
 

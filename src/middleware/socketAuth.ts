@@ -89,7 +89,7 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
     const user = await User.findByPk(session.userId);
     if (!user) {
       logger.warn(`[Socket Auth] User not found: ${session.userId}`);
-      return next(new Error("User not found"));
+      return next(new Error("User account is not active"));
     }
 
     if (user.status !== "active") {
