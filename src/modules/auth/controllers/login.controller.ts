@@ -93,9 +93,10 @@ export const login = async (req: Request, res: Response) => {
       logger.warn(`[LOGIN] Socket disconnect failed for user ${user.id}:`, (e as any)?.message);
     }
 
-    const session = await createSession(user.id, user.role, Boolean(rememberMe));
+    const remember = Boolean(rememberMe);
+    const session = await createSession(user.id, user.role, remember);
 
-    const { sessionTimeoutMs } = getSessionTTLs(user.role);
+    const { sessionTimeoutMs } = getSessionTTLs(user.role, remember);
     CookieManager.setSessionCookie(res, session.sid, Math.floor(sessionTimeoutMs / 1000));
 
     // Generate CSRF token bound to sid (hash sid for identifier privacy)

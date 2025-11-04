@@ -8,7 +8,8 @@
 import logger from "../config/logger.js";
 import { User } from "../models/index.js";
 import { COOKIE_NAMES } from "../config/cookies.js";
-import { getSessionBySid } from "../services/sessionStore.js";
+import { getSessionBySid, touchSession } from "../services/sessionStore.js";
+import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
 
 type AuthenticatedRequest = any & {
   user?: any;
@@ -72,6 +73,18 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
       return next(new Error("Session invalidated"));
     }
 
+    if (Date.now() >= session.absoluteExpiresAt) {
+      logger.warn(`[Socket Auth] Session expired for user ${session.userId}`);
+      return next(new Error("Session expired"));
+    }
+
+    const sessionConfig = getSessionConfig(session.role, session.rememberMe);
+    const lastActivityAt = new Date(session.lastActivity);
+    if (SessionTimeoutManager.isSessionInactive(lastActivityAt, sessionConfig)) {
+      logger.warn(`[Socket Auth] Session inactive timeout exceeded for user ${session.userId}`);
+      return next(new Error("Session inactive timeout exceeded"));
+    }
+
     const user = await User.findByPk(session.userId);
     if (!user) {
       logger.warn(`[Socket Auth] User not found: ${session.userId}`);
@@ -84,6 +97,15 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
     }
 
     // Single-session enforced server-side; if session exists, accept
+
+    try {
+      await touchSession(String(session.sid), user.role);
+    } catch (error: any) {
+      logger.warn("[Socket Auth] Failed to refresh session activity", {
+        userId: user.id,
+        error: error?.message,
+      });
+    }
 
     // Attach user data to request for later use
     req.userId = user.id;

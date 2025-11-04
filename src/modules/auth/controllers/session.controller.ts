@@ -101,6 +101,7 @@ export const getSession = async (req: Request, res: Response) => {
       lastActivity: session.lastActivity,
       sessionTimeout: sessionConfig.sessionTimeout,
       absoluteTimeout: sessionConfig.absoluteTimeout,
+      rememberMe: Boolean(session.rememberMe),
     };
 
     // CRITICAL FIX: Update lastActivity to prevent inactivity timeout
@@ -108,7 +109,7 @@ export const getSession = async (req: Request, res: Response) => {
 
     // CRITICAL FIX: Slide session cookie expiration
     try {
-      const { sessionTimeoutMs } = getSessionTTLs(userData.role);
+      const { sessionTimeoutMs } = getSessionTTLs(userData.role, Boolean(session.rememberMe));
       CookieManager.setSessionCookie(res, String(sid), Math.floor(sessionTimeoutMs / 1000));
     } catch (e) {
       logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
