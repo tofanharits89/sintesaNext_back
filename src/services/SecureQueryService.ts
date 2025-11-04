@@ -1,5 +1,7 @@
 import { QueryTypes } from "sequelize";
 
+const TKD_SCHEMA = process.env.TKD_SCHEMA || "tkd";
+
 export interface SecureQueryOptions {
   limit?: number;
   offset?: number;
@@ -39,7 +41,7 @@ export class SecureQueryService {
   private static readonly ALLOWED_TABLES = [
     'v3_next.*',
     'monev2025.*',
-    'tkd25.*',
+    `${TKD_SCHEMA}.*`,
   ];
 
   /**
