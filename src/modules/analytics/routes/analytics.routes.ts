@@ -6,7 +6,7 @@ import {
   getTopMenuUsage,
 } from '../controllers/analytics.controller.js';
 import { authenticate } from '../../../middleware/auth.js';
-import { requireRole } from '../../../middleware/authorize.js';
+import { requireRoleHierarchy } from '../../../middleware/auth.js';
 
 const router = express.Router();
 
@@ -18,7 +18,7 @@ const router = express.Router();
 router.get(
   "/login-stats/weekly",
   authenticate,
-  requireRole("co_admin"),
+  requireRoleHierarchy("co_admin"),
   getWeeklyLoginStats,
 );
 
@@ -37,7 +37,7 @@ router.post("/menu-usage", authenticate, recordMenuUsage);
 router.get(
   "/menu-usage/top",
   authenticate,
-  requireRole("co_admin"),
+  requireRoleHierarchy("co_admin"),
   getTopMenuUsage,
 );
 
@@ -46,7 +46,7 @@ router.get(
  * @desc Get detailed login history with pagination
  * @access Private (co_admin and super_admin - hierarchical)
  */
-router.get("/login-history", authenticate, requireRole("co_admin"), getLoginHistory);
+router.get("/login-history", authenticate, requireRoleHierarchy("co_admin"), getLoginHistory);
 
 export default router;
 

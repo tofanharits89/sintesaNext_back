@@ -12,6 +12,18 @@ const router = express.Router();
 // Apply authentication middleware to all routes
 router.use(authenticate);
 
+// Temporary debug endpoint
+router.get("/debug/user", (req: any, res: any) => {
+  res.json({
+    success: true,
+    user: req.user,
+    userRole: req.user?.role,
+    userId: req.user?.id,
+    kdkanwil: req.user?.kdkanwil,
+    kdkppn: req.user?.kdkppn,
+  });
+});
+
 /**
  * @route GET /api/v1/carisatker
  * @desc Get all carisatker with optional search

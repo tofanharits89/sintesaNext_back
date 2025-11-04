@@ -106,9 +106,11 @@ export const getSession = async (req: Request, res: Response) => {
     };
 
     // CRITICAL FIX: Update lastActivity to prevent inactivity timeout
+    // Note: touchSession() updates Redis cache but does NOT set cookie
     await touchSession(String(sid), userData.role);
 
-    // CRITICAL FIX: Slide session cookie expiration
+    // CRITICAL FIX: Slide session cookie expiration to match Redis TTL
+    // This ensures the browser cookie expiration aligns with server-side session
     try {
       const { sessionTimeoutMs } = getSessionTTLs(userData.role, Boolean(session.rememberMe));
       CookieManager.setSessionCookie(res, String(sid), Math.floor(sessionTimeoutMs / 1000));

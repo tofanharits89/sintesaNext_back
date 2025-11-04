@@ -100,10 +100,11 @@ export const login = async (req: Request, res: Response) => {
     CookieManager.setSessionCookie(res, session.sid, Math.floor(sessionTimeoutMs / 1000));
 
     // Generate CSRF token bound to sid (hash sid for identifier privacy)
+    let csrfToken = null;
     try {
       const sidHash = crypto.createHash('sha256').update(session.sid).digest('hex');
-      const token = await createSessionCSRFToken({ key: `sid:${sidHash}`, type: 'sid', value: sidHash });
-      CookieManager.setCSRFToken(res, token);
+      csrfToken = await createSessionCSRFToken({ key: `sid:${sidHash}`, type: 'sid', value: sidHash });
+      CookieManager.setCSRFToken(res, csrfToken);
       CookieManager.clearCSRFSession(res);
     } catch (e) {
       logger.warn(`[LOGIN] CSRF init failed: ${(e as Error).message}`);
@@ -118,7 +119,12 @@ export const login = async (req: Request, res: Response) => {
     // Use standardized user response format
     const userResponse = createUserResponse(user);
 
-    return sendSuccess(res, { user: userResponse }, "Login successful");
+    // Return CSRF token in both header and response body for backward compatibility
+    if (csrfToken) {
+      res.set('X-CSRF-Token', csrfToken);
+    }
+
+    return sendSuccess(res, { user: userResponse, csrfToken }, "Login successful");
   } catch (error: any) {
     if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;

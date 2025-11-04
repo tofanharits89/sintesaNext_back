@@ -66,40 +66,6 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
-export const optionalAuthenticate = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const sid = req.cookies?.[COOKIE_NAMES.SID];
-    if (!sid) { req.user = null as any; return next(); }
-    const session = await getSessionBySid(sid);
-    if (!session || Date.now() >= session.absoluteExpiresAt) {
-      req.user = null as any; return next();
-    }
-
-    // Enforce inactivity timeout before sliding (optional auth just drops user on inactivity)
-    {
-      const cfg = getSessionConfig(session.role, session.rememberMe);
-      const lastActivityAt = new Date(session.lastActivity);
-      if (SessionTimeoutManager.isSessionInactive(lastActivityAt, cfg)) {
-        req.user = null as any; return next();
-      }
-    }
-
-    const user = await User.findByPk(session.userId);
-    if (!user || user.status !== 'active') { req.user = null as any; return next(); }
-
-    // Use standardized user context
-    req.user = createUserContext(user);
-    await touchSession(sid, user.role);
-    try {
-      const { sessionTimeoutMs } = getSessionTTLs(user.role, Boolean(session.rememberMe));
-      CookieManager.setSessionCookie(_res, sid, Math.floor(sessionTimeoutMs / 1000));
-    } catch {}
-    next();
-  } catch {
-    req.user = null as any; next();
-  }
-};
-
 // No special processing on logout path in new model
 // Removed: logoutAuthenticate stub (logout is CSRF-protected and does not need special auth bypass)
 
@@ -180,8 +146,11 @@ export const requireAdminRBAC = (moduleName: ModuleName, action: string) => {
 
 /**
  * Internal helper for role hierarchy checks (for backward compatibility)
+ *
+ * @deprecated This is for backward compatibility only. For new code, use RBAC
+ * permissions via requireRole(moduleName, action) instead.
  */
-const requireRoleHierarchy = (requiredRole: Role | string) => {
+export const requireRoleHierarchy = (requiredRole: Role | string) => {
   return (req: Request, res: Response, next: NextFunction): void => {
     const user = req.user;
 
@@ -205,9 +174,9 @@ const requireRoleHierarchy = (requiredRole: Role | string) => {
 
 export default {
   authenticate,
-  optionalAuthenticate,
   requireRole,
   requireAdmin,
   requireSuperAdmin,
   requireAdminRBAC,
+  requireRoleHierarchy,
 };
