@@ -1,1 +1,0 @@
-// Legacy auth.controller.ts removed - use simplified controllers instead

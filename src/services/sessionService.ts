@@ -24,7 +24,7 @@ export class SessionService {
     }
   }
 
-  // Legacy token verifier stub (JWT removed). Always invalid.
+  // Legacy token verifier stub (sessions use cookies). Always invalid.
   static async verifyAuthToken(_token: string): Promise<{ valid: boolean; payload?: any }> {
     return { valid: false };
   }

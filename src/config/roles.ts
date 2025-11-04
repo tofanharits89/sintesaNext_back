@@ -1,6 +1,8 @@
-// Role-Based Access Control utilities (TypeScript)
+/**
+ * Centralized Role Configuration
+ * Single source of truth for roles, permissions, and hierarchy
+ */
 
-// Types kept minimal to avoid friction; behavior preserved 1:1
 export type Role =
   | "super_admin"
   | "co_admin"
@@ -13,7 +15,17 @@ export type ModuleName = "users" | "profile" | "dashboard" | "settings" | "messa
 export type PermissionMap = Record<string, boolean>;
 export type RolePermissions = Record<ModuleName, PermissionMap>;
 
-// Define permissions for each role (compacted formatting to keep file concise)
+// Define role hierarchy (for role-based access control)
+export const ROLE_HIERARCHY: Record<Role, number> = {
+  super_admin: 5,
+  co_admin: 4,
+  kantor_pusat: 3,
+  kanwil_djpb: 2,
+  kppn: 1,
+  lainnya: 0,
+};
+
+// Define permissions for each role
 export const PERMISSIONS: Record<Role, RolePermissions> = {
   super_admin: {
     users: { view: true, create: true, edit: true, delete: true, editRole: true, editLocation: true },
@@ -70,7 +82,7 @@ export const PERMISSIONS: Record<Role, RolePermissions> = {
  */
 export const hasPermission = (userRole: Role | string, module: ModuleName | string, action: string): boolean => {
   if (!userRole || !module || !action) return false;
-  const rolePermissions = (PERMISSIONS as any)[userRole];
+  const rolePermissions = PERMISSIONS[userRole as Role];
   if (!rolePermissions) return false;
   const modulePermissions = rolePermissions[module as ModuleName] as PermissionMap | undefined;
   if (!modulePermissions) return false;
@@ -78,48 +90,16 @@ export const hasPermission = (userRole: Role | string, module: ModuleName | stri
 };
 
 /**
- * Check if user can access user management
- */
-export const canAccessUserManagement = (userRole: Role | string): boolean => {
-  return hasPermission(userRole, "users", "view");
-};
-
-/**
- * Check if user can edit roles and locations
- */
-export const canEditRoleAndLocation = (userRole: Role | string): boolean => {
-  return hasPermission(userRole, "profile", "editRole") && hasPermission(userRole, "profile", "editLocation");
-};
-
-/**
- * Check if user can manage other users
- */
-export const canManageUsers = (userRole: Role | string): boolean => {
-  return (
-    hasPermission(userRole, "users", "create") ||
-    hasPermission(userRole, "users", "edit") ||
-    hasPermission(userRole, "users", "delete")
-  );
-};
-
-/**
- * Check if user can access settings
- */
-export const canAccessSettings = (userRole: Role | string): boolean => {
-  return hasPermission(userRole, "settings", "view");
-};
-
-/**
- * Get role display name with code
+ * Get role display name
  */
 export const getRoleDisplayName = (role: Role | string): string => {
   const roleNames: Record<string, string> = {
-    super_admin: "Super Admin (X)",
-    co_admin: "Co-Admin (0)",
-    kantor_pusat: "Kantor Pusat (1)",
-    kanwil_djpb: "Kanwil DJPb (2)",
-    kppn: "KPPN (3)",
-    lainnya: "User Lainnya (4)",
+    super_admin: "Super Admin",
+    co_admin: "Co-Admin",
+    kantor_pusat: "Kantor Pusat",
+    kanwil_djpb: "Kanwil DJPb",
+    kppn: "KPPN",
+    lainnya: "User Lainnya",
   };
   return roleNames[role] || (role as string);
 };
@@ -129,12 +109,11 @@ export const getRoleDisplayName = (role: Role | string): string => {
  */
 export const getAllRoles = (): Array<{ value: Role; label: string }> => {
   return [
-    { value: "super_admin", label: "Super Admin (X)" },
-    { value: "co_admin", label: "Co-Admin (0)" },
-    { value: "kantor_pusat", label: "Kantor Pusat (1)" },
-    { value: "kanwil_djpb", label: "Kanwil DJPb (2)" },
-    { value: "kppn", label: "KPPN (3)" },
-    { value: "lainnya", label: "User Lainnya (4)" },
+    { value: "super_admin", label: "Super Admin" },
+    { value: "co_admin", label: "Co-Admin" },
+    { value: "kantor_pusat", label: "Kantor Pusat" },
+    { value: "kanwil_djpb", label: "Kanwil DJPb" },
+    { value: "kppn", label: "KPPN" },
+    { value: "lainnya", label: "User Lainnya" },
   ];
 };
-

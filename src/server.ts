@@ -81,7 +81,7 @@ const app = createApp(
   },
   // beforeSecurity: No session middleware needed - using database-only sessions
   (app) => {
-    // Session validation is now handled by JWT middleware and database checks
+    // Session validation is now handled by session middleware and database checks
   },
   // append: apply CSP
   (app) => {

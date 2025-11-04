@@ -5,6 +5,8 @@ import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
 import { getSessionBySid, touchSession, getSessionTTLs } from "../services/sessionStore.js";
 import { User } from "../models/index.js";
 import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
+import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap, ROLE_HIERARCHY } from "../config/roles.js";
+import { createUserContext } from "../utils/userContext.js";
 
 /**
  * Single-session authentication (sid cookie)
@@ -44,20 +46,8 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       throw new AuthenticationError("User not found or inactive");
     }
 
-    // Use consistent user object structure
-    req.user = {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      status: user.status,
-      kdkanwil: user.kd_kanwil,
-      kdkppn: user.kd_kppn,
-      nmkanwil: user.nm_kanwil,
-      nmkppn: user.nm_kppn,
-      limitKodeBA: user.limit_kode_ba,
-    };
+    // Use standardized user context
+    req.user = createUserContext(user);
 
     // sliding window (only after passing inactivity check)
     await touchSession(sid, user.role);
@@ -97,20 +87,8 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'active') { req.user = null as any; return next(); }
 
-    // Use consistent user object structure
-    req.user = {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      status: user.status,
-      kdkanwil: user.kd_kanwil,
-      kdkppn: user.kd_kppn,
-      nmkanwil: user.nm_kanwil,
-      nmkppn: user.nm_kppn,
-      limitKodeBA: user.limit_kode_ba,
-    };
+    // Use standardized user context
+    req.user = createUserContext(user);
     await touchSession(sid, user.role);
     try {
       const { sessionTimeoutMs } = getSessionTTLs(user.role, Boolean(session.rememberMe));
@@ -126,9 +104,10 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
 // Removed: logoutAuthenticate stub (logout is CSRF-protected and does not need special auth bypass)
 
 /**
- * Role-based access control middleware - unchanged for compatibility
+ * Role-based access control middleware using RBAC
+ * Checks if user has permission for a specific module and action
  */
-export const requireRole = (requiredRole: string) => {
+export const requireRole = (moduleName: ModuleName, action: string) => {
   return (req: Request, res: Response, next: NextFunction): void => {
     const user = req.user;
 
@@ -136,19 +115,10 @@ export const requireRole = (requiredRole: string) => {
       return next(new AuthenticationError("Authentication required"));
     }
 
-    const roleHierarchy = {
-      super_admin: 5,
-      co_admin: 4,
-      kantor_pusat: 3,
-      kanwil_djpb: 2,
-      kppn: 1,
-      lainnya: 0,
-    };
-
-    const userLevel = roleHierarchy[user.role as keyof typeof roleHierarchy] || 0;
-    const requiredLevel = roleHierarchy[requiredRole as keyof typeof roleHierarchy] || 0;
-
-    if (userLevel < requiredLevel) {
+    if (!hasPermission(user.role, moduleName, action)) {
+      logger.warn(
+        `Access denied for user ${user.username} (${user.role}) to ${moduleName}:${action}`,
+      );
       return next(new AuthenticationError("Insufficient permissions"));
     }
 
@@ -158,13 +128,80 @@ export const requireRole = (requiredRole: string) => {
 
 /**
  * Require admin role middleware
+ * Checks for co_admin or super_admin role (backward compatible)
  */
-export const requireAdmin = requireRole("co_admin");
+export const requireAdmin = (req: Request, res: Response, next: NextFunction): void => {
+  const user = req.user;
+
+  if (!user) {
+    return next(new AuthenticationError("Authentication required"));
+  }
+
+  // Allow super_admin and co_admin
+  if (user.role === "super_admin" || user.role === "co_admin") {
+    return next();
+  }
+
+  logger.warn(
+    `Access denied for user ${user.username} (${user.role}). Required role: co_admin or super_admin`,
+  );
+  return next(new AuthenticationError("Insufficient permissions - admin role required"));
+};
 
 /**
  * Require super admin role middleware
+ * Checks specifically for super_admin role
  */
-export const requireSuperAdmin = requireRole("super_admin");
+export const requireSuperAdmin = (req: Request, res: Response, next: NextFunction): void => {
+  const user = req.user;
+
+  if (!user) {
+    return next(new AuthenticationError("Authentication required"));
+  }
+
+  // Check for super_admin role specifically
+  if (user.role !== "super_admin") {
+    logger.warn(
+      `Access denied for user ${user.username} (${user.role}). Required role: super_admin`,
+    );
+    return next(new AuthenticationError("Insufficient permissions - super admin required"));
+  }
+
+  next();
+};
+
+/**
+ * Alternative admin check using RBAC (for new code)
+ * Usage: requireAdminRBAC("users", "edit")
+ */
+export const requireAdminRBAC = (moduleName: ModuleName, action: string) => {
+  return requireRole(moduleName, action);
+};
+
+/**
+ * Internal helper for role hierarchy checks (for backward compatibility)
+ */
+const requireRoleHierarchy = (requiredRole: Role | string) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const user = req.user;
+
+    if (!user) {
+      return next(new AuthenticationError("Authentication required"));
+    }
+
+    const userLevel = ROLE_HIERARCHY[user.role as Role] || 0;
+    const requiredLevel = ROLE_HIERARCHY[requiredRole as Role] || 0;
+
+    if (userLevel < requiredLevel) {
+      logger.warn(
+        `Access denied for user ${user.username} (${user.role}). Required role: ${requiredRole}`,
+      );
+      return next(new AuthenticationError("Insufficient permissions"));
+    }
+
+    next();
+  };
+};
 
 export default {
   authenticate,
@@ -172,4 +209,5 @@ export default {
   requireRole,
   requireAdmin,
   requireSuperAdmin,
+  requireAdminRBAC,
 };
