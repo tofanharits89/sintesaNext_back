@@ -16,15 +16,6 @@ console.log('⚠️  NEVER commit .env.production to git!');
 console.log('⚠️  Store these secrets in a secure password manager\n');
 console.log('=' .repeat(80));
 
-// Generate JWT Secret (128 characters)
-const jwtSecret = crypto.randomBytes(64).toString('hex');
-console.log('\n# JWT Configuration');
-console.log(`JWT_SECRET=${jwtSecret}`);
-
-// Generate JWT Refresh Secret (128 characters, different from JWT_SECRET)
-const jwtRefreshSecret = crypto.randomBytes(64).toString('hex');
-console.log(`JWT_REFRESH_SECRET=${jwtRefreshSecret}`);
-
 // Generate Session Secret (128 characters)
 const sessionSecret = crypto.randomBytes(64).toString('hex');
 console.log('\n# Session Configuration');

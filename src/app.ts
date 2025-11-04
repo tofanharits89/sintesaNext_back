@@ -9,7 +9,6 @@ import errorHandler, {
   notFoundHandler,
   csrfErrorHandler,
   rateLimitErrorHandler,
-  jwtErrorHandler,
   fileUploadErrorHandler,
 } from "./middleware/errorHandler.js";
 
@@ -190,7 +189,6 @@ function createApp(
   // Specific error handlers (order matters)
   app.use(csrfErrorHandler);
   app.use(rateLimitErrorHandler);
-  app.use(jwtErrorHandler);
   app.use(fileUploadErrorHandler);
 
   // 404 handler - must come before global error handler

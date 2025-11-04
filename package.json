@@ -1,7 +1,7 @@
 {
   "name": "sintesa-backend",
   "version": "1.0.0",
-  "description": "Backend for Sintesa Finance Dashboard with JWT authentication, Winston logging, and Socket.IO",
+  "description": "Backend for Sintesa Finance Dashboard with secure session authentication, Winston logging, and Socket.IO",
   "main": "dist/server.js",
   "type": "module",
   "scripts": {
@@ -50,7 +50,7 @@
   },
   "keywords": [
     "express",
-    "jwt",
+    "session",
     "socketio",
     "winston",
     "authentication"
@@ -75,7 +75,6 @@
     "helmet": "^8.1.0",
     "ioredis": "^5.8.2",
     "isomorphic-dompurify": "^2.31.0",
-    "jsonwebtoken": "9.0.2",
     "morgan": "^1.10.1",
     "multer": "^2.0.2",
     "mysql2": "^3.15.2",
@@ -108,7 +107,6 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.5",
     "@types/express-session": "^1.18.2",
-    "@types/jsonwebtoken": "^9.0.10",
     "@types/morgan": "^1.9.10",
     "@types/multer": "^2.0.0",
     "@types/node": "^22.19.0",
