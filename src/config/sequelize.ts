@@ -37,8 +37,12 @@ if (process.env.NODE_ENV === "test") {
       tcp_keepalives_idle: 600,
       tcp_keepalives_interval: 30,
       tcp_keepalives_count: 3,
-      // Enable SSL in production
-      ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false,
+      // SSL configuration (check DB_SSL env var or default to production setting)
+      ssl: process.env.DB_SSL === "true"
+        ? { rejectUnauthorized: false }
+        : (process.env.DB_SSL === "false"
+          ? false
+          : (process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false)),
     },
   };
 
