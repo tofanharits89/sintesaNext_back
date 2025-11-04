@@ -13,6 +13,7 @@ import { destroySessionBySid, getSessionBySid, touchSession, getSessionTTLs } fr
 import { SessionTimeoutManager, getSessionConfig } from "../../../config/sessionConfig.js";
 import { User } from "../../../models/index.js";
 import { createUserResponse } from "../../../utils/authResponses.js";
+import { createUserContext } from "../../../utils/userContext.js";
 import crypto from "crypto";
 
 /**

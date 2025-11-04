@@ -11,7 +11,7 @@ import { createHash } from "crypto";
  * Generate SHA-256 hash of authentication token
  * Used for session tracking and validation
  * 
- * @param token - JWT access token or refresh token
+ * @param token - Session token
  * @returns SHA-256 hash in hexadecimal format
  */
 export function hashToken(token: string): string {

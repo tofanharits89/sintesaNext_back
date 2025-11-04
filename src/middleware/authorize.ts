@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { hasPermission } from "../utils/rbac.js";
+import { hasPermission, type ModuleName, type Role, PERMISSIONS, ROLE_HIERARCHY } from "../config/roles.js";
 import logger from "../config/logger.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 
@@ -42,6 +42,8 @@ export const authorize = (moduleName: string, action: string) => {
 /**
  * Check if user has required role or higher (hierarchical)
  * Note: This uses hierarchical checking - higher roles have access to lower role endpoints
+ *
+ * @deprecated Use RBAC permissions via hasPermission() instead
  */
 export const requireRole = (requiredRole: string) => {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -51,19 +53,10 @@ export const requireRole = (requiredRole: string) => {
         return next(new AuthenticationError("Authentication required"));
       }
 
-      // Define role hierarchy
-      const roleHierarchy = {
-        super_admin: 5,
-        co_admin: 4,
-        kantor_pusat: 3,
-        kanwil_djpb: 2,
-        kppn: 1,
-        lainnya: 0,
-      };
+      const userLevel = ROLE_HIERARCHY[req.user.role as Role] || 0;
+      const requiredLevel = ROLE_HIERARCHY[requiredRole as Role] || 0;
 
-      const userLevel = roleHierarchy[req.user.role as keyof typeof roleHierarchy] || 0;
-      const requiredLevel = roleHierarchy[requiredRole as keyof typeof roleHierarchy] || 0;
-
+      // Hierarchical check: user must have level >= required level
       if (userLevel < requiredLevel) {
         logger.warn(
           `Access denied for user ${req.user.username} (${req.user.role}). Required role: ${requiredRole}`,

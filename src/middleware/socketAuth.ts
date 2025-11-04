@@ -10,6 +10,7 @@ import { User } from "../models/index.js";
 import { COOKIE_NAMES } from "../config/cookies.js";
 import { getSessionBySid, touchSession } from "../services/sessionStore.js";
 import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
+import { createUserContext } from "../utils/userContext.js";
 
 type AuthenticatedRequest = any & {
   user?: any;
@@ -57,7 +58,7 @@ function extractSid(req: any): string | null {
 
 /**
  * Unified authentication middleware for Socket.IO
- * Combines JWT verification and user validation in a single pass
+ * Combines session verification and user validation in a single pass
  */
 async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: any) {
   try {
@@ -109,17 +110,7 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
 
     // Attach user data to request for later use
     req.userId = user.id;
-    req.user = {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      role: user.role,
-      kd_kanwil: user.kd_kanwil,
-      nm_kanwil: user.nm_kanwil,
-      kd_kppn: user.kd_kppn,
-      nm_kppn: user.nm_kppn,
-      status: user.status,
-    };
+    req.user = createUserContext(user);
 
     logger.debug(`[Socket Auth] Authentication successful for ${user.username} (${user.id})`);
     next();
@@ -129,12 +120,11 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
       errorType: error.name,
     });
 
-    // Handle JWT errors properly
+    // Handle session errors properly
     const isExpired =
       error.type === "EXPIRED" ||
-      error.message?.includes("expired") ||
-      error.name === "TokenExpiredError";
-    const errorMessage = isExpired ? "Token expired" : "Authentication failed";
+      error.message?.includes("expired");
+    const errorMessage = isExpired ? "Session expired" : "Authentication failed";
 
     return next(new Error(errorMessage));
   }
