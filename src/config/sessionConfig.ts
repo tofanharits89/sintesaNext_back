@@ -35,8 +35,17 @@ export function getSessionConfig(userRole: string, rememberMe = false): SessionC
 
   // Remember me extends the session timeout by 2 hours
   if (rememberMe) {
-    config.sessionTimeout += 2 * 60 * 60 * 1000; // Add 2 hours
-    config.absoluteTimeout = Math.max(config.absoluteTimeout, 24 * 60 * 60 * 1000); // At least 24h
+    const rememberMeSessionBonusMs = 2 * 60 * 60 * 1000;
+    const rememberMeAbsoluteFloorMs = 24 * 60 * 60 * 1000;
+
+    config.sessionTimeout += rememberMeSessionBonusMs;
+    config.absoluteTimeout = Math.max(config.absoluteTimeout, rememberMeAbsoluteFloorMs);
+
+    // Ensure Redis keeps the session longer than the absolute timeout
+    const minimumRedisTtl = config.absoluteTimeout + rememberMeSessionBonusMs;
+    if (config.redisTTL < minimumRedisTtl) {
+      config.redisTTL = minimumRedisTtl;
+    }
   }
 
   // Admin users get standard timeouts (already secure enough)

@@ -64,7 +64,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
 
     // Best practice: slide the cookie Max-Age alongside Redis TTL so the browser keeps the session while active
     try {
-      const { sessionTimeoutMs } = getSessionTTLs(user.role);
+      const { sessionTimeoutMs } = getSessionTTLs(user.role, Boolean(session.rememberMe));
       CookieManager.setSessionCookie(res, sid, Math.floor(sessionTimeoutMs / 1000));
     } catch (e) {
       logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
@@ -113,7 +113,7 @@ export const optionalAuthenticate = async (req: Request, _res: Response, next: N
     };
     await touchSession(sid, user.role);
     try {
-      const { sessionTimeoutMs } = getSessionTTLs(user.role);
+      const { sessionTimeoutMs } = getSessionTTLs(user.role, Boolean(session.rememberMe));
       CookieManager.setSessionCookie(_res, sid, Math.floor(sessionTimeoutMs / 1000));
     } catch {}
     next();
