@@ -39,7 +39,7 @@ describe("Cookie Manager - Domain Clearing", () => {
     it("should clear cookie without domain in development", () => {
       const res = createMockResponse();
 
-      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.ACCESS, {
+      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.SID, {
         httpOnly: true,
         secure: false,
         sameSite: "lax",
@@ -49,7 +49,7 @@ describe("Cookie Manager - Domain Clearing", () => {
       const cleared = res.getClearedCookies();
       // In development, clears: no domain, localhost, 127.0.0.1
       expect(cleared).toHaveLength(3);
-      expect(cleared[0].name).toBe(COOKIE_NAMES.ACCESS);
+      expect(cleared[0].name).toBe(COOKIE_NAMES.SID);
       expect(cleared[0].options.domain).toBeUndefined();
     });
 
@@ -57,7 +57,7 @@ describe("Cookie Manager - Domain Clearing", () => {
       process.env.COOKIE_DOMAIN = "example.com";
       const res = createMockResponse();
 
-      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.ACCESS, {
+      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.SID, {
         httpOnly: true,
         secure: false,
         sameSite: "lax",
@@ -67,18 +67,18 @@ describe("Cookie Manager - Domain Clearing", () => {
       const cleared = res.getClearedCookies();
       // Should clear: no domain, example.com, .example.com, localhost, 127.0.0.1
       expect(cleared).toHaveLength(5);
-      expect(cleared[0].name).toBe(COOKIE_NAMES.ACCESS);
-      expect(cleared[1].name).toBe(COOKIE_NAMES.ACCESS);
-      expect(cleared[2].name).toBe(COOKIE_NAMES.ACCESS);
-      expect(cleared[3].name).toBe(COOKIE_NAMES.ACCESS);
-      expect(cleared[4].name).toBe(COOKIE_NAMES.ACCESS);
+      expect(cleared[0].name).toBe(COOKIE_NAMES.SID);
+      expect(cleared[1].name).toBe(COOKIE_NAMES.SID);
+      expect(cleared[2].name).toBe(COOKIE_NAMES.SID);
+      expect(cleared[3].name).toBe(COOKIE_NAMES.SID);
+      expect(cleared[4].name).toBe(COOKIE_NAMES.SID);
     });
 
     it("should handle localhost specially in development", () => {
       process.env.NODE_ENV = "development";
       const res = createMockResponse();
 
-      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.ACCESS, {
+      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.SID, {
         httpOnly: true,
         secure: false,
         sameSite: "lax",
@@ -100,7 +100,7 @@ describe("Cookie Manager - Domain Clearing", () => {
       process.env.COOKIE_DOMAIN = "app.example.com";
       const res = createMockResponse();
 
-      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.ACCESS, {
+      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.SID, {
         httpOnly: true,
         secure: true,
         sameSite: "strict",
@@ -128,7 +128,7 @@ describe("Cookie Manager - Domain Clearing", () => {
       process.env.COOKIE_DOMAIN = ".example.com";
       const res = createMockResponse();
 
-      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.ACCESS, {
+      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.SID, {
         httpOnly: true,
         secure: false,
         sameSite: "lax",
@@ -167,16 +167,14 @@ describe("Cookie Manager - Domain Clearing", () => {
 
       const cleared = res.getClearedCookies();
 
-      // Should clear all 4 cookies: ACCESS, REFRESH, CSRF, CSRF_SESSION
-      expect(cleared.length).toBeGreaterThanOrEqual(12); // At least 3 clears per cookie
+      // Should clear session and CSRF cookies across domains
+      expect(cleared.length).toBeGreaterThanOrEqual(9); // ~3 clears per cookie
 
-      const accessClears = cleared.filter(c => c.name === COOKIE_NAMES.ACCESS);
-      const refreshClears = cleared.filter(c => c.name === COOKIE_NAMES.REFRESH);
+      const sessionClears = cleared.filter(c => c.name === COOKIE_NAMES.SID);
       const csrfClears = cleared.filter(c => c.name === COOKIE_NAMES.CSRF);
       const csrfSessionClears = cleared.filter(c => c.name === COOKIE_NAMES.CSRF_SESSION);
 
-      expect(accessClears.length).toBeGreaterThan(0);
-      expect(refreshClears.length).toBeGreaterThan(0);
+      expect(sessionClears.length).toBeGreaterThan(0);
       expect(csrfClears.length).toBeGreaterThan(0);
       expect(csrfSessionClears.length).toBeGreaterThan(0);
     });
@@ -196,20 +194,15 @@ describe("Cookie Manager - Domain Clearing", () => {
       });
     });
 
-    it("should use correct httpOnly setting for access/refresh cookies", () => {
+    it("should use correct httpOnly setting for session cookie", () => {
       const res = createMockResponse();
 
       CookieManager.clearAuthCookies(res);
 
       const cleared = res.getClearedCookies();
-      const accessClears = cleared.filter(c => c.name === COOKIE_NAMES.ACCESS);
-      const refreshClears = cleared.filter(c => c.name === COOKIE_NAMES.REFRESH);
+      const sessionClears = cleared.filter(c => c.name === COOKIE_NAMES.SID);
 
-      // Access and refresh cookies should be httpOnly
-      accessClears.forEach(clear => {
-        expect(clear.options.httpOnly).toBe(true);
-      });
-      refreshClears.forEach(clear => {
+      sessionClears.forEach(clear => {
         expect(clear.options.httpOnly).toBe(true);
       });
     });
@@ -256,7 +249,7 @@ describe("Cookie Manager - Domain Clearing", () => {
       process.env.HOSTNAME = "localhost";
       const res = createMockResponse();
 
-      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.ACCESS, {
+      CookieManager.clearCookieWithDomains(res, COOKIE_NAMES.SID, {
         httpOnly: true,
         secure: false,
         sameSite: "lax",

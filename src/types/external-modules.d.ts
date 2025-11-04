@@ -1,39 +1,9 @@
 // Ambient module declarations to ease TypeScript migration without behavior changes
 
-// JWT utilities
-declare module "../utils/jwt.js" {
-  export interface JWTUser {
-    id: string | number;
-    username?: string;
-    role?: string;
-    [k: string]: any;
-  }
-  export interface VerifyAccessTokenResult {
-    valid: boolean;
-    user?: JWTUser;
-    userId?: string | number;
-    payload?: any;
-    type?: string;
-    error?: string;
-    source?: string;
-    details?: any;
-    [k: string]: any;
-  }
-  export type VerifyRefreshTokenResult = VerifyAccessTokenResult;
-  export function verifyAccessToken(token: string): Promise<VerifyAccessTokenResult>;
-  export function verifyRefreshToken(token: string): Promise<VerifyRefreshTokenResult>;
-  export function generateAccessToken(payload: any): Promise<{ token: string; payload?: any }>;
-  export function generateRefreshToken(payload: any): Promise<{ token: string; payload?: any }>;
-}
-
 // Token utilities
 declare module "../utils/tokenHash.js" {
   export function hashToken(token: string): string;
   export function sha256Hex(input: string): string; // Backward compatibility alias
-}
-
-declare module "../utils/tokenExtractor.js" {
-  export function extractHttpToken(req: any): { token?: string; source?: string };
 }
 
 // Logger
