@@ -19,7 +19,7 @@ import logger from "./config/logger.js";
 import { config } from "./config/index.js";
 import { createApp } from "./app.js";
 import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
-import { testConnectionMonev2025 } from "./config/sequelizeMonev2025.js";
+import { testConnectionMonev2025 } from "./config/sequelizeMonev.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";

@@ -47,9 +47,9 @@ declare module "../config/sequelize.js" {
   const sequelize: any;
   export default sequelize;
 }
-declare module "../config/sequelizeMonev2025.js" {
-  const sequelizeMonev2025: any;
-  export default sequelizeMonev2025;
+declare module "../config/sequelizeMonev.js" {
+  const sequelizeMonev: any;
+  export default sequelizeMonev;
 }
 declare module "../config/sequelizeTKD25.js" {
   const sequelizeTKD25: any;

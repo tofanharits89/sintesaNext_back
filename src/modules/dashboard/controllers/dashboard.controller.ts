@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import logger from "../../../config/logger.js";
 import sequelize from "../../../config/sequelize.js";
-import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 import { cache } from "../../../services/cache.js";
 import {
@@ -336,7 +336,7 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
       ORDER BY a.kdfungsi ASC;
     `;
 
-    const results: any[] = await sequelizeMonev2025.query(sql, { type: QueryTypes.SELECT, replacements });
+    const results: any[] = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
 
     const items = results.map((r: any) => ({
       kode_fungsi: String((r as any).kode_fungsi),

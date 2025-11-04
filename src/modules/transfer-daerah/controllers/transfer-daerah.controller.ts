@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { QueryTypes } from "sequelize";
 import logger from '../../../config/logger.js';
-import sequelizeTKD25 from '../../../config/sequelizeTKD25.js';
+import sequelizeMonev from '../../../config/sequelizeMonev.js';
 import NodeCache from "node-cache";
 
 // Initialize cache with 5 minute default TTL
@@ -115,7 +115,7 @@ export const getDauTransaksi = async (
 
     logger.info("Executing DAU Transaksi query", { thang: Number.isFinite(thang) ? thang : undefined, kppn: kppn || undefined, kabkota: kabkota || undefined, bulan: Number.isFinite(bulan) ? bulan : undefined });
 
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements });
+    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error: any) {
@@ -177,7 +177,7 @@ export const createDauDetailTransaksi = async (
 
     logger.info("Creating DAU Detail Transaksi", replacements);
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -239,7 +239,7 @@ export const getDauRekapBulanan = async (
 
     logger.info("Executing DAU Rekap Bulanan query", { kdpemda, bulan });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda, bulan },
     });
@@ -297,7 +297,7 @@ export const getDauRekapByPemda = async (
 
     logger.info("Executing DAU Rekap by pemda query", { kdpemda });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda },
     });
@@ -336,7 +336,7 @@ export const getRefJenisOptions = async (
 
     logger.info("Executing ref jenis options query (tkd25.ref_kmk)");
 
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT });
+    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT });
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error: any) {
@@ -382,7 +382,7 @@ export const getRefKriteriaByJenis = async (
 
     logger.info("Executing reference kriteria by jenis query", { jenis });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { jenis },
     });
@@ -434,7 +434,7 @@ export const getRefDasarPemotonganByKriteria = async (
 
     logger.info("Executing reference dasar pemotongan by kriteria query", { kriteria });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kriteria },
     });
@@ -496,7 +496,7 @@ export const getKmkDauList = async (
 
     logger.info("Executing KMK DAU list query", { year });
 
-    const rows = await sequelizeTKD25.query(baseSql, {
+    const rows = await sequelizeMonev.query(baseSql, {
       type: QueryTypes.SELECT,
       replacements: year ? { year } : undefined,
     });
@@ -544,7 +544,7 @@ export const deleteKmkDau = async (
 
     logger.info("Executing delete KMK DAU query", { id });
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.DELETE,
       replacements: { id },
     });
@@ -611,7 +611,7 @@ export const createKmkDau = async (
 
     logger.info("Creating KMK DAU", replacements);
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -689,7 +689,7 @@ export const getDauPenundaanCabutByPemda = async (
 
     logger.info("Executing Penundaan & Pencabutan by pemda query", { kdpemda });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda },
     });
@@ -757,7 +757,7 @@ export const getKmkPenundaanList = async (
 
     logger.info("Executing KMK Penundaan list query", { no_kmk, thang: thang || undefined });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements,
     });
@@ -808,7 +808,7 @@ export const createKmkCabut = async (
 
     logger.info("Creating KMK Cabut", replacements);
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -859,7 +859,7 @@ export const getDasarPenundaanOptions = async (
 
     logger.info("Executing dasar penundaan options query");
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
     });
 
@@ -907,7 +907,7 @@ export const getDasarPencabutanOptions = async (
       ORDER BY a.id DESC
     `;
     
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT });
+    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT });
 
     cache.set(cacheKey, rows, 3600);
     return res.json({ success: true, data: rows });
@@ -958,7 +958,7 @@ export const getKppnByNoKmk = async (
 
     logger.info("Executing KPPN by no_kmk query", { no_kmk: kmk });
 
-    const rows = (await sequelizeTKD25.query(sql, {
+    const rows = (await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { no_kmk: kmk },
     })) as Row[];
@@ -1005,7 +1005,7 @@ export const getKabKotaByNoKmk = async (
 
     logger.info("Executing Kab/Kota by KPPN query", { kppn: kppnCode || undefined });
 
-    const rows = (await sequelizeTKD25.query(sql, {
+    const rows = (await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: kppnCode ? { kppn: kppnCode } : {},
     })) as Row[];
@@ -1077,7 +1077,7 @@ export const getKmkPotonganList = async (
 
     logger.info("Executing KMK Potongan list query", { no_kmk, thang });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { no_kmk, thang },
     });
@@ -1152,7 +1152,7 @@ export const getKmkPemotonganList = async (
 
     logger.info("Executing KMK Pemotongan query", { no_kmk, thang: thang || undefined });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements,
     });
@@ -1196,7 +1196,7 @@ export const deleteKmkPenundaan = async (
 
     logger.info("Executing delete KMK Penundaan query", { no_kmk, thang });
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.DELETE,
       replacements: { no_kmk, thang },
     });
@@ -1268,7 +1268,7 @@ export const getKmkPencabutanByNoKmk = async (
 
     logger.info("Executing KMK Pencabutan data query", { no_kmk });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { no_kmk },
     });
@@ -1313,7 +1313,7 @@ export const getRefKodeAkunOptions = async (
 
     logger.info("Executing reference kode akun options query", { kriteria });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kriteria },
     });
