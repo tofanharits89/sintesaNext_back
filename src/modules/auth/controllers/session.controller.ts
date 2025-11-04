@@ -9,9 +9,10 @@ import { AuthenticationError } from "../../../utils/standardErrors.js";
 import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { clearSessionCSRF } from "../../../utils/csrfUnified.js";
-import { destroySessionBySid, getSessionBySid } from "../../../services/sessionStore.js";
+import { destroySessionBySid, getSessionBySid, touchSession, getSessionTTLs } from "../../../services/sessionStore.js";
 import { SessionTimeoutManager, getSessionConfig } from "../../../config/sessionConfig.js";
 import { User } from "../../../models/index.js";
+import { createUserResponse } from "../../../utils/authResponses.js";
 import crypto from "crypto";
 
 /**
@@ -89,21 +90,8 @@ export const getSession = async (req: Request, res: Response) => {
       });
     }
 
-    // Build user response object
-    const userResponse = {
-      id: userData.id,
-      username: userData.username,
-      name: userData.name || userData.username,
-      email: userData.email || `${userData.username}@example.com`,
-      role: userData.role,
-      limitKodeBA: userData.limit_kode_ba,
-      kdkanwil: userData.kd_kanwil,
-      kdkppn: userData.kd_kppn,
-      nmkanwil: userData.nm_kanwil,
-      nmkppn: userData.nm_kppn,
-      status: userData.status,
-      createdAt: userData.createdAt,
-    };
+    // Use standardized user response format
+    const userResponse = createUserResponse(userData);
 
     // Build session response
     const sessionResponse = {
@@ -114,6 +102,17 @@ export const getSession = async (req: Request, res: Response) => {
       sessionTimeout: sessionConfig.sessionTimeout,
       absoluteTimeout: sessionConfig.absoluteTimeout,
     };
+
+    // CRITICAL FIX: Update lastActivity to prevent inactivity timeout
+    await touchSession(String(sid), userData.role);
+
+    // CRITICAL FIX: Slide session cookie expiration
+    try {
+      const { sessionTimeoutMs } = getSessionTTLs(userData.role);
+      CookieManager.setSessionCookie(res, String(sid), Math.floor(sessionTimeoutMs / 1000));
+    } catch (e) {
+      logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
+    }
 
     return sendSuccess(res, {
       ...sessionResponse,
@@ -162,6 +161,12 @@ export const validateSession = async (req: Request, res: Response) => {
     if (SessionTimeoutManager.isSessionInactive(lastActivityAt, sessionConfig)) {
       CookieManager.clearAuthCookies(res);
       return sendSuccess(res, { valid: false, reason: "Session inactive timeout exceeded" });
+    }
+
+    // CRITICAL FIX: Update lastActivity
+    const user = await User.findByPk(session.userId);
+    if (user) {
+      await touchSession(String(sid), user.role);
     }
 
     return sendSuccess(res, { valid: true });

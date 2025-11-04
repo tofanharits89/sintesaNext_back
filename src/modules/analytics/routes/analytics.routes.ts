@@ -13,12 +13,12 @@ const router = express.Router();
 /**
  * @route GET /api/analytics/login-stats/weekly
  * @desc Get weekly login statistics
- * @access Private (super_admin, co_admin only)
+ * @access Private (co_admin and super_admin - hierarchical)
  */
 router.get(
   "/login-stats/weekly",
   authenticate,
-  requireRole("super_admin", "co_admin"),
+  requireRole("co_admin"),
   getWeeklyLoginStats,
 );
 
@@ -32,21 +32,21 @@ router.post("/menu-usage", authenticate, recordMenuUsage);
 /**
  * @route GET /api/analytics/menu-usage/top
  * @desc Get top menu usage for a month
- * @access Private (super_admin, co_admin only)
+ * @access Private (co_admin and super_admin - hierarchical)
  */
 router.get(
   "/menu-usage/top",
   authenticate,
-  requireRole("super_admin", "co_admin"),
+  requireRole("co_admin"),
   getTopMenuUsage,
 );
 
 /**
  * @route GET /api/analytics/login-history
  * @desc Get detailed login history with pagination
- * @access Private (super_admin, co_admin only)
+ * @access Private (co_admin and super_admin - hierarchical)
  */
-router.get("/login-history", authenticate, requireRole("super_admin", "co_admin"), getLoginHistory);
+router.get("/login-history", authenticate, requireRole("co_admin"), getLoginHistory);
 
 export default router;
 
