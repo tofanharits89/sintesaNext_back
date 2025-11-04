@@ -9,6 +9,7 @@ import {
 import sequelize from "../config/sequelize.js";
 import { SecureQueryService } from "../services/SecureQueryService.js";
 import XLSX from "xlsx";
+import { ValidationError, NotFoundError, StandardError } from "../utils/standardErrors.js";
 
 const router = express.Router();
 
@@ -28,7 +29,7 @@ router.get("/status", async (req: any, res: any) => {
 // QR (optional, for UI to show QR when not authenticated)
 router.get("/qr", async (req: any, res: any) => {
   const qr = getLastQr();
-  if (!qr) return res.status(404).json({ success: false, error: "No QR available" });
+  if (!qr) throw new NotFoundError("No QR available");
   return res.json({ success: true, data: { qr } });
 });
 
@@ -70,12 +71,12 @@ router.post("/send", async (req: any, res: any) => {
   try {
     const { encryptedQuery, fileType = "csv", phone, reportParams, caption } = req.body || {};
 
-    // Input validation
+// Input validation
     if (!encryptedQuery) {
-      return res.status(400).json({ success: false, error: "encryptedQuery is required" });
+      throw new ValidationError("encryptedQuery is required", "encryptedQuery");
     }
     if (!phone) {
-      return res.status(400).json({ success: false, error: "phone is required" });
+      throw new ValidationError("phone is required", "phone");
     }
 
     // Decrypt and validate query
@@ -83,17 +84,17 @@ router.post("/send", async (req: any, res: any) => {
     try {
       const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
       rawSql = decodeURIComponent(decoded);
-    } catch {
-      return res.status(400).json({ success: false, error: "Invalid encryptedQuery format" });
+} catch {
+      throw new ValidationError("Invalid encryptedQuery format", "encryptedQuery");
     }
 
     // Additional input validation
     if (!rawSql || rawSql.trim().length === 0) {
-      return res.status(400).json({ success: false, error: "Query cannot be empty" });
+      throw new ValidationError("Query cannot be empty", "rawSql");
     }
 
     if (rawSql.length > 10000) { // Reasonable limit for query length
-      return res.status(400).json({ success: false, error: "Query too long" });
+      throw new ValidationError("Query too long", "rawSql");
     }
 
     // Execute query with secure validation
@@ -101,15 +102,15 @@ router.post("/send", async (req: any, res: any) => {
 
     // Validate results
     if (!data || !Array.isArray(data)) {
-      return res.status(500).json({ success: false, error: "Invalid query result format" });
+      throw new StandardError("Invalid query result format", "INVALID_RESULT_FORMAT", "internal", 500);
     }
 
     // Build buffer based on fileType
     let buffer: Buffer, mime: string, filename: string;
     if (fileType === "csv") {
       const csv = toCsv(data, columns);
-      if (csv.length === 0) {
-        return res.status(400).json({ success: false, error: "No data to export" });
+if (csv.length === 0) {
+        throw new ValidationError("No data to export", "data");
       }
       buffer = Buffer.from(csv, "utf8");
       mime = "text/csv";
@@ -123,13 +124,13 @@ router.post("/send", async (req: any, res: any) => {
       buffer = Buffer.from(xlsxBuffer);
       mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       filename = `inquiry_${reportParams?.tipeLaporan || "data"}_${reportParams?.tahun || ""}_${Date.now()}.xlsx`;
-    } else {
-      return res.status(400).json({ success: false, error: "Unsupported fileType. Use 'csv' or 'excel'" });
+} else {
+      throw new ValidationError("Unsupported fileType. Use 'csv' or 'excel'", "fileType");
     }
 
     // Validate buffer size
-    if (buffer.length > 50 * 1024 * 1024) { // 50MB limit
-      return res.status(400).json({ success: false, error: "Result too large to send via WhatsApp" });
+if (buffer.length > 50 * 1024 * 1024) { // 50MB limit
+      throw new ValidationError("Result too large to send via WhatsApp", "data");
     }
 
     const capText = caption || `Inquiry Data Belanja (${reportParams?.tahun || ""} • ${reportParams?.tipeLaporan || ""})`;
@@ -169,12 +170,12 @@ router.post("/send", async (req: any, res: any) => {
       timestamp: new Date().toISOString()
     });
 
-    // Don't expose internal error details to client
+// Don't expose internal error details to client
     if (err.message.includes('validation failed') || err.message.includes('not allowed')) {
-      return res.status(400).json({ success: false, error: "Invalid query" });
+      throw new ValidationError("Invalid query");
     }
 
-    return res.status(500).json({ success: false, error: "Failed to process request" });
+    throw new StandardError("Failed to process request", "PROCESSING_ERROR", "internal", 500);
   }
 });
 
@@ -183,8 +184,8 @@ router.post("/validate", async (req: any, res: any) => {
   try {
     const { encryptedQuery } = req.body || {};
 
-    if (!encryptedQuery) {
-      return res.status(400).json({ success: false, error: "encryptedQuery is required" });
+if (!encryptedQuery) {
+      throw new ValidationError("encryptedQuery is required", "encryptedQuery");
     }
 
     // Decrypt query
@@ -193,7 +194,7 @@ router.post("/validate", async (req: any, res: any) => {
       const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
       rawSql = decodeURIComponent(decoded);
     } catch {
-      return res.status(400).json({ success: false, error: "Invalid encryptedQuery format" });
+      throw new ValidationError("Invalid encryptedQuery format", "encryptedQuery");
     }
 
     // Validate without executing
@@ -209,7 +210,7 @@ router.post("/validate", async (req: any, res: any) => {
     });
 
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: "Validation failed" });
+    throw new StandardError("Validation failed", "VALIDATION_ERROR", "validation", 500);
   }
 });
 

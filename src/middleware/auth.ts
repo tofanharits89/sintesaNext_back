@@ -5,7 +5,7 @@ import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
 import { getSessionBySid, touchSession, getSessionTTLs } from "../services/sessionStore.js";
 import { User } from "../models/index.js";
 import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
-import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap, ROLE_HIERARCHY } from "../config/roles.js";
+import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap } from "../config/roles.js";
 import { createUserContext } from "../utils/userContext.js";
 
 /**
@@ -43,7 +43,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // hydrate user for request (fresh status/role)
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'active') {
-      throw new AuthenticationError("User not found or inactive");
+      throw new AuthenticationError("User account is not active");
     }
 
     // Use standardized user context
@@ -111,7 +111,7 @@ export const requireAdmin = (req: Request, res: Response, next: NextFunction): v
   logger.warn(
     `Access denied for user ${user.username} (${user.role}). Required role: co_admin or super_admin`,
   );
-  return next(new AuthenticationError("Insufficient permissions - admin role required"));
+    return next(new AuthenticationError("Insufficient permissions"));
 };
 
 /**
@@ -130,7 +130,7 @@ export const requireSuperAdmin = (req: Request, res: Response, next: NextFunctio
     logger.warn(
       `Access denied for user ${user.username} (${user.role}). Required role: super_admin`,
     );
-    return next(new AuthenticationError("Insufficient permissions - super admin required"));
+    return next(new AuthenticationError("Insufficient permissions"));
   }
 
   next();
@@ -144,33 +144,7 @@ export const requireAdminRBAC = (moduleName: ModuleName, action: string) => {
   return requireRole(moduleName, action);
 };
 
-/**
- * Internal helper for role hierarchy checks (for backward compatibility)
- *
- * @deprecated This is for backward compatibility only. For new code, use RBAC
- * permissions via requireRole(moduleName, action) instead.
- */
-export const requireRoleHierarchy = (requiredRole: Role | string) => {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const user = req.user;
 
-    if (!user) {
-      return next(new AuthenticationError("Authentication required"));
-    }
-
-    const userLevel = ROLE_HIERARCHY[user.role as Role] || 0;
-    const requiredLevel = ROLE_HIERARCHY[requiredRole as Role] || 0;
-
-    if (userLevel < requiredLevel) {
-      logger.warn(
-        `Access denied for user ${user.username} (${user.role}). Required role: ${requiredRole}`,
-      );
-      return next(new AuthenticationError("Insufficient permissions"));
-    }
-
-    next();
-  };
-};
 
 export default {
   authenticate,
@@ -178,5 +152,4 @@ export default {
   requireAdmin,
   requireSuperAdmin,
   requireAdminRBAC,
-  requireRoleHierarchy,
 };

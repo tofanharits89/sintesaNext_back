@@ -144,7 +144,7 @@ router.post(
       if (req.user.id !== userId && req.user.role !== "admin") {
         return res.status(403).json({
           success: false,
-          message: "Insufficient permissions to invalidate user cache",
+          message: "Insufficient permissions",
         });
       }
 
@@ -342,7 +342,7 @@ router.post("/reset-stats", authenticate, (req: AuthenticatedRequest, res: Respo
     if (!req.user || req.user.role !== "admin") {
       return res.status(403).json({
         success: false,
-        message: "Insufficient permissions to reset cache statistics",
+        message: "Insufficient permissions",
       });
     }
 

@@ -87,7 +87,7 @@ export const getSession = async (req: Request, res: Response) => {
         valid: false,
         authenticated: false,
         user: null,
-        reason: "User not found or inactive",
+        reason: "User account is not active",
       });
     }
 

@@ -6,47 +6,47 @@ import {
   getTopMenuUsage,
 } from '../controllers/analytics.controller.js';
 import { authenticate } from '../../../middleware/auth.js';
-import { requireRoleHierarchy } from '../../../middleware/auth.js';
+import { authorize } from '../../../middleware/authorize.js';
 
 const router = express.Router();
 
 /**
  * @route GET /api/analytics/login-stats/weekly
  * @desc Get weekly login statistics
- * @access Private (co_admin and super_admin - hierarchical)
+ * @access Private (requires analytics viewStats permission)
  */
 router.get(
   "/login-stats/weekly",
   authenticate,
-  requireRoleHierarchy("co_admin"),
+  authorize("analytics", "viewStats"),
   getWeeklyLoginStats,
 );
 
 /**
  * @route POST /api/analytics/menu-usage
  * @desc Record a menu usage event
- * @access Private (any authenticated)
+ * @access Private (requires analytics recordUsage permission)
  */
-router.post("/menu-usage", authenticate, recordMenuUsage);
+router.post("/menu-usage", authenticate, authorize("analytics", "recordUsage"), recordMenuUsage);
 
 /**
  * @route GET /api/analytics/menu-usage/top
  * @desc Get top menu usage for a month
- * @access Private (co_admin and super_admin - hierarchical)
+ * @access Private (requires analytics viewStats permission)
  */
 router.get(
   "/menu-usage/top",
   authenticate,
-  requireRoleHierarchy("co_admin"),
+  authorize("analytics", "viewStats"),
   getTopMenuUsage,
 );
 
 /**
  * @route GET /api/analytics/login-history
  * @desc Get detailed login history with pagination
- * @access Private (co_admin and super_admin - hierarchical)
+ * @access Private (requires analytics viewHistory permission)
  */
-router.get("/login-history", authenticate, requireRoleHierarchy("co_admin"), getLoginHistory);
+router.get("/login-history", authenticate, authorize("analytics", "viewHistory"), getLoginHistory);
 
 export default router;
 
