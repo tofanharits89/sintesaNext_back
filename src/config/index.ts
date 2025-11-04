@@ -21,7 +21,7 @@ export const config = {
     name: process.env.DB_NAME,
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    dialect: process.env.DB_DIALECT as 'postgres' | 'mysql' | 'sqlite',
+    dialect: process.env.DB_DIALECT as 'postgres' | 'sqlite',
     pool: {
       min: parseInt(process.env.DB_POOL_MIN || '2'),
       max: parseInt(process.env.DB_POOL_MAX || '10'),

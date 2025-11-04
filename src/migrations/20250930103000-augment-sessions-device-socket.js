@@ -5,95 +5,108 @@
  * - socket_id VARCHAR(128)
  * - indexes: idx_sessions_device_fingerprint, idx_sessions_user_device
  */
-import mysql from 'mysql2/promise';
+import pg from 'pg';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 const dbConfig = {
   host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER || 'root',
+  user: process.env.DB_USER || 'postgres',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'your_database',
-  port: Number(process.env.DB_PORT || 3306),
+  port: Number(process.env.DB_PORT || 5432),
 };
 
 async function run() {
-  let conn;
+  let pool;
   try {
     console.log('🚀 Starting migration: augment sessions (device/socket fields)');
-    console.log('🔄 Connecting to database...');
-    conn = await mysql.createConnection(dbConfig);
+    console.log('🔄 Connecting to PostgreSQL database...');
+    pool = new pg.Pool(dbConfig);
+    const client = await pool.connect();
 
-    const statements = [
-      // Add columns if not exist
-      `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_fingerprint VARCHAR(32) NULL COMMENT 'SHA256-based device fingerprint (first 32 chars)'`,
-      `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS socket_connected TINYINT(1) NULL`,
-      `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS socket_id VARCHAR(128) NULL`,
-      // Add indexes if not exist
-      `CREATE INDEX IF NOT EXISTS idx_sessions_device_fingerprint ON sessions(device_fingerprint)`,
-      `CREATE INDEX IF NOT EXISTS idx_sessions_user_device ON sessions(user_id, device_fingerprint)`
-    ];
+    try {
+      // Helper function to check if column exists in PostgreSQL
+      const columnExists = async (tableName, columnName) => {
+        const result = await client.query(
+          `SELECT 1 FROM information_schema.columns
+           WHERE table_name = $1 AND column_name = $2`,
+          [tableName, columnName]
+        );
+        return result.rows.length > 0;
+      };
 
-    for (let i = 0; i < statements.length; i++) {
-      const sql = statements[i];
-      try {
-        await conn.execute(sql);
-        console.log(`✅ Executed ${i + 1}/${statements.length}: ${sql.slice(0, 80)}...`);
-      } catch (err) {
-        // Fallback for MySQL versions without IF NOT EXISTS on ALTER/INDEX
-        const msg = String(err && err.message || err);
-        if (/Duplicate column|ER_DUP_FIELDNAME|already exists/i.test(msg) || /Duplicate key|ER_DUP_KEYNAME/i.test(msg)) {
-          console.log(`⚠️  Skipped (exists): ${sql.slice(0, 80)}...`);
-        } else if (/Check that column exists|syntax|ER_PARSE_ERROR/i.test(msg)) {
-          // Attempt manual existence check then conditional execution
-          if (sql.includes('ADD COLUMN') && sql.includes('device_fingerprint')) {
-            const [rows] = await conn.execute(`SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='sessions' AND COLUMN_NAME='device_fingerprint'`);
-            if (!Array.isArray(rows) || rows.length === 0) {
-              await conn.execute(`ALTER TABLE sessions ADD COLUMN device_fingerprint VARCHAR(32) NULL COMMENT 'SHA256-based device fingerprint (first 32 chars)'`);
-              console.log('✅ Added device_fingerprint');
-            }
-          } else if (sql.includes('ADD COLUMN') && sql.includes('socket_connected')) {
-            const [rows] = await conn.execute(`SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='sessions' AND COLUMN_NAME='socket_connected'`);
-            if (!Array.isArray(rows) || rows.length === 0) {
-              await conn.execute(`ALTER TABLE sessions ADD COLUMN socket_connected TINYINT(1) NULL`);
-              console.log('✅ Added socket_connected');
-            }
-          } else if (sql.includes('ADD COLUMN') && sql.includes('socket_id')) {
-            const [rows] = await conn.execute(`SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='sessions' AND COLUMN_NAME='socket_id'`);
-            if (!Array.isArray(rows) || rows.length === 0) {
-              await conn.execute(`ALTER TABLE sessions ADD COLUMN socket_id VARCHAR(128) NULL`);
-              console.log('✅ Added socket_id');
-            }
-          } else if (sql.includes('CREATE INDEX') && sql.includes('idx_sessions_device_fingerprint')) {
-            const [rows] = await conn.execute(`SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='sessions' AND INDEX_NAME='idx_sessions_device_fingerprint'`);
-            if (!Array.isArray(rows) || rows.length === 0) {
-              await conn.execute(`CREATE INDEX idx_sessions_device_fingerprint ON sessions(device_fingerprint)`);
-              console.log('✅ Created idx_sessions_device_fingerprint');
-            }
-          } else if (sql.includes('CREATE INDEX') && sql.includes('idx_sessions_user_device')) {
-            const [rows] = await conn.execute(`SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='sessions' AND INDEX_NAME='idx_sessions_user_device'`);
-            if (!Array.isArray(rows) || rows.length === 0) {
-              await conn.execute(`CREATE INDEX idx_sessions_user_device ON sessions(user_id, device_fingerprint)`);
-              console.log('✅ Created idx_sessions_user_device');
-            }
-          } else {
-            throw err;
-          }
-        } else {
-          throw err;
-        }
+      // Helper function to check if index exists in PostgreSQL
+      const indexExists = async (indexName) => {
+        const result = await client.query(
+          `SELECT 1 FROM pg_indexes WHERE indexname = $1`,
+          [indexName]
+        );
+        return result.rows.length > 0;
+      };
+
+      // Add device_fingerprint column if not exists
+      if (!(await columnExists('sessions', 'device_fingerprint'))) {
+        await client.query(
+          `ALTER TABLE sessions ADD COLUMN device_fingerprint VARCHAR(32) NULL`
+        );
+        console.log('✅ Added device_fingerprint column');
+      } else {
+        console.log('⚠️  Column device_fingerprint already exists, skipping');
       }
-    }
 
-    console.log('🎉 Migration completed: sessions table ensured for device/socket fields');
+      // Add socket_connected column if not exists
+      if (!(await columnExists('sessions', 'socket_connected'))) {
+        await client.query(
+          `ALTER TABLE sessions ADD COLUMN socket_connected BOOLEAN NULL`
+        );
+        console.log('✅ Added socket_connected column');
+      } else {
+        console.log('⚠️  Column socket_connected already exists, skipping');
+      }
+
+      // Add socket_id column if not exists
+      if (!(await columnExists('sessions', 'socket_id'))) {
+        await client.query(
+          `ALTER TABLE sessions ADD COLUMN socket_id VARCHAR(128) NULL`
+        );
+        console.log('✅ Added socket_id column');
+      } else {
+        console.log('⚠️  Column socket_id already exists, skipping');
+      }
+
+      // Create idx_sessions_device_fingerprint index if not exists
+      if (!(await indexExists('idx_sessions_device_fingerprint'))) {
+        await client.query(
+          `CREATE INDEX idx_sessions_device_fingerprint ON sessions(device_fingerprint)`
+        );
+        console.log('✅ Created idx_sessions_device_fingerprint index');
+      } else {
+        console.log('⚠️  Index idx_sessions_device_fingerprint already exists, skipping');
+      }
+
+      // Create idx_sessions_user_device index if not exists
+      if (!(await indexExists('idx_sessions_user_device'))) {
+        await client.query(
+          `CREATE INDEX idx_sessions_user_device ON sessions(user_id, device_fingerprint)`
+        );
+        console.log('✅ Created idx_sessions_user_device index');
+      } else {
+        console.log('⚠️  Index idx_sessions_user_device already exists, skipping');
+      }
+
+      console.log('🎉 Migration completed: sessions table ensured for device/socket fields');
+    } finally {
+      client.release();
+    }
   } catch (e) {
     console.error('❌ Migration failed:', e?.message || e);
     process.exit(1);
   } finally {
-    if (conn) {
-      await conn.end();
-      console.log('🔌 Database connection closed');
+    if (pool) {
+      await pool.end();
+      console.log('🔌 PostgreSQL connection pool closed');
     }
   }
 }
