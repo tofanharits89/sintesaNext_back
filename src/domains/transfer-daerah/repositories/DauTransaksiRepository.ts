@@ -1,5 +1,5 @@
 import { QueryTypes } from "sequelize";
-import sequelizeTKD25 from "../../../config/sequelizeTKD25.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { DauTransaksiQuery, DauDetailTransaksiBody } from "../types/index.js";
 
 export class DauTransaksiRepository {
@@ -47,7 +47,7 @@ export class DauTransaksiRepository {
       ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA
     `;
 
-    return await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements });
+    return await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
   }
 
   async createDauDetailTransaksi(data: DauDetailTransaksiBody) {
@@ -81,7 +81,7 @@ export class DauTransaksiRepository {
       des: (data.des || 0) * 1000000,
     };
 
-    return await sequelizeTKD25.query(sql, {
+    return await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -105,7 +105,7 @@ export class DauTransaksiRepository {
         AND bulan = :bulan
     `;
 
-    return await sequelizeTKD25.query(sql, {
+    return await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda, bulan },
     });
@@ -132,7 +132,7 @@ export class DauTransaksiRepository {
       ORDER BY thang, bulan
     `;
 
-    return await sequelizeTKD25.query(sql, {
+    return await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda },
     });

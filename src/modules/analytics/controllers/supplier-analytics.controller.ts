@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import logger from '../../../config/logger.js';
-import sequelizeMonev2025 from '../../../config/sequelizeMonev2025.js';
+import sequelizeMonev from '../../../config/sequelizeMonev.js';
 import { QueryTypes } from "sequelize";
 
 /**
@@ -8,7 +8,7 @@ import { QueryTypes } from "sequelize";
  */
 async function safeQuery<T = any>(sql: string, replacements?: Record<string, any>): Promise<T[] | undefined> {
   try {
-    const rows = await sequelizeMonev2025.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       ...(replacements ? { replacements } : {}),
     });

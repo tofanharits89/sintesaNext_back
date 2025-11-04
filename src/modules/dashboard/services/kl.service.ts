@@ -1,4 +1,4 @@
-import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 import { getKanwilFilter } from "./helpers/kanwilWhere.js";
 
@@ -20,7 +20,7 @@ export async function fetchRealisasiKLPaguTerbesar(kanwil?: string | null) {
     LIMIT 5
   `;
 
-  const results: any[] = await sequelizeMonev2025.query(klPaguTerbesarQuery, { type: QueryTypes.SELECT });
+  const results: any[] = await sequelizeMonev.query(klPaguTerbesarQuery, { type: QueryTypes.SELECT });
   return results.map((item: any) => ({
     kode_kementerian: (item as any).kode_kementerian,
     nama_kementerian: (item as any).nama_kementerian || `Kementerian ${(item as any).kode_kementerian}`,
@@ -47,7 +47,7 @@ export async function fetchRealisasiKLPaguProgramTerbesar(kanwil?: string | null
     LIMIT 5
   `;
 
-  const results: any[] = await sequelizeMonev2025.query(klPaguProgramTerbesarQuery, {
+  const results: any[] = await sequelizeMonev.query(klPaguProgramTerbesarQuery, {
     type: QueryTypes.SELECT,
   });
 
@@ -80,7 +80,7 @@ export async function fetchPersentaseRealisasiKL(kanwil?: string | null) {
     ORDER BY a.kddept ASC;
   `;
 
-  const results: any[] = await sequelizeMonev2025.query(sql, { type: QueryTypes.SELECT, replacements });
+  const results: any[] = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
 
   return results.map((item: any) => ({
     kode_ba: String((item as any).kode_ba),
