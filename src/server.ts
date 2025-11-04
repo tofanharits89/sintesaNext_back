@@ -18,7 +18,7 @@ import { createServer as createNetServer } from "net";
 import logger from "./config/logger.js";
 import { config } from "./config/index.js";
 import { createApp } from "./app.js";
-import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
+import sequelize, { testMainConnection, syncDatabase } from "./config/sequelize.js";
 import { testConnectionMonev2025 } from "./config/sequelizeMonev.js";
 
 // Import utilities
@@ -174,7 +174,7 @@ const findAvailablePort = async (startPort: number, maxAttempts: number = 10): P
 const initializeApp = async () => {
   try {
     // Test main database connection
-    const isConnected = await testConnection();
+    const isConnected = await testMainConnection();
     if (!isConnected) {
       throw new Error("Failed to connect to main database");
     }
