@@ -1,10 +1,16 @@
 import { Request, Response, NextFunction } from "express";
-import { hasPermission, type ModuleName, type Role, PERMISSIONS, ROLE_HIERARCHY } from "../config/roles.js";
+import { hasPermission } from "../config/roles.js";
 import logger from "../config/logger.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 
 /**
  * Authorization middleware - checks if user has required permission
+ *
+ * DEPRECATED: This middleware is deprecated. Use auth.requireRole from
+ * src/middleware/auth.ts instead, which provides the same functionality
+ * with better integration.
+ *
+ * @deprecated Use auth.requireRole instead
  */
 export const authorize = (moduleName: string, action: string) => {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -35,39 +41,6 @@ export const authorize = (moduleName: string, action: string) => {
         success: false,
         message: "Internal server error",
       });
-    }
-  };
-};
-
-/**
- * Check if user has required role or higher (hierarchical)
- * Note: This uses hierarchical checking - higher roles have access to lower role endpoints
- *
- * @deprecated Use RBAC permissions via hasPermission() instead
- */
-export const requireRole = (requiredRole: string) => {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      // Ensure user is authenticated
-      if (!req.user) {
-        return next(new AuthenticationError("Authentication required"));
-      }
-
-      const userLevel = ROLE_HIERARCHY[req.user.role as Role] || 0;
-      const requiredLevel = ROLE_HIERARCHY[requiredRole as Role] || 0;
-
-      // Hierarchical check: user must have level >= required level
-      if (userLevel < requiredLevel) {
-        logger.warn(
-          `Access denied for user ${req.user.username} (${req.user.role}). Required role: ${requiredRole}`,
-        );
-        return next(new AuthenticationError("Insufficient permissions"));
-      }
-
-      next();
-    } catch (error: any) {
-      logger.error(`Role check middleware error: ${error.message}`);
-      return next(new AuthenticationError("Internal server error"));
     }
   };
 };

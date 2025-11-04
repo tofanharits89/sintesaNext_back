@@ -10,7 +10,8 @@ import {
 } from "../controllers/user.controller.js";
 import { mapUserFieldsToFrontend } from "../../../utils/fieldMapper.js";
 import { authenticate } from "../../../middleware/auth.js";
-import { authorize, requireRole, authorizeOwnerOrAdmin } from "../../../middleware/authorize.js";
+import { authorize, authorizeOwnerOrAdmin } from "../../../middleware/authorize.js";
+import { requireRoleHierarchy } from "../../../middleware/auth.js";
 import { getMe } from "../../auth/controllers/user.controller.js";
 import { noCache } from "../../../middleware/cacheMiddleware.js";
 
