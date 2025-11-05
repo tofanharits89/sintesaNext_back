@@ -94,7 +94,6 @@ global.testUtils = {
     ...overrides,
   }),
 
-  // Issue a signed JWT for tests
   // Helper to wait for async operations
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 
