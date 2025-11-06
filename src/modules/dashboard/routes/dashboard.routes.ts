@@ -9,6 +9,7 @@ import {
   getPersentaseRealisasiKL,
   getRealisasiKLPerFungsi,
   getProgramData,
+  getEfisiensiData,
 } from '../controllers/dashboard.controller.js';
 import { dailyPrivateAlignedCache } from '../../../middleware/cacheMiddleware.js';
 
@@ -57,6 +58,12 @@ router.get(
   authenticate,
   dailyPrivateAlignedCache(),
   getProgramData,
+);
+router.get(
+  "/efisiensi",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getEfisiensiData,
 );
 
 export default router;
