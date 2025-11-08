@@ -17,6 +17,7 @@ export default {
   },
   extensionsToTreatAsEsm: [".ts", ".tsx"],
   moduleNameMapper: {
+    "^@/(.*)$": "<rootDir>/src/$1",
     "^(\\.{1,2}/.*)\\.js$": "$1",
     "^isomorphic-dompurify$": "<rootDir>/tests/__mocks__/isomorphic-dompurify.js",
   },
