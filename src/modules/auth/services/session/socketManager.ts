@@ -29,14 +29,16 @@ export class SocketManager {
         return true;
       }
 
+      // Notify and disconnect immediately without delay
+      // The 300ms delay created a race condition where old session could still be used
       for (const socket of userSockets) {
         try {
           // Notify client with a dedicated event before disconnecting
           const sessionExpiredPayload = {
             userId,
             reason,
-            message: reason === 'LOGGED_IN_ELSEWHERE' 
-              ? 'You have been logged in from another device' 
+            message: reason === 'LOGGED_IN_ELSEWHERE'
+              ? 'You have been logged in from another device'
               : 'Your session has been revoked',
             timestamp: Date.now(),
             // Add friendly message for UI display
@@ -45,14 +47,9 @@ export class SocketManager {
               : 'Your session has expired. Please log in again.',
             requiresReauth: true
           };
-          
+
+          // Emit event and immediately disconnect (no delay to prevent race condition)
           (socket as any).emit("session:expired", sessionExpiredPayload);
-          
-          // CRITICAL: Wait 300ms before disconnecting to ensure event is delivered
-          // Socket.IO needs time to flush the event to the client
-          await new Promise(resolve => setTimeout(resolve, 300));
-          
-          // Then force disconnect
           (socket as any).disconnect(true);
         } catch (e: any) {
           logger.warn(

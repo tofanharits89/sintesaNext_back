@@ -5,6 +5,8 @@ import ConversationParticipant from "./ConversationParticipant.js";
 import Notification from "./Notification.js";
 import NotificationRead from "./NotificationRead.js";
 import UserLoginHistory from "./UserLoginHistory.js";
+import PasswordHistory from "./PasswordHistory.js";
+import Session from "./Session.js";
 import MenuUsage from "./MenuUsage.js";
 import Carisatker from "./Carisatker.js";
 import SavedQuery from "./SavedQuery.js";
@@ -162,6 +164,8 @@ export {
   Notification,
   NotificationRead,
   UserLoginHistory,
+  PasswordHistory,
+  Session,
   MenuUsage,
   Carisatker,
   SavedQuery,
@@ -172,6 +176,7 @@ export const syncModels = async (options: { force?: boolean } = {}): Promise<voi
   try {
     // Sync models in the correct order to handle foreign key dependencies
     await User.sync(options);
+    await Session.sync(options);
     await Conversation.sync(options);
     await ConversationParticipant.sync(options);
     await Message.sync(options);
