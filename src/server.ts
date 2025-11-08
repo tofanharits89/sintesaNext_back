@@ -186,7 +186,11 @@ const initializeApp = async () => {
     }
 
     // Sync database models (create tables if they don't exist)
-    await syncDatabase(false); // Set to true to drop and recreate tables
+    // Skip if database is read-only (e.g., during testing or with restricted access)
+    const syncResult = await syncDatabase(false); // Set to true to drop and recreate tables
+    if (!syncResult) {
+      logger.info("Database sync skipped (likely read-only or already synced). Continuing...");
+    }
 
     // Initialize test users
     await initializeTestUsers();

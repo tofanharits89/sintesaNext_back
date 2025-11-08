@@ -19,6 +19,9 @@ export class Session extends Model<InferAttributes<Session>, InferCreationAttrib
   declare createdAt: CreationOptional<Date>;
   declare lastActivity: Date;
 
+  // Expiry (timestamp - for backward compatibility with existing schema)
+  declare expiresAt: Date;
+
   // Absolute expiry (epoch milliseconds)
   declare absoluteExpiresAt: number;
 
@@ -67,6 +70,11 @@ Session.init(
       type: DataTypes.DATE,
       allowNull: false,
       defaultValue: DataTypes.NOW,
+    },
+    expiresAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      comment: 'Session expiry timestamp (backward compatibility)',
     },
     absoluteExpiresAt: {
       type: DataTypes.BIGINT,

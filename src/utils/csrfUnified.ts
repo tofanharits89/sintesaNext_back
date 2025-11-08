@@ -11,6 +11,7 @@ import { cache } from '../services/cache.js';
 import logger from '../config/logger.js';
 import { COOKIE_NAMES, CookieManager } from '../config/cookies.js';
 import { getSessionConfig } from '../config/sessionConfig.js';
+import { getSessionBySid } from '../services/sessionStore.js';
 
 // Default CSRF TTL (8 hours) - will be adjusted based on session config
 const DEFAULT_CSRF_TOKEN_TTL_SECONDS = 8 * 60 * 60;
@@ -109,17 +110,26 @@ export async function createSessionCSRFToken(identifier: CsrfIdentifier): Promis
 
   // Calculate adaptive CSRF TTL based on session configuration
   let csrfTtlSeconds = DEFAULT_CSRF_TOKEN_TTL_SECONDS;
-  
+
   // If identifier is for a session (sid), try to match session TTL
   if (identifier.type === 'sid') {
     try {
-      // For session-based CSRF, we need to determine user role and remember me
-      // Since we only have sid hash, we'll use a conservative approach:
-      // Set CSRF TTL to match maximum possible session duration (24 hours + buffer)
-      csrfTtlSeconds = 26 * 60 * 60; // 26 hours (24h max session + 2h buffer)
+      // Get session to determine actual TTL
+      const session = await getSessionBySid(identifier.value);
+      if (session) {
+        const cfg = getSessionConfig(session.role, session.rememberMe);
+        // CSRF should expire when session expires (with small buffer)
+        csrfTtlSeconds = Math.floor(cfg.absoluteTimeout / 1000) + 300; // +5 min buffer
+        logger.debug('[CSRF] Calculated TTL based on session config', {
+          role: session.role,
+          rememberMe: session.rememberMe,
+          sessionTimeout: cfg.absoluteTimeout / (60 * 60),
+          csrfTtlHours: csrfTtlSeconds / (60 * 60),
+        });
+      }
     } catch (error) {
       logger.warn('[CSRF] Failed to determine session config, using default TTL', { error: (error as Error).message });
-      // Fall back to default TTL
+      // Fall back to default TTL (8 hours - matches max session)
     }
   }
 

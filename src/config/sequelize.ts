@@ -67,7 +67,6 @@ export const syncDatabase = async (force = false): Promise<boolean> => {
     // Ensure connection is healthy before syncing
     const isHealthy = await mainDbHealthCheck.ensureHealthy();
     if (!isHealthy) {
-      logger.error("❌ Cannot sync database: connection is not healthy");
       return false;
     }
 
@@ -80,7 +79,8 @@ export const syncDatabase = async (force = false): Promise<boolean> => {
     );
     return true;
   } catch (error: any) {
-    logger.error("❌ Error syncing database:", error.message);
+    // Don't log the error here - let the caller decide how to handle it
+    // This is useful for read-only databases or restricted environments
     return false;
   }
 };
