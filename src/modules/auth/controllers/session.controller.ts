@@ -106,16 +106,27 @@ export const getSession = async (req: Request, res: Response) => {
     };
 
     // CRITICAL FIX: Update lastActivity to prevent inactivity timeout
-    // Note: touchSession() updates Redis cache but does NOT set cookie
-    await touchSession(String(sid), userData.role);
+    // Note: touchSession() updates both DB and Redis cache
+    try {
+      await touchSession(String(sid), userData.role);
+      logger.debug(`[SESSION] Activity updated successfully: ${sid}`);
+    } catch (error: any) {
+      // Log but don't fail - session is still valid in DB
+      logger.error("[SESSION] Failed to update session activity", {
+        sid,
+        userId: userData.id,
+        error: error?.message,
+      });
+    }
 
     // CRITICAL FIX: Slide session cookie expiration to match Redis TTL
     // This ensures the browser cookie expiration aligns with server-side session
     try {
       const { sessionTimeoutMs } = getSessionTTLs(userData.role, Boolean(session.rememberMe));
       CookieManager.setSessionCookie(res, String(sid), Math.floor(sessionTimeoutMs / 1000));
+      logger.debug(`[SESSION] Cookie refreshed: ${sid}`);
     } catch (e) {
-      logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
+      logger.warn("[SESSION] Failed to slide session cookie", { error: (e as any)?.message });
     }
 
     return sendSuccess(res, {
@@ -170,7 +181,17 @@ export const validateSession = async (req: Request, res: Response) => {
     // CRITICAL FIX: Update lastActivity
     const user = await User.findByPk(session.userId);
     if (user) {
-      await touchSession(String(sid), user.role);
+      try {
+        await touchSession(String(sid), user.role);
+        logger.debug(`[SESSION] Session validated and activity updated: ${sid}`);
+      } catch (error: any) {
+        // Log but don't fail validation
+        logger.error("[SESSION] Failed to update session during validation", {
+          sid,
+          userId: user.id,
+          error: error?.message,
+        });
+      }
     }
 
     return sendSuccess(res, { valid: true });

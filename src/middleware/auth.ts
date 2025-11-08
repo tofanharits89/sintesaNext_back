@@ -50,12 +50,23 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     req.user = createUserContext(user);
 
     // sliding window (only after passing inactivity check)
-    await touchSession(sid, user.role);
+    try {
+      await touchSession(sid, user.role);
+      logger.debug(`[AUTH] Session activity updated successfully: ${sid}`);
+    } catch (error: any) {
+      // Log but don't fail - session is still valid
+      logger.error("[AUTH] Failed to update session activity", {
+        sid,
+        userId: user.id,
+        error: error?.message,
+      });
+    }
 
     // Best practice: slide the cookie Max-Age alongside Redis TTL so the browser keeps the session while active
     try {
       const { sessionTimeoutMs } = getSessionTTLs(user.role, Boolean(session.rememberMe));
       CookieManager.setSessionCookie(res, sid, Math.floor(sessionTimeoutMs / 1000));
+      logger.debug(`[AUTH] Session cookie refreshed: ${sid}`);
     } catch (e) {
       logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
     }

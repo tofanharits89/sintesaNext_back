@@ -101,9 +101,12 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
 
     try {
       await touchSession(String(session.sid), user.role);
+      logger.debug(`[Socket Auth] Session activity updated: ${session.sid}`);
     } catch (error: any) {
+      // Log but don't fail - session is still valid
       logger.warn("[Socket Auth] Failed to refresh session activity", {
         userId: user.id,
+        sid: session.sid,
         error: error?.message,
       });
     }
