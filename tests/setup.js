@@ -8,6 +8,13 @@ if (!global.jest) {
 }
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
+
+// Define __dirname for ES Modules
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+global.__dirname = __dirname;
+
 
 // Set test environment variables
 process.env.NODE_ENV = "test";
@@ -25,7 +32,11 @@ async function initDbOnce() {
   if (initialized) return;
   initialized = true;
   const { default: sequelize, syncDatabase } = await import("../src/config/sequelize.js");
+  
+  // Drop all tables and re-run migrations
+  await sequelize.drop();
   await syncDatabase(true);
+
   const { User } = await import("../src/models/index.js");
 
   // Seed deterministic test users referenced by tests
