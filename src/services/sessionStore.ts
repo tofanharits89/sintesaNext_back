@@ -8,6 +8,7 @@ import { cache } from './cache.js';
 import { Session } from '../models/index.js';
 import { getSessionConfig } from '../config/sessionConfig.js';
 import logger from '../config/logger.js';
+import sequelize from '../config/sequelize.js';
 
 export type SessionRecord = {
   sid: string;
@@ -55,6 +56,7 @@ function recordToSessionAttributes(record: SessionRecord) {
     role: record.role,
     createdAt: new Date(record.createdAt),
     lastActivity: new Date(record.lastActivity),
+    expiresAt: new Date(record.absoluteExpiresAt), // Keep expires_at for backward compatibility
     absoluteExpiresAt: record.absoluteExpiresAt,
     rememberMe: record.rememberMe || false,
   };
@@ -144,98 +146,77 @@ export async function getSessionBySid(sid: string): Promise<SessionRecord | null
 }
 
 export async function touchSession(sid: string, role: string): Promise<void> {
-  // First get the current session
-  const session = await getSessionBySid(sid);
-  if (!session) {
-    logger.warn(`[SessionStore] touchSession called for non-existent session: ${sid}`);
+  // Update database with current timestamp (atomic operation)
+  const [updated] = await Session.update(
+    { lastActivity: sequelize.fn('NOW') },
+    { where: { sid }, returning: true }
+  );
+
+  if (updated === 0) {
+    logger.warn(`[SessionStore] touchSession: Session ${sid} not found`);
     return;
   }
 
-  // Update lastActivity
-  session.lastActivity = nowMs();
-
-  // Get TTL config
-  const cfg = getSessionConfig(role, session.rememberMe);
-  const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
-
-  // Update database (source of truth)
-  try {
-    await Session.update(
-      { lastActivity: new Date(session.lastActivity) },
-      { where: { sid } }
-    );
-    logger.debug(`[SessionStore] Updated session lastActivity in DB: ${sid}`);
-  } catch (error: any) {
-    logger.error(`[SessionStore] Failed to update session in DB: ${error.message}`);
-    // Continue to update Redis even if DB update fails
-  }
-
-  // Update Redis cache
-  try {
-    await cache.set(key.sid(sid), session, { ttl: redisTTLSeconds });
-    await cache.set(key.user(session.userId), sid, { ttl: redisTTLSeconds });
-    logger.debug(`[SessionStore] Updated session in Redis cache: ${sid}`);
-  } catch (error: any) {
-    logger.warn(`[SessionStore] Failed to update session in Redis: ${error.message}`);
-    // Don't throw - DB has the updated session
+  // Refresh cache with updated session
+  const session = await getSessionBySid(sid);
+  if (session) {
+    const cfg = getSessionConfig(role, session.rememberMe);
+    const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
+    try {
+      await cache.set(key.sid(sid), session, { ttl: redisTTLSeconds });
+      await cache.set(key.user(session.userId), sid, { ttl: redisTTLSeconds });
+      logger.debug(`[SessionStore] Updated session in Redis cache: ${sid}`);
+    } catch (error: any) {
+      logger.warn(`[SessionStore] Failed to update session in Redis: ${error.message}`);
+      // Don't throw - DB has the updated session
+    }
+  } else {
+    logger.warn(`[SessionStore] Session not found after update: ${sid}`);
   }
 }
 
 export async function destroySessionBySid(sid: string): Promise<void> {
-  // Delete from database
-  try {
-    await Session.destroy({ where: { sid } });
-    logger.debug(`[SessionStore] Destroyed session in DB: ${sid}`);
-  } catch (error: any) {
-    logger.error(`[SessionStore] Failed to destroy session in DB: ${error.message}`);
-  }
+  // Delete from database (source of truth)
+  const deleted = await Session.destroy({ where: { sid } });
 
-  // Delete from Redis
-  try {
-    const session = await cache.get(key.sid(sid));
-    if (session) {
-      await cache.del(key.user(session.userId));
+  if (deleted > 0) {
+    // Only delete from Redis if DB deletion succeeded
+    try {
+      const session = await cache.get(key.sid(sid));
+      if (session) {
+        await cache.del(key.user(session.userId));
+      }
+      await cache.del(key.sid(sid));
+      logger.debug(`[SessionStore] Destroyed session in Redis: ${sid}`);
+    } catch (error: any) {
+      logger.error(`[SessionStore] Failed to delete session from Redis, but DB deletion succeeded: ${error.message}`);
+      // Redis will be stale, but DB is correct - acceptable
     }
-    await cache.del(key.sid(sid));
-    logger.debug(`[SessionStore] Destroyed session in Redis: ${sid}`);
-  } catch (error: any) {
-    logger.warn(`[SessionStore] Failed to destroy session in Redis: ${error.message}`);
+  } else {
+    logger.debug(`[SessionStore] No session found in DB to destroy: ${sid}`);
   }
 }
 
 export async function destroyUserSession(userId: string): Promise<void> {
-  // Find the session in database
-  const session = await Session.findOne({ where: { userId } });
+  // Delete from database (source of truth)
+  const deleted = await Session.destroy({ where: { userId } });
 
-  if (session) {
-    // Delete from database
+  if (deleted > 0) {
+    // Only delete from Redis if DB deletion succeeded
     try {
-      await Session.destroy({ where: { userId } });
-      logger.debug(`[SessionStore] Destroyed user session in DB: ${userId}`);
-    } catch (error: any) {
-      logger.error(`[SessionStore] Failed to destroy user session in DB: ${error.message}`);
-    }
-
-    // Delete from Redis
-    try {
-      const sid = session.sid;
-      await cache.del(key.sid(sid));
       await cache.del(key.user(userId));
-      logger.debug(`[SessionStore] Destroyed user session in Redis: ${userId}`);
-    } catch (error: any) {
-      logger.warn(`[SessionStore] Failed to destroy user session in Redis: ${error.message}`);
-    }
-  } else {
-    // Session not in DB, just clear Redis
-    try {
+      // Also try to delete the session key by sid (don't fail if this fails)
       const sid = await cache.get(key.user(userId));
       if (sid) {
         await cache.del(key.sid(String(sid)));
-        await cache.del(key.user(userId));
       }
+      logger.debug(`[SessionStore] Destroyed user session in Redis: ${userId}`);
     } catch (error: any) {
-      logger.warn(`[SessionStore] Failed to clear user session in Redis: ${error.message}`);
+      logger.error(`[SessionStore] Failed to delete user session from Redis, but DB deletion succeeded: ${error.message}`);
+      // Redis will be stale, but DB is correct - acceptable
     }
+  } else {
+    logger.debug(`[SessionStore] No session found in DB to destroy for user: ${userId}`);
   }
 }
 

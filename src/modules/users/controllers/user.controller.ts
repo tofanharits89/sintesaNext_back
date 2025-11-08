@@ -14,6 +14,8 @@ import { handleControllerError, createControllerError } from '../../../utils/con
 import { mapUserFieldsToFrontend, mapUserFieldsToDatabase, mapUserArrayToFrontend } from '../../../utils/fieldMapper.js';
 import { sendSuccess, sendCreated, sendNoContent } from '../../../utils/responseHelpers.js';
 import { invalidateCache } from '../../../middleware/cacheMiddleware.js';
+import { destroyUserSession } from '../../../services/sessionStore.js';
+import { SocketManager } from '../../auth/services/session/socketManager.js';
 
 /**
  * Get all users
@@ -269,6 +271,13 @@ export const updateUser = async (req: Request, res: Response) => {
     // Update user (password will be hashed by model hook if provided)
     await (existingUser as any).update(dbUpdates);
 
+    // 🔒 CRITICAL: Invalidate all sessions when password changes
+    if ((dbUpdates as any).password !== undefined) {
+      await destroyUserSession(existingUser.id);
+      await SocketManager.disconnectUserSockets(existingUser.id, "PASSWORD_CHANGED");
+      logger.info(`All sessions invalidated for user ${(existingUser as any).username} due to password change`);
+    }
+
     // Password history saving removed - users can now reuse passwords
 
     // Get updated user data without password
@@ -402,6 +411,13 @@ export const updateProfile = async (req: Request, res: Response) => {
 
     // Update user (password will be hashed by model hook if provided)
     await (user as any).update(dbUpdates);
+
+    // 🔒 CRITICAL: Invalidate all sessions when password changes
+    if ((dbUpdates as any).password !== undefined) {
+      await destroyUserSession(user.id);
+      await SocketManager.disconnectUserSockets(user.id, "PASSWORD_CHANGED");
+      logger.info(`All sessions invalidated for user ${user.username} due to password change`);
+    }
 
     // Password history saving removed - users can now reuse passwords
 
