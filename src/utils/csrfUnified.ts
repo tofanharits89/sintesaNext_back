@@ -20,6 +20,8 @@ export interface CsrfIdentifier {
   key: string;
   type: 'token' | 'sid';
   value: string;
+  sessionSid?: string;
+  sessionVersion?: number;
 }
 
 /**
@@ -62,7 +64,18 @@ function getTokenIdentifierFromRequest(req: Request): CsrfIdentifier | null {
   const sid = req.cookies?.[COOKIE_NAMES.SID];
   if (!sid || typeof sid !== 'string') return null;
   const sidHash = hashTokenValue(sid);
-  return { key: `sid:${sidHash}`, type: 'sid', value: sidHash };
+
+  // Try to get the session to include the version
+  const sessionVersion = (req as any).sessionVersion;
+  const versionSuffix = sessionVersion ? `:v${sessionVersion}` : '';
+
+  return {
+    key: `sid:${sidHash}${versionSuffix}`,
+    type: 'sid',
+    value: sidHash,
+    sessionSid: sid,
+    sessionVersion,
+  };
 }
 
 function getAnonymousIdentifierFromRequest(req: Request): CsrfIdentifier | null {
@@ -112,19 +125,31 @@ export async function createSessionCSRFToken(identifier: CsrfIdentifier): Promis
   let csrfTtlSeconds = DEFAULT_CSRF_TOKEN_TTL_SECONDS;
 
   // If identifier is for a session (sid), try to match session TTL
-  if (identifier.type === 'sid') {
+  if (identifier.type === 'sid' && identifier.sessionSid) {
     try {
-      // Get session to determine actual TTL
-      const session = await getSessionBySid(identifier.value);
+      // Get session to determine actual TTL and version
+      const session = await getSessionBySid(identifier.sessionSid);
       if (session) {
         const cfg = getSessionConfig(session.role, session.rememberMe);
         // CSRF should expire when session expires (with small buffer)
         csrfTtlSeconds = Math.floor(cfg.absoluteTimeout / 1000) + 300; // +5 min buffer
+
+        // Update the identifier with the current session version
+        if (session.csrfTokenVersion !== identifier.sessionVersion) {
+          identifier.sessionVersion = session.csrfTokenVersion;
+          const sidHash = hashTokenValue(identifier.sessionSid);
+          identifier.key = `sid:${sidHash}:v${session.csrfTokenVersion}`;
+          logger.debug('[CSRF] Updated identifier with session version', {
+            newVersion: session.csrfTokenVersion,
+          });
+        }
+
         logger.debug('[CSRF] Calculated TTL based on session config', {
           role: session.role,
           rememberMe: session.rememberMe,
           sessionTimeout: cfg.absoluteTimeout / (60 * 60),
           csrfTtlHours: csrfTtlSeconds / (60 * 60),
+          version: session.csrfTokenVersion,
         });
       }
     } catch (error) {
@@ -140,6 +165,7 @@ export async function createSessionCSRFToken(identifier: CsrfIdentifier): Promis
     identifier: maskIdentifier(identifier),
     tokenHash: tokenHash.substring(0, 12) + '...',
     ttlHours: csrfTtlSeconds / (60 * 60),
+    version: identifier.sessionVersion || 'none',
   });
 
   return token;

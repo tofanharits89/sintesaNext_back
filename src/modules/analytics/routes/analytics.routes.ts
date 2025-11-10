@@ -5,8 +5,7 @@ import {
   recordMenuUsage,
   getTopMenuUsage,
 } from '../controllers/analytics.controller.js';
-import { authenticate } from '../../../middleware/auth.js';
-import { authorize } from '../../../middleware/authorize.js';
+import { authenticate, requireRole } from '../../../middleware/auth.js';
 
 const router = express.Router();
 
@@ -18,7 +17,7 @@ const router = express.Router();
 router.get(
   "/login-stats/weekly",
   authenticate,
-  authorize("analytics", "viewStats"),
+  requireRole("analytics", "viewStats"),
   getWeeklyLoginStats,
 );
 
@@ -27,7 +26,7 @@ router.get(
  * @desc Record a menu usage event
  * @access Private (requires analytics recordUsage permission)
  */
-router.post("/menu-usage", authenticate, authorize("analytics", "recordUsage"), recordMenuUsage);
+router.post("/menu-usage", authenticate, requireRole("analytics", "recordUsage"), recordMenuUsage);
 
 /**
  * @route GET /api/analytics/menu-usage/top
@@ -37,7 +36,7 @@ router.post("/menu-usage", authenticate, authorize("analytics", "recordUsage"), 
 router.get(
   "/menu-usage/top",
   authenticate,
-  authorize("analytics", "viewStats"),
+  requireRole("analytics", "viewStats"),
   getTopMenuUsage,
 );
 
@@ -46,7 +45,7 @@ router.get(
  * @desc Get detailed login history with pagination
  * @access Private (requires analytics viewHistory permission)
  */
-router.get("/login-history", authenticate, authorize("analytics", "viewHistory"), getLoginHistory);
+router.get("/login-history", authenticate, requireRole("analytics", "viewHistory"), getLoginHistory);
 
 export default router;
 

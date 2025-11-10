@@ -9,8 +9,7 @@ import {
   getAdminUsers,
 } from "../controllers/user.controller.js";
 import { mapUserFieldsToFrontend } from "../../../utils/fieldMapper.js";
-import { authenticate } from "../../../middleware/auth.js";
-import { authorize, authorizeOwnerOrAdmin } from "../../../middleware/authorize.js";
+import { authenticate, requireRole } from "../../../middleware/auth.js";
 import { getMe } from "../../auth/controllers/user.controller.js";
 import { noCache } from "../../../middleware/cacheMiddleware.js";
 
@@ -20,13 +19,13 @@ const router = express.Router();
 router.use(authenticate);
 
 // User management routes (requires user management permissions)
-router.get("/", authorize("users", "view"), getAllUsers);
+router.get("/", requireRole("users", "view"), getAllUsers);
 // Allow any authenticated user to fetch admin list (for messaging recipients)
 router.get("/admins", getAdminUsers);
-router.get("/:id", authorize("users", "view"), getUserById);
-router.post("/", authorize("users", "create"), createUser);
-router.put("/:id", authorize("users", "edit"), updateUser);
-router.delete("/:id", authorize("users", "delete"), deleteUser);
+router.get("/:id", requireRole("users", "view"), getUserById);
+router.post("/", requireRole("users", "create"), createUser);
+router.put("/:id", requireRole("users", "edit"), updateUser);
+router.delete("/:id", requireRole("users", "delete"), deleteUser);
 
 // Profile routes (users can update their own profile)
 // Use getMe to fetch fresh user from DB to avoid stale cached req.user and disable caching

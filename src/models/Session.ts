@@ -15,6 +15,9 @@ export class Session extends Model<InferAttributes<Session>, InferCreationAttrib
   declare role: string;
   declare rememberMe: boolean | null;
 
+  // CSRF token version for race condition prevention
+  declare csrfTokenVersion: number;
+
   // Timestamps
   declare createdAt: CreationOptional<Date>;
   declare lastActivity: Date;
@@ -60,6 +63,13 @@ Session.init(
       type: DataTypes.BOOLEAN,
       allowNull: true,
       defaultValue: false,
+    },
+    csrfTokenVersion: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
+      field: 'csrfTokenVersion',  // Explicitly set column name to match database
+      comment: 'CSRF token version to prevent race conditions',
     },
     createdAt: {
       type: DataTypes.DATE,
@@ -123,6 +133,10 @@ Session.init(
       },
       {
         fields: ['lastActivity'],
+      },
+      {
+        fields: ['csrfTokenVersion'],
+        using: 'btree',
       },
     ],
   }

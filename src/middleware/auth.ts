@@ -49,6 +49,9 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // Use standardized user context
     req.user = createUserContext(user);
 
+    // Store session version for CSRF token versioning (race condition prevention)
+    (req as any).sessionVersion = (session as any).csrfTokenVersion;
+
     // sliding window (only after passing inactivity check)
     try {
       await touchSession(sid, user.role);
@@ -70,6 +73,10 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     } catch (e) {
       logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
     }
+
+    // Mark that authentication passed - used by CSRF protection
+    (req as any)._authPassed = true;
+
     next();
   } catch (err: any) {
     logger.error("[AUTH] Authentication failed:", err?.message || err);

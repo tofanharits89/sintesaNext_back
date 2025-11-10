@@ -19,12 +19,24 @@ export async function unifiedCsrfProtection(
 ): Promise<void> {
   const FAIL_CLOSED = process.env.CSRF_ENFORCE_FAIL_CLOSED !== 'false';
   const method = req.method?.toLowerCase();
-  
+
   // Skip validation for safe methods
   if (['get', 'head', 'options'].includes(method)) {
     return next();
   }
-  
+
+  // CRITICAL FIX: Skip CSRF validation if authentication hasn't been checked yet
+  // or if authentication already failed (to avoid double error messages)
+  // Only validate CSRF for authenticated routes
+  if (!(req as any)._authPassed) {
+    logger.debug('[CSRF] Skipping validation - authentication not checked or failed', {
+      method: req.method,
+      path: req.path,
+      authPassed: (req as any)._authPassed,
+    });
+    return next();
+  }
+
   const identifier = resolveIdentifierForValidation(req);
   if (!identifier) {
     logger.warn('[CSRF] Missing CSRF identifier', {
@@ -40,11 +52,11 @@ export async function unifiedCsrfProtection(
     });
     return;
   }
-  
+
   try {
     // Validate CSRF token
     const result = await validateCSRFToken(req, identifier);
-    
+
     if (!result.valid) {
       logger.warn('[CSRF] Validation failed', {
         method: req.method,
@@ -58,7 +70,7 @@ export async function unifiedCsrfProtection(
           'X-XSRF-TOKEN': !!req.headers['X-XSRF-TOKEN']
         }
       });
-      
+
       res.status(403).json({
         success: false,
         message: 'Invalid CSRF token',
@@ -67,14 +79,14 @@ export async function unifiedCsrfProtection(
       });
       return;
     }
-    
+
     logger.debug('[CSRF] Validation successful', {
       method: req.method,
       path: req.path,
       identifier: `${identifier.type}:${identifier.value.substring(0, 8)}...`,
       header: result.detail?.headerName,
     });
-    
+
     next();
   } catch (error: any) {
     logger.error('[CSRF] Validation error', {
