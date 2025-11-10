@@ -103,7 +103,12 @@ export const login = async (req: Request, res: Response) => {
     let csrfToken = null;
     try {
       const sidHash = crypto.createHash('sha256').update(session.sid).digest('hex');
-      csrfToken = await createSessionCSRFToken({ key: `sid:${sidHash}`, type: 'sid', value: sidHash });
+      csrfToken = await createSessionCSRFToken({
+        key: `sid:${sidHash}`,
+        type: 'sid',
+        value: sidHash,
+        sessionSid: session.sid,
+      });
       CookieManager.setCSRFToken(res, csrfToken);
       CookieManager.clearCSRFSession(res);
     } catch (e) {

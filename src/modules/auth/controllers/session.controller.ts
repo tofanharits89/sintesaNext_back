@@ -211,8 +211,9 @@ export const logout = async (req: Request, res: Response) => {
     if (sid) {
       try {
         await destroySessionBySid(String(sid));
-        const sidHash = crypto.createHash('sha256').update(String(sid)).digest('hex');
-        await clearSessionCSRF({ key: `sid:${sidHash}`, type: 'sid', value: sidHash });
+        const rawSid = String(sid);
+        const sidHash = crypto.createHash('sha256').update(rawSid).digest('hex');
+        await clearSessionCSRF({ key: `sid:${sidHash}`, type: 'sid', value: sidHash, sessionSid: rawSid });
       } catch (e) {
         logger.warn(`Logout cleanup failed: ${(e as Error).message}`);
       }

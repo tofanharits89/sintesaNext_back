@@ -18,6 +18,7 @@ export type SessionRecord = {
   lastActivity: number;
   absoluteExpiresAt: number; // epoch ms
   rememberMe?: boolean;
+  csrfTokenVersion: number;
 };
 
 const key = {
@@ -43,6 +44,7 @@ function sessionToRecord(session: any): SessionRecord {
     lastActivity: new Date(session.lastActivity).getTime(),
     absoluteExpiresAt: session.absoluteExpiresAt,
     rememberMe: session.rememberMe,
+    csrfTokenVersion: session.csrfTokenVersion,
   };
 }
 
@@ -59,12 +61,30 @@ function recordToSessionAttributes(record: SessionRecord) {
     expiresAt: new Date(record.absoluteExpiresAt), // Keep expires_at for backward compatibility
     absoluteExpiresAt: record.absoluteExpiresAt,
     rememberMe: record.rememberMe || false,
+    csrfTokenVersion: record.csrfTokenVersion || 1,
   };
 }
 
 export async function createSession(userId: string, role: string, rememberMe = false): Promise<SessionRecord> {
   const cfg = getSessionConfig(role, rememberMe);
   const absoluteMs = nowMs() + cfg.absoluteTimeout;
+
+  // Get the current session's CSRF version to increment it (prevents race conditions)
+  let csrfTokenVersion = 1;
+  try {
+    const existingSession = await Session.findOne({
+      where: { userId },
+      attributes: ['csrfTokenVersion'],
+      order: [['createdAt', 'DESC']],
+    });
+    if (existingSession) {
+      csrfTokenVersion = (existingSession.csrfTokenVersion || 0) + 1;
+      logger.debug(`[SessionStore] Incremented CSRF token version for user ${userId}: ${existingSession.csrfTokenVersion} -> ${csrfTokenVersion}`);
+    }
+  } catch (error: any) {
+    logger.warn(`[SessionStore] Failed to get current CSRF version for user ${userId}, using default: ${error.message}`);
+    csrfTokenVersion = 1;
+  }
 
   const sid = generateSid();
   const record: SessionRecord = {
@@ -75,6 +95,7 @@ export async function createSession(userId: string, role: string, rememberMe = f
     lastActivity: nowMs(),
     absoluteExpiresAt: absoluteMs,
     rememberMe,
+    csrfTokenVersion,
   };
 
   const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
@@ -154,6 +175,15 @@ export async function touchSession(sid: string, role: string): Promise<void> {
 
   if (updated === 0) {
     logger.warn(`[SessionStore] touchSession: Session ${sid} not found`);
+    try {
+      const cached = await cache.get(key.sid(sid));
+      if (cached) {
+        await cache.del(key.sid(sid));
+        await cache.del(key.user(String(cached.userId)));
+      }
+    } catch (error: any) {
+      logger.warn(`[SessionStore] Failed to clean up stale cache for ${sid}: ${error.message}`);
+    }
     return;
   }
 
@@ -172,19 +202,58 @@ export async function touchSession(sid: string, role: string): Promise<void> {
     }
   } else {
     logger.warn(`[SessionStore] Session not found after update: ${sid}`);
+    try {
+      await cache.del(key.sid(sid));
+    } catch (error: any) {
+      logger.warn(`[SessionStore] Failed to delete missing session cache ${sid}: ${error.message}`);
+    }
   }
 }
 
 export async function destroySessionBySid(sid: string): Promise<void> {
+  // Get userId from database before deletion (source of truth)
+  let userId: string | null = null;
+  try {
+    const session = await Session.findOne({
+      where: { sid },
+      attributes: ['userId', 'csrfTokenVersion'],
+    });
+    if (session) {
+      userId = session.userId;
+    }
+  } catch (error: any) {
+    logger.warn(`[SessionStore] Failed to read session from DB before deletion: ${error.message}`);
+  }
+
   // Delete from database (source of truth)
   const deleted = await Session.destroy({ where: { sid } });
 
   if (deleted > 0) {
+    // Clear CSRF tokens with the session's version before deleting
+    if (userId) {
+      try {
+        // Get the session's CSRF version to clear the correct tokens
+        const sidHash = (await import('crypto')).createHash('sha256').update(sid).digest('hex');
+        // We'll use a wildcard to clear all versions of CSRF tokens for this session
+        // Import dynamically to avoid circular dependency
+        const { clearSessionCSRF, createTokenIdentifier } = await import('../utils/csrfUnified.js');
+        const csrfIdentifier = {
+          key: `sid:${sidHash}`, // Use base key without version
+          type: 'sid' as const,
+          value: sidHash,
+        };
+        await clearSessionCSRF(csrfIdentifier);
+        logger.debug(`[SessionStore] Cleared CSRF tokens for destroyed session: ${sid}`);
+      } catch (error: any) {
+        logger.warn(`[SessionStore] Failed to clear CSRF tokens for session ${sid}: ${error.message}`);
+        // Continue with cleanup even if CSRF clear fails
+      }
+    }
+
     // Only delete from Redis if DB deletion succeeded
     try {
-      const session = await cache.get(key.sid(sid));
-      if (session) {
-        await cache.del(key.user(session.userId));
+      if (userId) {
+        await cache.del(key.user(userId));
       }
       await cache.del(key.sid(sid));
       logger.debug(`[SessionStore] Destroyed session in Redis: ${sid}`);
@@ -198,17 +267,77 @@ export async function destroySessionBySid(sid: string): Promise<void> {
 }
 
 export async function destroyUserSession(userId: string): Promise<void> {
+  let cachedSid: string | null = null;
+  let dbSid: string | null = null;
+  try {
+    const sidValue = await cache.get(key.user(userId));
+    if (sidValue && typeof sidValue === 'string') {
+      cachedSid = sidValue;
+    }
+  } catch (error: any) {
+    logger.warn(`[SessionStore] Failed to read cached sid for user ${userId}: ${error.message}`);
+  }
+
+  if (!cachedSid) {
+    try {
+      const existingSession = await Session.findOne({
+        where: { userId },
+        attributes: ['sid', 'csrfTokenVersion'],
+      });
+      if (existingSession) {
+        dbSid = existingSession.sid;
+      }
+    } catch (error: any) {
+      logger.warn(`[SessionStore] Failed to read DB sid for user ${userId}: ${error.message}`);
+    }
+  }
+
+  // Get CSRF token version before deletion to clear CSRF tokens
+  let csrfVersion: number | null = null;
+  try {
+    const session = await Session.findOne({
+      where: { userId },
+      attributes: ['csrfTokenVersion'],
+    });
+    if (session) {
+      csrfVersion = session.csrfTokenVersion;
+    }
+  } catch (error: any) {
+    logger.warn(`[SessionStore] Failed to read CSRF version for user ${userId}: ${error.message}`);
+  }
+
   // Delete from database (source of truth)
   const deleted = await Session.destroy({ where: { userId } });
 
   if (deleted > 0) {
+    // Clear CSRF tokens with old version before deleting session
+    if (csrfVersion !== null) {
+      try {
+        // Import dynamically to avoid circular dependency
+        const { clearSessionCSRF, createTokenIdentifier } = await import('../utils/csrfUnified.js');
+        const sidToClear = cachedSid || dbSid;
+        if (sidToClear) {
+          const sidHash = (await import('crypto')).createHash('sha256').update(String(sidToClear)).digest('hex');
+          const csrfIdentifier = {
+            key: `sid:${sidHash}`,
+            type: 'sid' as const,
+            value: sidHash,
+          };
+          await clearSessionCSRF(csrfIdentifier);
+          logger.debug(`[SessionStore] Cleared CSRF tokens for destroyed session: ${userId}`);
+        }
+      } catch (error: any) {
+        logger.warn(`[SessionStore] Failed to clear CSRF tokens for user ${userId}: ${error.message}`);
+        // Continue with cleanup even if CSRF clear fails
+      }
+    }
+
     // Only delete from Redis if DB deletion succeeded
     try {
       await cache.del(key.user(userId));
-      // Also try to delete the session key by sid (don't fail if this fails)
-      const sid = await cache.get(key.user(userId));
-      if (sid) {
-        await cache.del(key.sid(String(sid)));
+      const sidToDelete = cachedSid || dbSid;
+      if (sidToDelete) {
+        await cache.del(key.sid(String(sidToDelete)));
       }
       logger.debug(`[SessionStore] Destroyed user session in Redis: ${userId}`);
     } catch (error: any) {
