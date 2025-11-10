@@ -53,10 +53,8 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${base}/auth/register`, authRateLimiters.register);
   });
 
-  app.use("/api", csrfProtection);
-  if (!apiPrefix.startsWith("/api")) {
-    app.use(apiPrefix, csrfProtection);
-  }
+  // CSRF protection is now applied globally in app.ts
+  // No need to apply it again here
 
   if (redisCacheMiddleware) {
     app.use(apiPrefix, redisCacheMiddleware);
