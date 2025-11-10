@@ -99,6 +99,40 @@ function createApp(
     console.error("Failed to mount monitoring middleware early:", e);
   }
 
+  // CSRF Protection - Apply globally after core middleware, before routes
+  // SECURITY: Global CSRF protection for all state-changing operations
+  // Only disable in test environment or when explicitly disabled via CSRF_ENABLED=false
+  const SHOULD_USE_CSRF = NODE_ENV !== "test" && process.env.CSRF_ENABLED !== "false";
+
+  // Exempt specific endpoints that don't need CSRF protection
+  const csrfExemptPaths = [
+    `${API_PREFIX}/csp-report`,
+    `${API_PREFIX}/health`,
+    `${API_PREFIX}/health/*`,
+    `${API_PREFIX}/auth/login`,
+  ];
+
+  const csrfProtection = createUnifiedCsrfMiddleware({
+    enabled: SHOULD_USE_CSRF,
+    exemptPaths: csrfExemptPaths,
+  });
+
+  // CSP Report endpoint (before CSRF protection)
+  app.post(
+    `${API_PREFIX}/csp-report`,
+    express.json({ type: "application/csp-report" }),
+    cspReportHandler,
+  );
+
+  registerHealthEndpoints(app, {
+    apiPrefix: API_PREFIX,
+    environment: NODE_ENV,
+    shouldUseCsrf: SHOULD_USE_CSRF,
+  });
+
+  // Apply CSRF protection globally (after core middleware, before routes)
+  app.use(csrfProtection);
+
   // Apply Redis-backed rate limiting to API routes
   // SECURITY: Tiered rate limiting for different endpoint types
 
@@ -116,33 +150,6 @@ function createApp(
         )
       : null;
 
-  // CSRF Protection - use unified implementation that fixes synchronization issues
-  // SECURITY FIX (Issue #9): Enable CSRF in development to catch bugs early
-  // Only disable in test environment or when explicitly disabled via CSRF_ENABLED=false
-  const SHOULD_USE_CSRF = NODE_ENV !== "test" && process.env.CSRF_ENABLED !== "false";
-
-  // CSP Report endpoint (before CSRF protection)
-  app.post(
-    `${API_PREFIX}/csp-report`,
-    express.json({ type: "application/csp-report" }),
-    cspReportHandler,
-  );
-
-  registerHealthEndpoints(app, {
-    apiPrefix: API_PREFIX,
-    environment: NODE_ENV,
-    shouldUseCsrf: SHOULD_USE_CSRF,
-  });
-
-  // Apply unified CSRF protection to both versioned and unversioned API routes
-  // IMPORTANT: Exclude refresh token endpoints from CSRF to prevent circular dependency
-  // (refresh is needed to recover from expired sessions, but CSRF tokens expire with sessions)
-  const csrfExemptPaths = [
-    `${API_PREFIX}/auth/login`,
-  ];
-
-  // CSRF middleware will be applied later in the function flow
-
   // Apply cache middleware to API routes (disabled in test to avoid stale reads in suites)
   // NOTE:
   //  - We intentionally skip apiCache in NODE_ENV === "test" so that Jest suites
@@ -155,11 +162,6 @@ function createApp(
   //    start with NODE_ENV=development and run the app outside Jest.
   //  - If a specific suite needs caching, it should mount its own cache middleware
   //    within the test harness rather than relying on the global app instance.
-
-  const csrfProtection = createUnifiedCsrfMiddleware({
-    enabled: SHOULD_USE_CSRF,
-    exemptPaths: csrfExemptPaths,
-  });
 
   const redisCacheMiddleware = NODE_ENV !== "test" ? redisRequestCache() : null;
 
