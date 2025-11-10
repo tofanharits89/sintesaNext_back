@@ -49,9 +49,6 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // Use standardized user context
     req.user = createUserContext(user);
 
-    // Store session version for CSRF token versioning (race condition prevention)
-    (req as any).sessionVersion = (session as any).csrfTokenVersion;
-
     // sliding window (only after passing inactivity check)
     try {
       await touchSession(sid, user.role);
@@ -65,13 +62,21 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       });
     }
 
-    // Best practice: slide the cookie Max-Age alongside Redis TTL so the browser keeps the session while active
+    // CRITICAL: Set cookie Max-Age to match absolute timeout
+    // This prevents phantom sessions where cookie outlives server session
     try {
-      const { sessionTimeoutMs } = getSessionTTLs(user.role, Boolean(session.rememberMe));
-      CookieManager.setSessionCookie(res, sid, Math.floor(sessionTimeoutMs / 1000));
-      logger.debug(`[AUTH] Session cookie refreshed: ${sid}`);
+      const cfg = getSessionConfig(user.role, Boolean(session.rememberMe));
+      // Use helper function to get cookie max-age
+      const cookieMaxAgeSeconds = Math.floor(cfg.absoluteTimeout / 1000);
+      CookieManager.setSessionCookie(res, sid, cookieMaxAgeSeconds);
+
+      logger.debug(`[AUTH] Session cookie refreshed with absolute timeout`, {
+        sid,
+        cookieMaxAgeHours: cookieMaxAgeSeconds / 3600,
+        absoluteTimeoutHours: cfg.absoluteTimeout / 3600000,
+      });
     } catch (e) {
-      logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
+      logger.warn("[AUTH] Failed to set session cookie", { error: (e as any)?.message });
     }
 
     // Mark that authentication passed - used by CSRF protection

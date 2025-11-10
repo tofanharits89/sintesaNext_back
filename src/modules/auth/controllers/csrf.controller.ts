@@ -7,7 +7,7 @@ import type { Request, Response } from "express";
 import logger from "../../../config/logger.js";
 import { AuthenticationError } from "../../../utils/standardErrors.js";
 import { sendSuccess } from "../../../utils/responseHelpers.js";
-import { generateCSRFResponse } from "../../../utils/csrfUnified.js";
+import { generateCSRFResponse } from "../../../utils/csrfSimple.js";
 
 /**
  * Get CSRF token

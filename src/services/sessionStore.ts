@@ -229,20 +229,12 @@ export async function destroySessionBySid(sid: string): Promise<void> {
   const deleted = await Session.destroy({ where: { sid } });
 
   if (deleted > 0) {
-    // Clear CSRF tokens with the session's version before deleting
+    // Clear CSRF tokens before deleting session
     if (userId) {
       try {
-        // Get the session's CSRF version to clear the correct tokens
-        const sidHash = (await import('crypto')).createHash('sha256').update(sid).digest('hex');
-        // We'll use a wildcard to clear all versions of CSRF tokens for this session
         // Import dynamically to avoid circular dependency
-        const { clearSessionCSRF, createTokenIdentifier } = await import('../utils/csrfUnified.js');
-        const csrfIdentifier = {
-          key: `sid:${sidHash}`, // Use base key without version
-          type: 'sid' as const,
-          value: sidHash,
-        };
-        await clearSessionCSRF(csrfIdentifier);
+        const { invalidateCSRFBySessionId } = await import('../utils/csrfSimple.js');
+        await invalidateCSRFBySessionId(sid);
         logger.debug(`[SessionStore] Cleared CSRF tokens for destroyed session: ${sid}`);
       } catch (error: any) {
         logger.warn(`[SessionStore] Failed to clear CSRF tokens for session ${sid}: ${error.message}`);
@@ -310,20 +302,14 @@ export async function destroyUserSession(userId: string): Promise<void> {
   const deleted = await Session.destroy({ where: { userId } });
 
   if (deleted > 0) {
-    // Clear CSRF tokens with old version before deleting session
+    // Clear CSRF tokens before deleting session
     if (csrfVersion !== null) {
       try {
         // Import dynamically to avoid circular dependency
-        const { clearSessionCSRF, createTokenIdentifier } = await import('../utils/csrfUnified.js');
+        const { invalidateCSRFBySessionId } = await import('../utils/csrfSimple.js');
         const sidToClear = cachedSid || dbSid;
         if (sidToClear) {
-          const sidHash = (await import('crypto')).createHash('sha256').update(String(sidToClear)).digest('hex');
-          const csrfIdentifier = {
-            key: `sid:${sidHash}`,
-            type: 'sid' as const,
-            value: sidHash,
-          };
-          await clearSessionCSRF(csrfIdentifier);
+          await invalidateCSRFBySessionId(String(sidToClear));
           logger.debug(`[SessionStore] Cleared CSRF tokens for destroyed session: ${userId}`);
         }
       } catch (error: any) {

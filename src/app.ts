@@ -15,7 +15,7 @@ import errorHandler, {
 import { redisRequestCache } from "./middleware/redisRequestCache.js";
 import { generalRateLimit } from "./middleware/rateLimitMiddleware.js";
 import { cspReportHandler } from "./middleware/securityHeaders.js";
-import { createUnifiedCsrfMiddleware } from "./middleware/unifiedCsrf.js";
+import { createSimpleCsrfMiddleware } from "./middleware/simpleCsrf.js";
 
 import { applyCoreMiddleware } from "./setup/applyCoreMiddleware.js";
 import { registerHealthEndpoints } from "./setup/registerHealthEndpoints.js";
@@ -112,7 +112,7 @@ function createApp(
     `${API_PREFIX}/auth/login`,
   ];
 
-  const csrfProtection = createUnifiedCsrfMiddleware({
+  const csrfProtection = createSimpleCsrfMiddleware({
     enabled: SHOULD_USE_CSRF,
     exemptPaths: csrfExemptPaths,
   });

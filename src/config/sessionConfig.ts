@@ -1,7 +1,18 @@
 /**
- * Unified Session Configuration
- * Consolidated from 3 types to single configuration for simplicity
- * Maintains enterprise security with clear, understandable timeouts
+ * Unified Session Configuration - Simplified
+ *
+ * Simplifies the previous implementation by:
+ * - Clear timeout hierarchy (inactivity < absolute < redis)
+ * - Cookie TTL always matches absolute timeout (prevents phantom sessions)
+ * - Single source of truth for all timeout calculations
+ * - Startup validation to prevent configuration errors
+ *
+ * Timeout Hierarchy:
+ * 1. sessionTimeout: inactivity window (sliding)
+ * 2. absoluteTimeout: maximum session lifetime (hard limit)
+ * 3. cookieMaxAge: browser cookie expiration (MUST match absoluteTimeout)
+ * 4. redisTTL: server-side cache (absoluteTimeout + buffer)
+ * 5. csrfTTL: CSRF token expiration (sessionTimeout + small buffer)
  */
 
 import logger from "./logger.js";
@@ -11,48 +22,124 @@ export interface SessionConfig {
   sessionTimeout: number;
   // Absolute maximum - user must login again after this duration regardless of activity
   absoluteTimeout: number;
-  // Redis TTL - should be greater than absoluteTimeout
+  // Redis TTL - server-side cache expiration (> absoluteTimeout)
   redisTTL: number;
 }
 
 /**
- * Unified session configuration
- * Single config for all users - simplifies complexity while maintaining security
+ * Base session configuration
+ * All timeouts in milliseconds
  */
-export const sessionConfig: SessionConfig = {
-  sessionTimeout: 2 * 60 * 60 * 1000, // 2 hours inactivity
-  absoluteTimeout: 8 * 60 * 60 * 1000, // 8 hours max session
-  redisTTL: 10 * 60 * 60 * 1000, // 10 hours Redis TTL (matches absolute timeout + 2h buffer)
+const BASE_CONFIG: SessionConfig = {
+  sessionTimeout: 2 * 60 * 60 * 1000, // 2 hours inactivity (sliding window)
+  absoluteTimeout: 8 * 60 * 60 * 1000, // 8 hours max session lifetime
+  redisTTL: 8.5 * 60 * 60 * 1000, // 8.5 hours Redis (absolute + 30 min buffer)
 };
 
 /**
- * Get session config based on user role and remember me preference
- * Backwards compatible - merges the old 3-type logic into single config
+ * Unified session configuration for all users
+ * Simplifies complexity while maintaining security
  */
-export function getSessionConfig(userRole: string, rememberMe = false): SessionConfig {
-  // Start with base config
-  let config = { ...sessionConfig };
+export const sessionConfig: SessionConfig = { ...BASE_CONFIG };
 
-  // Remember me extends the session timeout by 2 hours
-  if (rememberMe) {
-    const rememberMeSessionBonusMs = 2 * 60 * 60 * 1000;
-    const rememberMeAbsoluteFloorMs = 10 * 60 * 60 * 1000; // 10 hours (reduced from 24h)
+/**
+ * Validate session configuration at startup
+ * Ensures all timeouts are properly aligned to prevent security issues
+ */
+export function validateSessionConfig(): void {
+  const errors: string[] = [];
 
-    config.sessionTimeout += rememberMeSessionBonusMs;
-    config.absoluteTimeout = Math.max(config.absoluteTimeout, rememberMeAbsoluteFloorMs);
-
-    // CRITICAL FIX: Ensure Redis TTL always matches absolute timeout with buffer
-    // Prevents phantom sessions where cookies outlive server sessions
-    const minimumRedisTtl = config.absoluteTimeout + (2 * 60 * 60 * 1000); // 2 hour buffer
-    if (config.redisTTL < minimumRedisTtl) {
-      config.redisTTL = minimumRedisTtl;
-    }
+  // sessionTimeout must be < absoluteTimeout (sliding window makes sense)
+  if (sessionConfig.sessionTimeout >= sessionConfig.absoluteTimeout) {
+    errors.push(
+      `sessionTimeout (${sessionConfig.sessionTimeout / 3600000}h) must be < ` +
+      `absoluteTimeout (${sessionConfig.absoluteTimeout / 3600000}h)`
+    );
   }
 
-  // Admin users get standard timeouts (already secure enough)
-  // No special handling needed - unified config is secure for all
+  // redisTTL must be > absoluteTimeout (prevent premature expiration)
+  if (sessionConfig.redisTTL <= sessionConfig.absoluteTimeout) {
+    errors.push(
+      `redisTTL (${sessionConfig.redisTTL / 3600000}h) must be > ` +
+      `absoluteTimeout (${sessionConfig.absoluteTimeout / 3600000}h)`
+    );
+  }
+
+  if (errors.length > 0) {
+    const errorMsg = '[Session Config] Configuration errors:\n' + errors.join('\n');
+    logger.error(errorMsg);
+    throw new Error(errorMsg);
+  }
+
+  logger.info('[Session Config] Configuration validated successfully', {
+    sessionTimeout: `${sessionConfig.sessionTimeout / 3600000} hours`,
+    absoluteTimeout: `${sessionConfig.absoluteTimeout / 3600000} hours`,
+    redisTTL: `${sessionConfig.redisTTL / 3600000} hours`,
+  });
+}
+
+/**
+ * Get session config based on user role and remember me preference
+ *
+ * Simplified approach:
+ * - Remember me only extends the ABSOLUTE timeout (hard lifetime limit)
+ * - Session timeout (inactivity) remains constant
+ * - Redis TTL automatically adjusts with a consistent buffer
+ *
+ * This ensures:
+ * - Active users stay logged in (sliding window)
+ * - Sessions expire after max lifetime (absolute)
+ * - Cookie expiration matches absolute timeout (prevents phantom sessions)
+ */
+export function getSessionConfig(userRole: string, rememberMe = false): SessionConfig {
+  const config: SessionConfig = { ...BASE_CONFIG };
+
+  // Remember me extends absolute timeout minimum
+  if (rememberMe) {
+    const REMEMBER_ME_ABSOLUTE_MIN = 10 * 60 * 60 * 1000; // 10 hours minimum
+    config.absoluteTimeout = Math.max(BASE_CONFIG.absoluteTimeout, REMEMBER_ME_ABSOLUTE_MIN);
+
+    // Redis TTL = absolute timeout + consistent 30 min buffer
+    config.redisTTL = config.absoluteTimeout + (30 * 60 * 1000);
+  }
+
+  // Validate the config before returning
+  if (config.sessionTimeout >= config.absoluteTimeout) {
+    logger.error(
+      `[Session Config] Invalid config: sessionTimeout >= absoluteTimeout ` +
+      `(${config.sessionTimeout / 3600000}h >= ${config.absoluteTimeout / 3600000}h)`
+    );
+    throw new Error('Invalid session configuration');
+  }
+
+  if (config.redisTTL <= config.absoluteTimeout) {
+    logger.error(
+      `[Session Config] Invalid config: redisTTL <= absoluteTimeout ` +
+      `(${config.redisTTL / 3600000}h <= ${config.absoluteTimeout / 3600000}h)`
+    );
+    throw new Error('Invalid session configuration');
+  }
 
   return config;
+}
+
+/**
+ * Get cookie max-age for session cookie
+ * CRITICAL: Must match absolute timeout to prevent phantom sessions
+ */
+export function getSessionCookieMaxAge(config: SessionConfig): number {
+  // Cookie max-age = absolute timeout (user must re-login after this)
+  return Math.floor(config.absoluteTimeout / 1000);
+}
+
+/**
+ * Get CSRF token TTL based on session config
+ * Simplified: CSRF expires with session (absolute timeout + small buffer)
+ */
+export function getCsrfTokenTTL(config: SessionConfig): number {
+  // CSRF should expire when session expires
+  // Use absolute timeout + 5 min buffer for clock skew
+  return Math.floor(config.absoluteTimeout / 1000) + 300;
 }
 
 /**
@@ -122,22 +209,3 @@ Session Configuration:
 }
 
 export default sessionConfig;
-
-/**
- * Validate session TTL relationships at startup to prevent configuration issues
- */
-export function validateSessionTTLs(): void {
-  if (sessionConfig.sessionTimeout >= sessionConfig.absoluteTimeout) {
-    logger.warn(
-      `[Session Config] WARNING: sessionTimeout (${sessionConfig.sessionTimeout / 3600000}h) ` +
-      `should be < absoluteTimeout (${sessionConfig.absoluteTimeout / 3600000}h) for proper session management`
-    );
-  }
-
-  if (sessionConfig.redisTTL <= sessionConfig.absoluteTimeout) {
-    logger.warn(
-      `[Session Config] WARNING: redisTTL (${sessionConfig.redisTTL / 3600000}h) ` +
-      `should be > absoluteTimeout (${sessionConfig.absoluteTimeout / 3600000}h) to prevent premature expiration`
-    );
-  }
-}

@@ -96,7 +96,7 @@ export function registerHealthEndpoints(app: express.Express, options: HealthEnd
   app.get(`${apiPrefix}/csrf-token`, noCache, async (req: Request, res: Response) => {
     try {
       if (shouldUseCsrf) {
-        const { generateCSRFResponse } = await import("../utils/csrfUnified.js");
+        const { generateCSRFResponse } = await import("../utils/csrfSimple.js");
         const response = await generateCSRFResponse(req, res);
         res.status(200).json(response);
       } else {
