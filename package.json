@@ -68,6 +68,7 @@
     "csrf-csrf": "^4.0.3",
     "dotenv": "^17.2.3",
     "etag": "^1.8.1",
+    "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "express-cache-controller": "^1.1.0",
     "express-rate-limit": "^8.1.0",
@@ -93,11 +94,9 @@
     "socket.io-client": "4.8.1",
     "systeminformation": "^5.27.11",
     "uuid": "^13.0.0",
-    "validator": "13.15.15",
-    "whatsapp-web.js": "^1.34.1",
+    "validator": "^13.15.22",
     "winston": "^3.18.3",
-    "winston-daily-rotate-file": "^5.0.0",
-    "xlsx": "^0.18.5"
+    "winston-daily-rotate-file": "^5.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.37.0",
