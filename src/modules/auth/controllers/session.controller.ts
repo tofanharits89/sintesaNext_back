@@ -8,7 +8,7 @@ import logger from "../../../config/logger.js";
 import { AuthenticationError } from "../../../utils/standardErrors.js";
 import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
-import { clearSessionCSRF } from "../../../utils/csrfUnified.js";
+import { invalidateCSRFBySessionId } from "../../../utils/csrfSimple.js";
 import { destroySessionBySid, getSessionBySid, touchSession, getSessionTTLs } from "../../../services/sessionStore.js";
 import { SessionTimeoutManager, getSessionConfig } from "../../../config/sessionConfig.js";
 import { User } from "../../../models/index.js";
@@ -212,8 +212,7 @@ export const logout = async (req: Request, res: Response) => {
       try {
         await destroySessionBySid(String(sid));
         const rawSid = String(sid);
-        const sidHash = crypto.createHash('sha256').update(rawSid).digest('hex');
-        await clearSessionCSRF({ key: `sid:${sidHash}`, type: 'sid', value: sidHash, sessionSid: rawSid });
+        await invalidateCSRFBySessionId(rawSid);
       } catch (e) {
         logger.warn(`Logout cleanup failed: ${(e as Error).message}`);
       }

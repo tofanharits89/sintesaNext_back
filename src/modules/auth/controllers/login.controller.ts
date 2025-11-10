@@ -11,7 +11,7 @@ import { User } from "../../../models/index.js";
 import { comparePassword } from "../../../utils/password.js";
 import { createSession, destroyUserSession, getSessionTTLs } from "../../../services/sessionStore.js";
 import { SocketManager } from "../services/session/socketManager.js";
-import { createSessionCSRFToken, resolveIdentifierForValidation } from "../../../utils/csrfUnified.js";
+import { createSessionCSRFToken, getCsrfIdentifierFromRequest } from "../../../utils/csrfSimple.js";
 import { cache } from "../../../services/cache.js";
 import crypto from "crypto";
 import { LoginHistoryService } from "../services/login-history.service.js";
@@ -25,26 +25,35 @@ export const login = async (req: Request, res: Response) => {
     if (!username || !password) {
       throw new ValidationError("Username and password are required");
     }
-    // Server-side captcha validation tied to CSRF session
-    {
-      const ident = resolveIdentifierForValidation(req);
-      const key = ident ? `captcha:${ident.key}` : null;
-      const expected = key ? await cache.get(key) : null;
-      if (!captcha || !expected || String(captcha) !== String(expected)) {
-        throw new ValidationError("Captcha validation failed");
-      }
-      try { if (key) await cache.del(key); } catch {}
-    }
 
-    const user = await User.findOne({ where: { username, status: "active" } });
-
-    // Determine client IP once
+    // Determine client IP once (early, used for captcha and other validations)
     const xff = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
     const clientIp = Array.isArray(xff)
       ? xff[0]
       : typeof xff === "string"
         ? xff.split(",")[0].trim()
         : (req as any).ip;
+
+    // Server-side captcha validation tied to CSRF session
+    {
+      const ident = getCsrfIdentifierFromRequest(req);
+      // Use same key format as captcha endpoint
+      const key = ident ? `captcha:${ident.key}` : `captcha:default:${clientIp}`;
+      const expected = await cache.get(key);
+      if (!captcha || !expected || String(captcha) !== String(expected)) {
+        logger.warn('[LOGIN] Captcha validation failed', {
+          hasIdentifier: !!ident,
+          hasCaptcha: !!captcha,
+          hasExpected: !!expected,
+          key,
+          clientIp,
+        });
+        throw new ValidationError("Captcha validation failed");
+      }
+      try { await cache.del(key); } catch {}
+    }
+
+    const user = await User.findOne({ where: { username, status: "active" } });
 
     // Check lockout (Redis and DB)
     const uKey = String(username || '').toLowerCase();
@@ -100,15 +109,16 @@ export const login = async (req: Request, res: Response) => {
     CookieManager.setSessionCookie(res, session.sid, Math.floor(sessionTimeoutMs / 1000));
 
     // Generate CSRF token bound to sid (hash sid for identifier privacy)
-    let csrfToken = null;
+    let csrfTokenString = null;
     try {
       const sidHash = crypto.createHash('sha256').update(session.sid).digest('hex');
-      csrfToken = await createSessionCSRFToken({
+      const { token: csrfToken } = await createSessionCSRFToken({
         key: `sid:${sidHash}`,
         type: 'sid',
         value: sidHash,
         sessionSid: session.sid,
       });
+      csrfTokenString = csrfToken;
       CookieManager.setCSRFToken(res, csrfToken);
       CookieManager.clearCSRFSession(res);
     } catch (e) {
@@ -125,11 +135,11 @@ export const login = async (req: Request, res: Response) => {
     const userResponse = createUserResponse(user);
 
     // Return CSRF token in both header and response body for backward compatibility
-    if (csrfToken) {
-      res.set('X-CSRF-Token', csrfToken);
+    if (csrfTokenString) {
+      res.set('X-CSRF-Token', csrfTokenString);
     }
 
-    return sendSuccess(res, { user: userResponse, csrfToken }, "Login successful");
+    return sendSuccess(res, { user: userResponse, csrfToken: csrfTokenString }, "Login successful");
   } catch (error: any) {
     if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;
