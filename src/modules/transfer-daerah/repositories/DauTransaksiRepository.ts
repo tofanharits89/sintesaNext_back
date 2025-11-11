@@ -1,9 +1,34 @@
 import { QueryTypes } from "sequelize";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
-import { DauTransaksiQuery, DauDetailTransaksiBody } from "../types/index.js";
 
 const TKD_SCHEMA = process.env.TKD_SCHEMA || "tkd";
 const tkdTable = (name: string) => `${TKD_SCHEMA}.${name}`;
+
+// Type definitions
+interface DauTransaksiQuery {
+  thang?: number;
+  kdkppn?: string;
+  kdpemda?: string;
+  bulan?: number;
+}
+
+interface DauDetailTransaksiBody {
+  thang: string;
+  kdkppn: string;
+  kdpemda: string;
+  jan?: number;
+  peb?: number;
+  mar?: number;
+  apr?: number;
+  mei?: number;
+  jun?: number;
+  jul?: number;
+  ags?: number;
+  sep?: number;
+  okt?: number;
+  nov?: number;
+  des?: number;
+}
 
 export class DauTransaksiRepository {
   async findDauTransaksi(query: DauTransaksiQuery) {
@@ -55,9 +80,9 @@ export class DauTransaksiRepository {
 
   async createDauDetailTransaksi(data: DauDetailTransaksiBody) {
     const sql = `
-      INSERT INTO ${tkdTable("dau_detail_transaksi")} 
+      INSERT INTO ${tkdTable("dau_detail_transaksi")}
       (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
-      VALUES 
+      VALUES
       (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, DATE_TRUNC('second', NOW()))
       ON CONFLICT (thang, kdkppn, kdpemda) DO UPDATE SET
       jan = EXCLUDED.jan, peb = EXCLUDED.peb, mar = EXCLUDED.mar, apr = EXCLUDED.apr,
@@ -91,6 +116,19 @@ export class DauTransaksiRepository {
   }
 
   async findDauRekapBulanan(kdpemda: string, bulan: string) {
+    // Input validation - catch invalid values before SQL
+    if (!kdpemda || !bulan || kdpemda.trim() === "" || bulan.trim() === "" ||
+        kdpemda === "undefined" || kdpemda === "null" ||
+        bulan === "undefined" || bulan === "null") {
+      throw new Error('Both kdpemda and bulan must be provided with valid values');
+    }
+
+    // Validate that we can parse bulan as integer
+    const bulanNum = parseInt(bulan.trim());
+    if (isNaN(bulanNum) || bulanNum < 1 || bulanNum > 12) {
+      throw new Error(`Invalid bulan parameter: must be a number between 1-12, received "${bulan}"`);
+    }
+
     const sql = `
       SELECT thang,
              kdpemda,
@@ -104,13 +142,13 @@ export class DauTransaksiRepository {
              potongan,
              salur
       FROM ${tkdTable("rekap")}
-      WHERE kdpemda = :kdpemda
-        AND bulan = :bulan
+      WHERE TRIM(kdpemda) = TRIM(:kdpemda)
+        AND CAST(TRIM(bulan) AS INTEGER) = :bulanNum
     `;
 
     return await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
-      replacements: { kdpemda, bulan },
+      replacements: { kdpemda: kdpemda.trim(), bulanNum },
     });
   }
 
