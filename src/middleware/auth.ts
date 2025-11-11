@@ -4,7 +4,7 @@ import { AuthenticationError } from "../utils/standardErrors.js";
 import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
 import { getSessionBySid, touchSession, getSessionTTLs } from "../services/sessionStore.js";
 import { User } from "../models/index.js";
-import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
+import { SessionTimeoutManager, getSessionConfig, getSessionCookieMaxAge } from "../config/sessionConfig.js";
 import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap } from "../config/roles.js";
 import { createUserContext } from "../utils/userContext.js";
 
@@ -66,8 +66,8 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // This prevents phantom sessions where cookie outlives server session
     try {
       const cfg = getSessionConfig(user.role, Boolean(session.rememberMe));
-      // Use helper function to get cookie max-age
-      const cookieMaxAgeSeconds = Math.floor(cfg.absoluteTimeout / 1000);
+      // Use helper function to get cookie max-age based on ABSOLUTE timeout
+      const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
       CookieManager.setSessionCookie(res, sid, cookieMaxAgeSeconds);
 
       logger.debug(`[AUTH] Session cookie refreshed with absolute timeout`, {

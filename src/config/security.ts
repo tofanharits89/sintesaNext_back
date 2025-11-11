@@ -27,8 +27,6 @@ export function baseHelmet() {
       action: 'deny',
     },
     
-    // X-XSS-Protection - Legacy XSS protection
-    xssFilter: true,
     
     // Referrer-Policy - Control referrer information
     referrerPolicy: {
@@ -105,7 +103,6 @@ export function helmetWithCSP() {
     } : false,
     noSniff: true,
     frameguard: { action: 'deny' },
-    xssFilter: true,
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     hidePoweredBy: true,
     dnsPrefetchControl: { allow: false },
@@ -146,7 +143,6 @@ export function getSecurityHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    'X-XSS-Protection': '1; mode=block',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-DNS-Prefetch-Control': 'off',
     'X-Download-Options': 'noopen',

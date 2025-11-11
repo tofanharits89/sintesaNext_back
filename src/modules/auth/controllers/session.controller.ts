@@ -10,7 +10,7 @@ import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { invalidateCSRFBySessionId } from "../../../utils/csrfSimple.js";
 import { destroySessionBySid, getSessionBySid, touchSession, getSessionTTLs } from "../../../services/sessionStore.js";
-import { SessionTimeoutManager, getSessionConfig } from "../../../config/sessionConfig.js";
+import { SessionTimeoutManager, getSessionConfig, getSessionCookieMaxAge } from "../../../config/sessionConfig.js";
 import { User } from "../../../models/index.js";
 import { createUserResponse } from "../../../utils/authResponses.js";
 import { createUserContext } from "../../../utils/userContext.js";
@@ -119,12 +119,16 @@ export const getSession = async (req: Request, res: Response) => {
       });
     }
 
-    // CRITICAL FIX: Slide session cookie expiration to match Redis TTL
-    // This ensures the browser cookie expiration aligns with server-side session
+    // CRITICAL FIX: Set cookie Max-Age to match ABSOLUTE timeout
+    // This ensures the browser cookie expiration aligns with the maximum session lifetime
     try {
-      const { sessionTimeoutMs } = getSessionTTLs(userData.role, Boolean(session.rememberMe));
-      CookieManager.setSessionCookie(res, String(sid), Math.floor(sessionTimeoutMs / 1000));
-      logger.debug(`[SESSION] Cookie refreshed: ${sid}`);
+      const cookieMaxAgeSeconds = getSessionCookieMaxAge(sessionConfig);
+      CookieManager.setSessionCookie(res, String(sid), cookieMaxAgeSeconds);
+      logger.debug(`[SESSION] Session cookie refreshed with absolute timeout`, {
+        sid,
+        cookieMaxAgeHours: cookieMaxAgeSeconds / 3600,
+        absoluteTimeoutHours: sessionConfig.absoluteTimeout / 3600000,
+      });
     } catch (e) {
       logger.warn("[SESSION] Failed to slide session cookie", { error: (e as any)?.message });
     }

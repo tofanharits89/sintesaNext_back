@@ -9,7 +9,8 @@ import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { User } from "../../../models/index.js";
 import { comparePassword } from "../../../utils/password.js";
-import { createSession, destroyUserSession, getSessionTTLs } from "../../../services/sessionStore.js";
+import { createSession, destroyUserSession } from "../../../services/sessionStore.js";
+import { getSessionConfig, getSessionCookieMaxAge } from "../../../config/sessionConfig.js";
 import { SocketManager } from "../services/session/socketManager.js";
 import { createSessionCSRFToken, getCsrfIdentifierFromRequest } from "../../../utils/csrfSimple.js";
 import { cache } from "../../../services/cache.js";
@@ -105,8 +106,10 @@ export const login = async (req: Request, res: Response) => {
     const remember = Boolean(rememberMe);
     const session = await createSession(user.id, user.role, remember);
 
-    const { sessionTimeoutMs } = getSessionTTLs(user.role, remember);
-    CookieManager.setSessionCookie(res, session.sid, Math.floor(sessionTimeoutMs / 1000));
+    // Set cookie Max-Age to ABSOLUTE timeout to prevent phantom sessions
+    const cfg = getSessionConfig(user.role, remember);
+    const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
+    CookieManager.setSessionCookie(res, session.sid, cookieMaxAgeSeconds);
 
     // Generate CSRF token bound to sid (hash sid for identifier privacy)
     let csrfTokenString = null;

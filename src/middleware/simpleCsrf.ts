@@ -35,9 +35,17 @@ export async function simpleCsrfProtection(
     return next();
   }
 
-  // Only validate for authenticated routes
-  // This prevents CSRF attacks on unauthenticated endpoints
-  if (!(req as any)._authPassed) {
+  // Determine if this request targets the logout endpoint. We must protect
+  // logout with CSRF even if authenticate() hasn't run and _authPassed is false.
+  const pathStr = (req as any).path || '';
+  const baseUrlStr = (req as any).baseUrl || '';
+  const originalUrlStr = (req as any).originalUrl || '';
+  const _candidates = [pathStr, `${baseUrlStr}${pathStr}`, originalUrlStr].filter(Boolean) as string[];
+  const isLogoutPath = _candidates.some((c) => typeof c === 'string' && c.endsWith('/auth/logout'));
+
+  // Only validate for authenticated routes by default, but ALWAYS validate
+  // for the logout endpoint to prevent CSRF logout.
+  if (!(req as any)._authPassed && !isLogoutPath) {
     logger.debug('[CSRF-Simple] Skipping validation - authentication not checked', {
       method: req.method,
       path: req.path,
