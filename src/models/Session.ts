@@ -1,121 +1,145 @@
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from "sequelize";
 import sequelize from "../config/sequelize.js";
 
-// Define the Session model interface
-interface SessionModel extends Model<InferAttributes<SessionModel>, InferCreationAttributes<SessionModel>> {
+export class Session extends Model<InferAttributes<Session>, InferCreationAttributes<Session>> {
   // Primary key
-  id: CreationOptional<string>;
-  
-  // Required fields
-  user_id: string;
-  expires_at: Date;
-  
-  // Optional fields with defaults
-  is_active: CreationOptional<boolean>;
-  last_activity: CreationOptional<Date>;
-  
-  // Optional fields
-  token_hash?: string | null;
-  refresh_token_hash?: string | null;
-  user_agent?: string | null;
-  ip_address?: string | null;
-  // Security and realtime fields
-  socket_connected?: boolean | null;
-  socket_id?: string | null;
-  // Token versioning for security
-  refresh_token_version?: number | null;
+  declare id: CreationOptional<string>;
+
+  // Session identifier
+  declare sid: string;
+
+  // User association
+  declare userId: string;
+
+  // Session metadata
+  declare role: string;
+  declare rememberMe: boolean | null;
+
+  // CSRF token version for race condition prevention
+  declare csrfTokenVersion: number;
+
+  // Timestamps
+  declare createdAt: CreationOptional<Date>;
+  declare lastActivity: Date;
+
+  // Expiry (timestamp - for backward compatibility with existing schema)
+  declare expiresAt: Date;
+
+  // Absolute expiry (epoch milliseconds)
+  declare absoluteExpiresAt: number;
+
+  // Device and socket tracking
+  declare deviceFingerprint: string | null;
+  declare socketConnected: boolean | null;
+  declare socketId: string | null;
+
+  // Timestamps
+  declare updatedAt: CreationOptional<Date>;
 }
 
-const Session = sequelize.define<SessionModel>(
-  "sessions",
+Session.init(
   {
     id: {
       type: DataTypes.UUID,
       defaultValue: DataTypes.UUIDV4,
       primaryKey: true,
     },
-    user_id: {
+    sid: {
+      type: DataTypes.STRING(64),
+      allowNull: false,
+      unique: true,
+    },
+    userId: {
       type: DataTypes.UUID,
       allowNull: false,
-      references: {
-        model: "users",
-        key: "id",
-      },
-      onDelete: "CASCADE",
+      references: { model: 'users', key: 'id' },
+      onDelete: 'CASCADE',
     },
-
-    token_hash: {
-      type: DataTypes.CHAR(64),
-      allowNull: true,
-    },
-    refresh_token_hash: {
-      type: DataTypes.CHAR(64),
-      allowNull: true,
-    },
-    user_agent: {
-      type: DataTypes.STRING(500),
-      allowNull: true,
-    },
-    ip_address: {
-      type: DataTypes.STRING(45),
-      allowNull: true,
-    },
-    // Optional realtime tracking (if columns exist in DB)
-    socket_connected: {
-      type: DataTypes.BOOLEAN,
-      allowNull: true,
-    },
-    socket_id: {
-      type: DataTypes.STRING(128),
-      allowNull: true,
-    },
-    expires_at: {
-      type: DataTypes.DATE,
+    role: {
+      type: DataTypes.STRING(20),
       allowNull: false,
     },
-    last_activity: {
-      type: DataTypes.DATE,
-      defaultValue: DataTypes.NOW,
-    },
-    is_active: {
+    rememberMe: {
       type: DataTypes.BOOLEAN,
-      defaultValue: true,
+      allowNull: true,
+      defaultValue: false,
     },
-    // Token versioning for refresh token rotation
-    refresh_token_version: {
+    csrfTokenVersion: {
       type: DataTypes.INTEGER,
       allowNull: false,
       defaultValue: 1,
-      comment: "Increments with each refresh to prevent old token reuse",
+      field: 'csrfTokenVersion',  // Explicitly set column name to match database
+      comment: 'CSRF token version to prevent race conditions',
+    },
+    createdAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    lastActivity: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    expiresAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      comment: 'Session expiry timestamp (backward compatibility)',
+    },
+    absoluteExpiresAt: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
+      comment: 'Epoch milliseconds when session expires',
+    },
+    deviceFingerprint: {
+      type: DataTypes.STRING(32),
+      allowNull: true,
+    },
+    socketConnected: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true,
+      defaultValue: false,
+    },
+    socketId: {
+      type: DataTypes.STRING(128),
+      allowNull: true,
+    },
+    updatedAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
     },
   },
   {
+    sequelize,
+    tableName: 'sessions',
+    modelName: 'Session',
     indexes: [
       {
-        fields: ["user_id"],
+        unique: true,
+        fields: ['sid'],
       },
       {
-        fields: ["expires_at"],
+        fields: ['userId'],
       },
       {
-        fields: ["is_active"],
+        fields: ['deviceFingerprint'],
       },
       {
-        fields: ["token_hash"],
+        fields: ['userId', 'deviceFingerprint'],
       },
       {
-        fields: ["refresh_token_hash"],
-      },
-      // Optional: only effective if columns exist in DB
-      {
-        fields: ["socket_connected"],
+        fields: ['absoluteExpiresAt'],
       },
       {
-        fields: ["socket_id"],
+        fields: ['lastActivity'],
+      },
+      {
+        fields: ['csrfTokenVersion'],
+        using: 'btree',
       },
     ],
-  },
+  }
 );
 
 export default Session;
-export type { SessionModel };

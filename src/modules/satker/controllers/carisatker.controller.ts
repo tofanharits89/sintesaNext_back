@@ -3,6 +3,7 @@ import { Op } from "sequelize";
 import Carisatker from "../../../models/Carisatker.js";
 import logger from "../../../config/logger.js";
 import sequelize from "../../../config/sequelize.js";
+import { RbacQueryService } from "../../inquiry-data/services/rbac-query.service.js";
 
 // Dynamically detect available columns to maximize returned fields
 let CACHED_ATTRIBUTES: string[] | null = null;
@@ -54,12 +55,74 @@ export const getAllCarisatker = async (req: Request | any, res: Response | any) 
 
     // Build where clause for search
     const whereClause: any = {};
+
+    // Apply RBAC filtering based on user role first
+    const rbacService = new RbacQueryService();
+    const rbacCondition = rbacService.getRbacCondition((req as any).user);
+
+    // Debug logging to check user object and RBAC condition
+    (logger as any).debug(`[carisatker] User context:`, {
+      userId: (req as any).user?.id,
+      userRole: (req as any).user?.role,
+      kdkanwil: (req as any).user?.kdkanwil,
+      kdkppn: (req as any).user?.kdkppn,
+      rbacCondition,
+    });
+
+    if (rbacCondition) {
+      if ((rbacCondition as any).error) {
+        // RBAC error - return 403 Forbidden
+        (logger as any).warn(`[carisatker] RBAC Error for user ${(req as any).user?.id}:`, {
+          error: (rbacCondition as any).error,
+          userRole: (req as any).user?.role,
+          kdkanwil: (req as any).user?.kdkanwil,
+        });
+        return res.status(403).json({
+          success: false,
+          message: (rbacCondition as any).error,
+        });
+      }
+
+      // Parse RBAC clause to extract field and value
+      // Expected format: "main.kdkanwil = '123'" or "main.kdkppn = '456'"
+      const clause = (rbacCondition as any).clause;
+      (logger as any).debug(`[carisatker] RBAC clause:`, { clause });
+
+      if (clause) {
+        const match = clause.match(/main\.(\w+)\s*=\s*'(.+)'/);
+        if (match) {
+          const field = match[1]; // e.g., 'kdkanwil' or 'kdkppn'
+          const value = match[2]; // e.g., '123'
+
+          // Store RBAC filter separately
+          (whereClause as any)[field] = value;
+
+          (logger as any).info(`[carisatker] Will apply RBAC filter:`, {
+            userId: (req as any).user?.id,
+            userRole: (req as any).user?.role,
+            field,
+            value,
+            search,
+          });
+        }
+      }
+    }
+
     if (search) {
       // PostgreSQL-compatible case-insensitive search using ILIKE
-      whereClause[Op.or] = [
-        { kdsatker: { [Op.iLike]: `%${search}%` } }, // PostgreSQL ILIKE for case-insensitive search
-        { nmsatker: { [Op.iLike]: `%${search}%` } }, // PostgreSQL ILIKE for case-insensitive search
-      ];
+      const searchCondition: any = {
+        [Op.or]: [
+          { kdsatker: { [Op.iLike]: `%${search}%` } }, // PostgreSQL ILIKE for case-insensitive search
+          { nmsatker: { [Op.iLike]: `%${search}%` } }, // PostgreSQL ILIKE for case-insensitive search
+        ],
+      };
+
+      // If we have both RBAC filter and search, use Op.and
+      if (Object.keys(whereClause).length > 0) {
+        (whereClause as any)[Op.and] = [searchCondition];
+      } else {
+        Object.assign(whereClause, searchCondition);
+      }
 
       // Debug logging for search
       (logger as any).debug(`[carisatker] Search query for "${search}":`, {
@@ -69,6 +132,13 @@ export const getAllCarisatker = async (req: Request | any, res: Response | any) 
     }
 
     const attributes = await getAvailableAttributes();
+
+    // Log the final whereClause before executing query
+    (logger as any).debug(`[carisatker] Final whereClause:`, {
+      whereClause: JSON.stringify(whereClause, null, 2),
+      hasRbacFilter: Object.keys(whereClause).some(key => key !== 'Op'),
+    });
+
     const carisatkerData = await (Carisatker as any).findAll({
       attributes,
       where: whereClause,
@@ -79,9 +149,20 @@ export const getAllCarisatker = async (req: Request | any, res: Response | any) 
     (logger as any).info(`[carisatker] Retrieved ${carisatkerData.length} carisatker records`, {
       search,
       resultCount: carisatkerData.length,
-      unlimited: true,
+      userRole: (req as any).user?.role,
       userId: (req as any).user?.id,
+      kdkanwil: (req as any).user?.kdkanwil,
+      rbacApplied: !!rbacCondition && !(rbacCondition as any).error,
     });
+
+    // Log sample of first few results to verify filtering
+    if (carisatkerData.length > 0) {
+      (logger as any).debug(`[carisatker] First 3 results:`, carisatkerData.slice(0, 3).map((item: any) => ({
+        kdsatker: item.kdsatker,
+        nmsatker: item.nmsatker,
+        kdkanwil: item.kdkanwil,
+      })));
+    }
 
     // Log first few results for debugging
     if (search && carisatkerData.length > 0) {
@@ -144,8 +225,62 @@ export const getCarisatkerByCode = async (req: Request | any, res: Response | an
       });
     }
 
+    // Apply RBAC check - ensure user has permission to view this satker
+    const rbacService = new RbacQueryService();
+    const rbacCondition = rbacService.getRbacCondition((req as any).user);
+
+    if (rbacCondition) {
+      if ((rbacCondition as any).error) {
+        (logger as any).warn(`[carisatker] RBAC Error for user ${(req as any).user?.id}:`, {
+          error: (rbacCondition as any).error,
+          userRole: (req as any).user?.role,
+          kdsatker,
+        });
+        return res.status(403).json({
+          success: false,
+          message: (rbacCondition as any).error,
+        });
+      }
+
+      // Check if the retrieved satker matches the user's jurisdiction
+      const clause = (rbacCondition as any).clause;
+      if (clause) {
+        const match = clause.match(/main\.(\w+)\s*=\s*'(.+)'/);
+        if (match) {
+          const field = match[1]; // e.g., 'kdkanwil' or 'kdkppn'
+          const expectedValue = match[2]; // e.g., '123'
+          const actualValue = carisatkerData[field];
+
+          if (actualValue !== expectedValue) {
+            (logger as any).warn(`[carisatker] Access denied - user attempted to access unauthorized satker:`, {
+              userId: (req as any).user?.id,
+              userRole: (req as any).user?.role,
+              kdsatker,
+              requestedField: field,
+              expectedValue,
+              actualValue,
+            });
+            return res.status(403).json({
+              success: false,
+              message: "Anda tidak memiliki akses untuk melihat data satker ini",
+            });
+          }
+
+          (logger as any).info(`[carisatker] RBAC check passed:`, {
+            userId: (req as any).user?.id,
+            userRole: (req as any).user?.role,
+            kdsatker,
+            field,
+            value: actualValue,
+          });
+        }
+      }
+    }
+
     (logger as any).info(`Retrieved carisatker by code: ${kdsatker}`, {
       userId: (req as any).user?.id,
+      userRole: (req as any).user?.role,
+      rbacApplied: !!rbacCondition && !(rbacCondition as any).error,
     });
 
     return res.json({

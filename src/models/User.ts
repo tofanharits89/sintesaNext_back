@@ -137,7 +137,7 @@ const User = sequelize.define<UserModel>(
     },
     // Remove manual indexes - unique constraints on username/email automatically create indexes
     // Foreign key constraints also automatically create indexes
-    // This reduces total index count to stay under MySQL's 64 index limit
+    // PostgreSQL handles many indexes efficiently, relying on automatic index creation
   },
 );
 

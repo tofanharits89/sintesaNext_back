@@ -2,9 +2,11 @@ import { Request, Response, NextFunction } from "express";
 import logger from "../config/logger.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
-import { getSessionBySid, touchSession, getSessionTtls } from "../services/sessionStore.js";
+import { getSessionBySid, touchSession, getSessionTTLs } from "../services/sessionStore.js";
 import { User } from "../models/index.js";
 import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
+import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap } from "../config/roles.js";
+import { createUserContext } from "../utils/userContext.js";
 
 /**
  * Single-session authentication (sid cookie)
@@ -41,30 +43,45 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // hydrate user for request (fresh status/role)
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'active') {
-      throw new AuthenticationError("User not found or inactive");
+      throw new AuthenticationError("User account is not active");
     }
 
-    req.user = {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      status: user.status,
-      kd_kanwil: (user as any).kd_kanwil,
-      kd_kppn: (user as any).kd_kppn,
-    } as any;
+    // Use standardized user context
+    req.user = createUserContext(user);
 
     // sliding window (only after passing inactivity check)
-    await touchSession(sid, user.role);
-
-    // Best practice: slide the cookie Max-Age alongside Redis TTL so the browser keeps the session while active
     try {
-      const { sessionTimeoutMs } = getSessionTtls(user.role);
-      CookieManager.setSessionCookie(res, sid, Math.floor(sessionTimeoutMs / 1000));
-    } catch (e) {
-      logger.warn("[AUTH] Failed to slide session cookie", { error: (e as any)?.message });
+      await touchSession(sid, user.role);
+      logger.debug(`[AUTH] Session activity updated successfully: ${sid}`);
+    } catch (error: any) {
+      // Log but don't fail - session is still valid
+      logger.error("[AUTH] Failed to update session activity", {
+        sid,
+        userId: user.id,
+        error: error?.message,
+      });
     }
+
+    // CRITICAL: Set cookie Max-Age to match absolute timeout
+    // This prevents phantom sessions where cookie outlives server session
+    try {
+      const cfg = getSessionConfig(user.role, Boolean(session.rememberMe));
+      // Use helper function to get cookie max-age
+      const cookieMaxAgeSeconds = Math.floor(cfg.absoluteTimeout / 1000);
+      CookieManager.setSessionCookie(res, sid, cookieMaxAgeSeconds);
+
+      logger.debug(`[AUTH] Session cookie refreshed with absolute timeout`, {
+        sid,
+        cookieMaxAgeHours: cookieMaxAgeSeconds / 3600,
+        absoluteTimeoutHours: cfg.absoluteTimeout / 3600000,
+      });
+    } catch (e) {
+      logger.warn("[AUTH] Failed to set session cookie", { error: (e as any)?.message });
+    }
+
+    // Mark that authentication passed - used by CSRF protection
+    (req as any)._authPassed = true;
+
     next();
   } catch (err: any) {
     logger.error("[AUTH] Authentication failed:", err?.message || err);
@@ -72,54 +89,14 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
-export const optionalAuthenticate = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const sid = req.cookies?.[COOKIE_NAMES.SID];
-    if (!sid) { req.user = null as any; return next(); }
-    const session = await getSessionBySid(sid);
-    if (!session || Date.now() >= session.absoluteExpiresAt) {
-      req.user = null as any; return next();
-    }
-
-    // Enforce inactivity timeout before sliding (optional auth just drops user on inactivity)
-    {
-      const cfg = getSessionConfig(session.role, session.rememberMe);
-      const lastActivityAt = new Date(session.lastActivity);
-      if (SessionTimeoutManager.isSessionInactive(lastActivityAt, cfg)) {
-        req.user = null as any; return next();
-      }
-    }
-
-    const user = await User.findByPk(session.userId);
-    if (!user || user.status !== 'active') { req.user = null as any; return next(); }
-    req.user = {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      status: user.status,
-      kd_kanwil: (user as any).kd_kanwil,
-      kd_kppn: (user as any).kd_kppn,
-    } as any;
-    await touchSession(sid, user.role);
-    try {
-      const { sessionTimeoutMs } = getSessionTtls(user.role);
-      CookieManager.setSessionCookie(_res, sid, Math.floor(sessionTimeoutMs / 1000));
-    } catch {}
-    next();
-  } catch {
-    req.user = null as any; next();
-  }
-};
-
 // No special processing on logout path in new model
 // Removed: logoutAuthenticate stub (logout is CSRF-protected and does not need special auth bypass)
 
 /**
- * Role-based access control middleware - unchanged for compatibility
+ * Role-based access control middleware using RBAC
+ * Checks if user has permission for a specific module and action
  */
-export const requireRole = (requiredRole: string) => {
+export const requireRole = (moduleName: ModuleName, action: string) => {
   return (req: Request, res: Response, next: NextFunction): void => {
     const user = req.user;
 
@@ -127,19 +104,10 @@ export const requireRole = (requiredRole: string) => {
       return next(new AuthenticationError("Authentication required"));
     }
 
-    const roleHierarchy = {
-      super_admin: 5,
-      co_admin: 4,
-      kantor_pusat: 3,
-      kanwil_djpb: 2,
-      kppn: 1,
-      lainnya: 0,
-    };
-
-    const userLevel = roleHierarchy[user.role as keyof typeof roleHierarchy] || 0;
-    const requiredLevel = roleHierarchy[requiredRole as keyof typeof roleHierarchy] || 0;
-
-    if (userLevel < requiredLevel) {
+    if (!hasPermission(user.role, moduleName, action)) {
+      logger.warn(
+        `Access denied for user ${user.username} (${user.role}) to ${moduleName}:${action}`,
+      );
       return next(new AuthenticationError("Insufficient permissions"));
     }
 
@@ -149,18 +117,62 @@ export const requireRole = (requiredRole: string) => {
 
 /**
  * Require admin role middleware
+ * Checks for co_admin or super_admin role (backward compatible)
  */
-export const requireAdmin = requireRole("co_admin");
+export const requireAdmin = (req: Request, res: Response, next: NextFunction): void => {
+  const user = req.user;
+
+  if (!user) {
+    return next(new AuthenticationError("Authentication required"));
+  }
+
+  // Allow super_admin and co_admin
+  if (user.role === "super_admin" || user.role === "co_admin") {
+    return next();
+  }
+
+  logger.warn(
+    `Access denied for user ${user.username} (${user.role}). Required role: co_admin or super_admin`,
+  );
+    return next(new AuthenticationError("Insufficient permissions"));
+};
 
 /**
  * Require super admin role middleware
+ * Checks specifically for super_admin role
  */
-export const requireSuperAdmin = requireRole("super_admin");
+export const requireSuperAdmin = (req: Request, res: Response, next: NextFunction): void => {
+  const user = req.user;
+
+  if (!user) {
+    return next(new AuthenticationError("Authentication required"));
+  }
+
+  // Check for super_admin role specifically
+  if (user.role !== "super_admin") {
+    logger.warn(
+      `Access denied for user ${user.username} (${user.role}). Required role: super_admin`,
+    );
+    return next(new AuthenticationError("Insufficient permissions"));
+  }
+
+  next();
+};
+
+/**
+ * Alternative admin check using RBAC (for new code)
+ * Usage: requireAdminRBAC("users", "edit")
+ */
+export const requireAdminRBAC = (moduleName: ModuleName, action: string) => {
+  return requireRole(moduleName, action);
+};
+
+
 
 export default {
   authenticate,
-  optionalAuthenticate,
   requireRole,
   requireAdmin,
   requireSuperAdmin,
+  requireAdminRBAC,
 };

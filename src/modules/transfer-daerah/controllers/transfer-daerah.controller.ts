@@ -1,11 +1,13 @@
 import { Request, Response, NextFunction } from "express";
 import { QueryTypes } from "sequelize";
 import logger from '../../../config/logger.js';
-import sequelizeTKD25 from '../../../config/sequelizeTKD25.js';
+import sequelizeMonev from '../../../config/sequelizeMonev.js';
 import NodeCache from "node-cache";
 
 // Initialize cache with 5 minute default TTL
 const cache = new NodeCache({ stdTTL: 300 });
+const TKD_SCHEMA = process.env.TKD_SCHEMA || "tkd";
+const tkdTable = (name: string) => `${TKD_SCHEMA}.${name}`;
 
 // Type definitions
 interface DauTransaksiQuery {
@@ -105,9 +107,9 @@ export const getDauTransaksi = async (
         D.NMPEMDA,
         D.ALOKASI AS ALOKASI,
         SUM(B.NILAI) AS NILAI
-      FROM tkd25.M_TRANSAKSI A
-      LEFT JOIN tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA
-      LEFT JOIN tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA
+      FROM ${tkdTable("M_TRANSAKSI")} A
+      LEFT JOIN ${tkdTable("ALOKASI_BULANAN_LIST")} D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA
+      LEFT JOIN ${tkdTable("DETAIL_KMK_DAU")} B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA
       ${whereSql}
       GROUP BY A.ID, A.BULAN, A.THANG, A.NMBULAN, A.KDKPPN, D.NMKPPN, A.KDPEMDA, D.NMPEMDA, D.ALOKASI
       ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA
@@ -115,7 +117,7 @@ export const getDauTransaksi = async (
 
     logger.info("Executing DAU Transaksi query", { thang: Number.isFinite(thang) ? thang : undefined, kppn: kppn || undefined, kabkota: kabkota || undefined, bulan: Number.isFinite(bulan) ? bulan : undefined });
 
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements });
+    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error: any) {
@@ -146,7 +148,7 @@ export const createDauDetailTransaksi = async (
     }
 
     const sql = `
-      INSERT INTO tkd25.dau_detail_transaksi 
+      INSERT INTO ${tkdTable("dau_detail_transaksi")} 
       (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
       VALUES 
       (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, NOW())
@@ -177,7 +179,7 @@ export const createDauDetailTransaksi = async (
 
     logger.info("Creating DAU Detail Transaksi", replacements);
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -232,14 +234,14 @@ export const getDauRekapBulanan = async (
              cabut,
              potongan,
              salur
-      FROM tkd25.rekap
+      FROM ${tkdTable("rekap")}
       WHERE CAST(kdpemda AS UNSIGNED) = CAST(:kdpemda AS UNSIGNED)
         AND CAST(bulan AS UNSIGNED) = CAST(:bulan AS UNSIGNED)
     `;
 
     logger.info("Executing DAU Rekap Bulanan query", { kdpemda, bulan });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda, bulan },
     });
@@ -290,14 +292,14 @@ export const getDauRekapByPemda = async (
              potongan,
              salur,
              kdkanwil
-      FROM tkd25.rekap
+      FROM ${tkdTable("rekap")}
       WHERE kdpemda = :kdpemda
       ORDER BY thang, bulan
     `;
 
     logger.info("Executing DAU Rekap by pemda query", { kdpemda });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda },
     });
@@ -330,13 +332,13 @@ export const getRefJenisOptions = async (
 
     const sql = `
       SELECT jenis, nmjenis
-      FROM tkd25.ref_kmk
+      FROM ${tkdTable("ref_kmk")}
       ORDER BY jenis
     `;
 
-    logger.info("Executing ref jenis options query (tkd25.ref_kmk)");
+    logger.info(`Executing ref jenis options query (${tkdTable("ref_kmk")})`);
 
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT });
+    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT });
     cache.set(cacheKey, rows);
     return res.json({ success: true, data: rows });
   } catch (error: any) {
@@ -375,14 +377,14 @@ export const getRefKriteriaByJenis = async (
 
     const sql = `
       SELECT id, id_kriteria, nm_kriteria
-      FROM tkd25.ref_kmk_dau_kriteria
+      FROM ${tkdTable("ref_kmk_dau_kriteria")}
       WHERE id = :jenis
       ORDER BY id_kriteria
     `;
 
     logger.info("Executing reference kriteria by jenis query", { jenis });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { jenis },
     });
@@ -426,7 +428,7 @@ export const getRefDasarPemotonganByKriteria = async (
     // Mirror JS controller: take distinct no_kmk for given kriteria
     const sql = `
       SELECT jenis, kriteria, no_kmk
-      FROM tkd25.ref_kmk_dau
+      FROM ${tkdTable("ref_kmk_dau")}
       WHERE kriteria = :kriteria
       GROUP BY jenis, kriteria, no_kmk
       ORDER BY no_kmk DESC
@@ -434,7 +436,7 @@ export const getRefDasarPemotonganByKriteria = async (
 
     logger.info("Executing reference dasar pemotongan by kriteria query", { kriteria });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kriteria },
     });
@@ -460,45 +462,49 @@ export const getKmkDauList = async (
 ): Promise<Response> => {
   try {
     const { year } = req.query as { year?: string };
+    const normalizedYear = year?.toString().trim();
 
-    const cacheKey = `kmk_dau_list_${year || "all"}`;
+    const cacheKey = `kmk_dau_list_${normalizedYear || "all"}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached });
     }
 
     const baseSql = `
-      SELECT a.id,
-             a.thang,
-             a.no_kmk,
+      SELECT DISTINCT a.id,
+             TRIM(a.thang) AS thang,
+             TRIM(a.no_kmk) AS no_kmk,
              a.tgl_kmk,
              EXTRACT(MONTH FROM a.tgl_kmk) AS bulan,
-             a.uraian,
+             TRIM(a.uraian) AS uraian,
              TRIM(a.filekmk) AS filekmk,
-             a.no_kmkcabut,
+             TRIM(a.no_kmkcabut) AS no_kmkcabut,
              a.tglcabut,
-             a.jenis,
-             nmjenis,
-             a.kriteria,
-             nm_kriteria,
-             a.status_cabut
-      FROM tkd25.ref_kmk_dau a
+             TRIM(a.jenis) AS jenis,
+             TRIM(nmjenis) AS nmjenis,
+             TRIM(a.kriteria) AS kriteria,
+             TRIM(nm_kriteria) AS nm_kriteria,
+             TRIM(a.status_cabut) AS status_cabut
+      FROM ${tkdTable("ref_kmk_dau")} a
       LEFT OUTER JOIN (
-        SELECT b.jenis, b.nmjenis AS nmjenis FROM tkd25.ref_kmk b
+        SELECT b.jenis, b.nmjenis AS nmjenis FROM ${tkdTable("ref_kmk")} b
       ) b ON a.jenis = b.jenis
       LEFT OUTER JOIN (
-        SELECT c.id, c.id_kriteria, c.nm_kriteria AS nm_kriteria FROM tkd25.ref_kmk_dau_kriteria c
+        SELECT 
+          TRIM(c.id) AS id, 
+          TRIM(c.id_kriteria) AS id_kriteria, 
+          TRIM(c.nm_kriteria) AS nm_kriteria 
+        FROM ${tkdTable("ref_kmk_dau_kriteria")} c
       ) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
-      ${year ? "WHERE a.thang = :year" : ""}
-      GROUP BY a.id, a.thang, a.no_kmk, a.tgl_kmk, a.uraian, a.filekmk, a.no_kmkcabut, a.tglcabut, a.jenis, nmjenis, a.kriteria, nm_kriteria, a.status_cabut
+      ${normalizedYear ? "WHERE TRIM(a.thang) = :year" : ""}
       ORDER BY a.tgl_kmk DESC, a.id DESC
     `;
 
-    logger.info("Executing KMK DAU list query", { year });
+    logger.info("Executing KMK DAU list query", { year: normalizedYear });
 
-    const rows = await sequelizeTKD25.query(baseSql, {
+    const rows = await sequelizeMonev.query(baseSql, {
       type: QueryTypes.SELECT,
-      replacements: year ? { year } : undefined,
+      replacements: normalizedYear ? { year: normalizedYear } : undefined,
     });
 
     cache.set(cacheKey, rows);
@@ -538,13 +544,13 @@ export const deleteKmkDau = async (
     }
 
     const sql = `
-      DELETE FROM tkd25.ref_kmk_dau 
+      DELETE FROM ${tkdTable("ref_kmk_dau")} 
       WHERE id = :id
     `;
 
     logger.info("Executing delete KMK DAU query", { id });
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.DELETE,
       replacements: { id },
     });
@@ -586,10 +592,10 @@ export const createKmkDau = async (
     }
 
     const sql = `
-      INSERT INTO tkd25.ref_kmk_dau 
+      INSERT INTO ${tkdTable("ref_kmk_dau")} 
       (id, no_kmk, thang, tgl_kmk, jenis, kriteria, uraian, kdkppn, kdpemda, filekmk, thangcabut, no_kmkcabut, tglcabut, uraiancabut, status_cabut, "createdAt", "updatedAt")
       VALUES 
-      ((SELECT COALESCE(MAX(id), 0) + 1 FROM tkd25.ref_kmk_dau), :no_kmk, :thang, :tgl_kmk, :jenis, :kriteria, :uraian, :kdkppn, :kdpemda, :filekmk, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, :status_cabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_dau")}), :no_kmk, :thang, :tgl_kmk, :jenis, :kriteria, :uraian, :kdkppn, :kdpemda, :filekmk, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, :status_cabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
@@ -611,7 +617,7 @@ export const createKmkDau = async (
 
     logger.info("Creating KMK DAU", replacements);
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -675,12 +681,12 @@ export const getDauPenundaanCabutByPemda = async (
              a.des,
              a.update_data,
              a.status_cabut
-      FROM tkd25.ref_kmk_penundaan a
-      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM tkd25.ref_kmk b) b ON a.jenis = b.jenis
-      LEFT OUTER JOIN (SELECT c.id, c.id_kriteria, c.nm_kriteria FROM tkd25.ref_kmk_dau_kriteria c) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
+      FROM ${tkdTable("ref_kmk_penundaan")} a
+      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM ${tkdTable("ref_kmk")} b) b ON a.jenis = b.jenis
+      LEFT OUTER JOIN (SELECT c.id, c.id_kriteria, c.nm_kriteria FROM ${tkdTable("ref_kmk_dau_kriteria")} c) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
       LEFT OUTER JOIN (
         SELECT d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
-        FROM tkd25.ref_kmk_pencabutan d
+        FROM ${tkdTable("ref_kmk_pencabutan")} d
         GROUP BY d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
       ) d ON a.jenis = d.jenis AND a.kriteria = d.kriteria AND a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda AND a.no_kmk = d.kmk_tunda
       WHERE a.kdpemda = :kdpemda
@@ -689,7 +695,7 @@ export const getDauPenundaanCabutByPemda = async (
 
     logger.info("Executing Penundaan & Pencabutan by pemda query", { kdpemda });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda },
     });
@@ -748,16 +754,16 @@ export const getKmkPenundaanList = async (
         (a.des / 1000000) AS des,
         b.nmkppn,
         c.nmpemda
-      FROM tkd25.ref_kmk_penundaan a
-      LEFT JOIN tkd25.alokasi_bulanan b ON a.kdkppn = b.kdkppn
-      LEFT JOIN tkd25.m_dau_24 c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
+      FROM ${tkdTable("ref_kmk_penundaan")} a
+      LEFT JOIN ${tkdTable("alokasi_bulanan")} b ON a.kdkppn = b.kdkppn
+      LEFT JOIN ${tkdTable("m_dau_24")} c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
       WHERE ${whereParts.join(" AND ")}
       ORDER BY a.kdkppn, a.kdpemda
     `;
 
     logger.info("Executing KMK Penundaan list query", { no_kmk, thang: thang || undefined });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements,
     });
@@ -792,10 +798,10 @@ export const createKmkCabut = async (
     }
 
     const sql = `
-      INSERT INTO tkd25.ref_kmk_cabut 
+      INSERT INTO ${tkdTable("ref_kmk_cabut")} 
       (id, kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut, "createdAt", "updatedAt")
       VALUES 
-      ((SELECT COALESCE(MAX(id), 0) + 1 FROM tkd25.ref_kmk_cabut), :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_cabut")}), :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
@@ -808,7 +814,7 @@ export const createKmkCabut = async (
 
     logger.info("Creating KMK Cabut", replacements);
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -852,14 +858,14 @@ export const getDasarPenundaanOptions = async (
         jenis,
         kriteria,
         uraian
-      FROM tkd25.ref_kmk_dau
+      FROM ${tkdTable("ref_kmk_dau")}
       WHERE jenis = '2'
       ORDER BY TRIM(no_kmk), tgl_kmk DESC
     `;
 
     logger.info("Executing dasar penundaan options query");
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
     });
 
@@ -902,12 +908,12 @@ export const getDasarPencabutanOptions = async (
         a.tglcabut,
         a.uraiancabut,
         a.thangcabut
-      FROM tkd25.ref_kmk_cabut a
+      FROM ${tkdTable("ref_kmk_cabut")} a
       WHERE a.no_kmkcabut IS NOT NULL AND TRIM(a.no_kmkcabut) <> ''
       ORDER BY a.id DESC
     `;
     
-    const rows = await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT });
+    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT });
 
     cache.set(cacheKey, rows, 3600);
     return res.json({ success: true, data: rows });
@@ -950,15 +956,15 @@ export const getKppnByNoKmk = async (
 
     const sql = `
       SELECT DISTINCT a.kdkppn AS kdkppn, c.nmkppn AS nmkppn, TRIM(a.no_kmk) AS no_kmk
-      FROM tkd25.ref_kmk_penundaan a
-      INNER JOIN tkd25.alokasi_bulanan c ON a.kdkppn = c.kdkppn
+      FROM ${tkdTable("ref_kmk_penundaan")} a
+      INNER JOIN ${tkdTable("alokasi_bulanan")} c ON a.kdkppn = c.kdkppn
       WHERE TRIM(a.no_kmk) = :no_kmk
       ORDER BY a.kdkppn
     `;
 
     logger.info("Executing KPPN by no_kmk query", { no_kmk: kmk });
 
-    const rows = (await sequelizeTKD25.query(sql, {
+    const rows = (await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { no_kmk: kmk },
     })) as Row[];
@@ -997,15 +1003,15 @@ export const getKabKotaByNoKmk = async (
 
     const sql = `
       SELECT DISTINCT a.kdpemda AS kdkabkota, b.nmpemda AS nmkabkota
-      FROM tkd25.ref_kmk_penundaan a
-      LEFT JOIN tkd25.m_dau_24 b ON a.kdkppn = b.kdkppn AND a.kdpemda = b.kdpemda
+      FROM ${tkdTable("ref_kmk_penundaan")} a
+      LEFT JOIN ${tkdTable("m_dau_24")} b ON a.kdkppn = b.kdkppn AND a.kdpemda = b.kdpemda
       ${kppnCode ? "WHERE a.kdkppn = :kppn" : ""}
       ORDER BY a.kdpemda
     `;
 
     logger.info("Executing Kab/Kota by KPPN query", { kppn: kppnCode || undefined });
 
-    const rows = (await sequelizeTKD25.query(sql, {
+    const rows = (await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: kppnCode ? { kppn: kppnCode } : {},
     })) as Row[];
@@ -1068,16 +1074,16 @@ export const getKmkPotonganList = async (
         (a.des / 1000000) AS des,
         b.nmkppn,
         c.nmpemda
-      FROM tkd25.ref_kmk_penundaan a
-      LEFT JOIN tkd25.alokasi_bulanan b ON a.kdkppn = b.kdkppn
-      LEFT JOIN tkd25.m_dau_24 c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
+      FROM ${tkdTable("ref_kmk_penundaan")} a
+      LEFT JOIN ${tkdTable("alokasi_bulanan")} b ON a.kdkppn = b.kdkppn
+      LEFT JOIN ${tkdTable("m_dau_24")} c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
       WHERE TRIM(a.no_kmk) = :no_kmk AND a.thang = :thang
       ORDER BY a.kdkppn, a.kdpemda
     `;
 
     logger.info("Executing KMK Potongan list query", { no_kmk, thang });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { no_kmk, thang },
     });
@@ -1127,7 +1133,7 @@ export const getKmkPemotonganList = async (
     const replacements: Record<string, any> = { no_kmk };
     if (thang) { whereParts.push("a.thang = :thang"); replacements.thang = thang; }
 
-    // Detail-level pemotongan data comes from tkd25.detail_kmk_dau
+    // Detail-level pemotongan data comes from tkd.detail_kmk_dau
     const sql = `
       SELECT 
         a.id,
@@ -1144,15 +1150,15 @@ export const getKmkPemotonganList = async (
         a.nilai AS nilai,
         b.nmpemda,
         b.nmkppn
-      FROM tkd25.detail_kmk_dau a
-      LEFT JOIN tkd25.m_dau_24 b ON a.kdkppn = b.kdkppn AND a.kdkabkota = b.kdpemda
+      FROM ${tkdTable("detail_kmk_dau")} a
+      LEFT JOIN ${tkdTable("m_dau_24")} b ON a.kdkppn = b.kdkppn AND a.kdkabkota = b.kdpemda
       WHERE ${whereParts.join(" AND ")}
       ORDER BY a.kdkppn, a.kdkabkota, a.bulan
     `;
 
     logger.info("Executing KMK Pemotongan query", { no_kmk, thang: thang || undefined });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements,
     });
@@ -1190,13 +1196,13 @@ export const deleteKmkPenundaan = async (
     }
 
     const sql = `
-      DELETE FROM tkd25.ref_kmk_penundaan 
+      DELETE FROM ${tkdTable("ref_kmk_penundaan")} 
       WHERE TRIM(no_kmk) = :no_kmk AND thang = :thang
     `;
 
     logger.info("Executing delete KMK Penundaan query", { no_kmk, thang });
 
-    await sequelizeTKD25.query(sql, {
+    await sequelizeMonev.query(sql, {
       type: QueryTypes.DELETE,
       replacements: { no_kmk, thang },
     });
@@ -1257,10 +1263,10 @@ export const getKmkPencabutanByNoKmk = async (
         a.kdpemda,
         d.nmkppn,
         d.nmpemda
-      FROM tkd25.ref_kmk_dau a
-      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM tkd25.ref_kmk b) b ON a.jenis = b.jenis
-      LEFT OUTER JOIN (SELECT c.id_kriteria, c.nm_kriteria FROM tkd25.ref_kmk_dau_kriteria c) c ON a.kriteria = c.id_kriteria
-      LEFT OUTER JOIN (SELECT d.kdkppn, d.kdpemda, d.nmkppn, d.nmpemda FROM tkd25.alokasi_bulanan d) d ON a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda
+      FROM ${tkdTable("ref_kmk_dau")} a
+      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM ${tkdTable("ref_kmk")} b) b ON a.jenis = b.jenis
+      LEFT OUTER JOIN (SELECT c.id_kriteria, c.nm_kriteria FROM ${tkdTable("ref_kmk_dau_kriteria")} c) c ON a.kriteria = c.id_kriteria
+      LEFT OUTER JOIN (SELECT d.kdkppn, d.kdpemda, d.nmkppn, d.nmpemda FROM ${tkdTable("alokasi_bulanan")} d) d ON a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda
       WHERE a.kdkppn IS NOT NULL AND TRIM(a.no_kmk) = :no_kmk
       GROUP BY a.id, a.no_kmk, a.kdkppn, a.kdpemda, a.thang, a.tgl_kmk, a.uraian, a.filekmk, a.jenis, a.kriteria, a.no_kmkcabut, a.tglcabut, c.nm_kriteria, b.nmjenis, d.nmkppn, d.nmpemda
       ORDER BY a.id DESC
@@ -1268,7 +1274,7 @@ export const getKmkPencabutanByNoKmk = async (
 
     logger.info("Executing KMK Pencabutan data query", { no_kmk });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { no_kmk },
     });
@@ -1306,14 +1312,14 @@ export const getRefKodeAkunOptions = async (
 
     const sql = `
       SELECT jenis_pmk, kriteria, kdakun AS akun, kdsatker, nmakun
-      FROM tkd25.ref_detail_potongan
+      FROM ${tkdTable("ref_detail_potongan")}
       WHERE kriteria = :kriteria
       ORDER BY kdakun
     `;
 
     logger.info("Executing reference kode akun options query", { kriteria });
 
-    const rows = await sequelizeTKD25.query(sql, {
+    const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kriteria },
     });

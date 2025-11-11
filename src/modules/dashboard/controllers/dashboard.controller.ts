@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import logger from "../../../config/logger.js";
 import sequelize from "../../../config/sequelize.js";
-import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 import { cache } from "../../../services/cache.js";
 import {
@@ -336,7 +336,7 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
       ORDER BY a.kdfungsi ASC;
     `;
 
-    const results: any[] = await sequelizeMonev2025.query(sql, { type: QueryTypes.SELECT, replacements });
+    const results: any[] = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
 
     const items = results.map((r: any) => ({
       kode_fungsi: String((r as any).kode_fungsi),
@@ -383,18 +383,18 @@ export const getProgramData = async (req: Request, res: Response) => {
     // Validate inputs
     const validYears = ['2023', '2024', '2025'];
     const validProgramTypes = ['prioritas', 'strategis'];
-    
+
     if (!year || !validYears.includes(year)) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Invalid or missing year parameter. Must be 2023, 2024, or 2025.' 
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid or missing year parameter. Must be 2023, 2024, or 2025.'
       });
     }
 
     if (!programType || !validProgramTypes.includes(programType)) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Invalid or missing programType parameter. Must be "prioritas" or "strategis".' 
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid or missing programType parameter. Must be "prioritas" or "strategis".'
       });
     }
 
@@ -488,7 +488,7 @@ export const getProgramData = async (req: Request, res: Response) => {
         z.kdsoutput
     `
       : `
-      SELECT 
+      SELECT
         z.*,
         b.sat,
         b.vol,
@@ -505,7 +505,7 @@ export const getProgramData = async (req: Request, res: Response) => {
         b.realfisik11, b.persen11,
         b.realfisik12, b.persen12
       FROM (
-        SELECT 
+        SELECT
           a.kddept, a.nmdept,
           a.kdunit, a.nmunit,
           a.kdsatker, a.nmsatker,
@@ -534,7 +534,7 @@ export const getProgramData = async (req: Request, res: Response) => {
           SUM(a.real12) AS real12,
           SUM(a.blokir) AS blokir
         FROM monev${year}.smry_prioritas_presiden_${year} a
-        GROUP BY 
+        GROUP BY
           a.kddept, a.nmdept,
           a.kdunit, a.nmunit,
           a.kdsatker, a.nmsatker,
@@ -549,13 +549,13 @@ export const getProgramData = async (req: Request, res: Response) => {
           a.kdkabkota, a.nmkabkota,
           a.kdpriopres, a.nmpriopres
       ) z
-      LEFT JOIN monev${year}.pagu_output_${year}_new b 
+      LEFT JOIN monev${year}.pagu_output_${year}_new b
         ON z.kdsatker = b.kdsatker
         AND z.kdprogram = b.kdprogram
         AND z.kdgiat = b.kdgiat
         AND z.kdoutput = b.kdoutput
         AND z.kdsoutput = b.kdsoutput
-      ORDER BY 
+      ORDER BY
         z.kdpriopres,
         z.kdprogram,
         z.kdgiat,
@@ -570,6 +570,143 @@ export const getProgramData = async (req: Request, res: Response) => {
     return sendSuccess(res, programData, "Success", 200, {});
   } catch (error: any) {
     logger.error(`Error fetching program data: ${error.message}`);
+    logger.error(`Error stack: ${error.stack}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get Efisiensi Data per K/L
+ * Returns efisiensi data based on spending review from monev database
+ */
+export const getEfisiensiData = async (req: Request, res: Response) => {
+  try {
+    const { year } = (req as any).query as { year?: string };
+
+    logger.info(
+      `Fetching efisiensi data with year: ${year} for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+
+    // Default year to 2026 if not provided
+    const selectedYear = year || "2026";
+
+    // Generate cache key
+    const cacheKey = `efisiensi_${selectedYear}`;
+
+    // Check cache first
+    const cachedResult = await cache.get(cacheKey);
+    if (cachedResult) {
+      logger.info(`Cache HIT for efisiensi data: ${cacheKey}`);
+      return sendSuccess(res, cachedResult, "Success (cached)", 200, { cached: true });
+    }
+
+    logger.info(`Cache MISS for efisiensi data: ${cacheKey}`);
+
+    // Test database connection
+    try {
+      await sequelizeMonev.authenticate();
+      logger.info(`✅ Database connection successful`);
+    } catch (dbError: any) {
+      logger.error(`❌ Database connection failed: ${dbError.message}`);
+      logger.error(`❌ Stack: ${dbError.stack}`);
+      throw new Error("Database connection failed");
+    }
+
+    // Check if table exists
+    try {
+      const tableCheck: any = await sequelizeMonev.query(
+        `SELECT EXISTS (
+          SELECT FROM information_schema.tables
+          WHERE table_schema = 'spending_review'
+          AND table_name = 'dt_review_${selectedYear}'
+        ) as table_exists`,
+        { type: QueryTypes.SELECT }
+      );
+      logger.info(`Table check result: ${JSON.stringify(tableCheck)}`);
+
+      if (!tableCheck[0]?.table_exists) {
+        logger.error(`❌ Table spending_review.dt_review_${selectedYear} does not exist!`);
+        throw new Error(`Table spending_review.dt_review_${selectedYear} not found`);
+      }
+
+      logger.info(`✅ Table spending_review.dt_review_${selectedYear} exists`);
+    } catch (tableError: any) {
+      logger.error(`❌ Table check failed: ${tableError.message}`);
+      logger.error(`❌ Stack: ${tableError.stack}`);
+      throw tableError;
+    }
+
+    // PostgreSQL version of the query
+    // All columns exist: kddept, nmdept, pagu, blokir, persetujuan, potensi_efisiensi_reviewer, potensi_efisiensi
+    const sql = `
+      SELECT
+        z.kddept,
+        z.nmdept,
+        COALESCE(SUM(z.pagu), 0) AS total_pagu,
+        COALESCE(SUM(z.blokir), 0) AS total_blokir,
+        CASE
+          WHEN COALESCE(SUM(z.pagu), 0) = 0 THEN 0
+          ELSE ROUND(
+            (COALESCE(SUM(z.nilai_efisiensi), 0)::numeric /
+             NULLIF(COALESCE(SUM(z.pagu), 0), 0)::numeric) * 100,
+            2
+          )
+        END AS avg_potensi_efisiensi,
+        ROUND(COALESCE(SUM(z.nilai_efisiensi), 0), 2) AS total_nilai_efisiensi
+      FROM (
+        SELECT
+          a.kddept,
+          a.nmdept,
+          COALESCE(a.pagu, 0) AS pagu,
+          COALESCE(a.blokir, 0) AS blokir,
+          COALESCE(
+            CASE
+              WHEN a.persetujuan IS NULL THEN a.potensi_efisiensi_reviewer
+              ELSE a.potensi_efisiensi
+            END,
+            0
+          ) AS potensi_efisiensi,
+          ROUND(
+            (
+              COALESCE(
+                CASE
+                  WHEN a.persetujuan IS NULL THEN a.potensi_efisiensi_reviewer
+                  ELSE a.potensi_efisiensi
+                END,
+                0
+              ) * COALESCE(a.pagu, 0)
+            )::numeric,
+            -3
+          ) AS nilai_efisiensi
+        FROM spending_review.dt_review_${selectedYear} a
+        WHERE a.kddept IS NOT NULL AND a.kddept <> ''
+      ) z
+      GROUP BY z.kddept, z.nmdept
+      ORDER BY z.nmdept ASC
+    `;
+
+    logger.info(`Executing PostgreSQL query for efisiensi data`);
+
+    const results: any[] = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT });
+
+    // Format the results
+    const formattedData = results.map((row: any) => ({
+      kddept: row.kddept,
+      nmdept: row.nmdept,
+      total_pagu: parseInt(row.total_pagu) || 0,
+      total_blokir: parseInt(row.total_blokir) || 0,
+      avg_potensi_efisiensi: parseFloat(row.avg_potensi_efisiensi) || 0,
+      total_nilai_efisiensi: parseInt(row.total_nilai_efisiensi) || 0,
+    }));
+
+    logger.info(`Efisiensi data successfully retrieved for ${formattedData.length} K/L`);
+
+    // Cache the result for 12 hours
+    await cache.set(cacheKey, formattedData, { ttl: 12 * 60 * 60 });
+
+    return sendSuccess(res, formattedData, "Success", 200, {});
+  } catch (error: any) {
+    logger.error(`Error fetching efisiensi data: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);
     return sendServerError(res, "Database error");
   }

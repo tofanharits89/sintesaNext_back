@@ -31,7 +31,7 @@ router.get("/health", healthCache(), async (req: any, res: any) => {
       version: process.env.API_VERSION || "1.0.0",
       environment: process.env.NODE_ENV || "development",
       services: {
-        jwt: "operational",
+        session: "operational",
         database: "operational",
         authentication: "operational",
       },
@@ -41,9 +41,6 @@ router.get("/health", healthCache(), async (req: any, res: any) => {
         timestamp: Date.now(),
       },
     };
-
-    // JWT no longer used for browser auth; report as not_applicable
-    healthData.services.jwt = "not_applicable";
 
     // Database health can be added if desired
 
@@ -154,11 +151,6 @@ router.get("/diagnostics", authenticate, async (req: any, res: any) => {
         version: process.env.API_VERSION || "1.0.0",
         uptime: process.uptime(),
         memory: process.memoryUsage(),
-        jwt: {
-          algorithm: "HS256",
-          issuer: process.env.JWT_ISSUER || "sintesa-api",
-          audience: process.env.JWT_AUDIENCE || "sintesa-client",
-        },
       },
       user: {
         id: req.user?.id,
@@ -193,4 +185,3 @@ router.post("/clear", authenticate, async (req: any, res: any) => {
 });
 
 export default router;
-

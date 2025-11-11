@@ -1,5 +1,5 @@
 import logger from "../../../config/logger.js";
-import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 import { getKanwilFilter } from "./helpers/kanwilWhere.js";
 
@@ -40,27 +40,27 @@ export async function fetchQuickStats(kanwil?: string | null) {
 
   logger.info("Executing monev2025 database queries...");
 
-  const [jumlahDipaResult]: any = await sequelizeMonev2025.query(jumlahDipaQuery, {
+  const [jumlahDipaResult]: any = await sequelizeMonev.query(jumlahDipaQuery, {
     type: QueryTypes.SELECT,
   });
   logger.info(`Jumlah DIPA query result: ${JSON.stringify(jumlahDipaResult)}`);
 
-  const [paguApbnResult]: any = await sequelizeMonev2025.query(paguApbnQuery, {
+  const [paguApbnResult]: any = await sequelizeMonev.query(paguApbnQuery, {
     type: QueryTypes.SELECT,
   });
   logger.info(`Pagu APBN query result: ${JSON.stringify(paguApbnResult)}`);
 
-  const [paguDipaResult]: any = await sequelizeMonev2025.query(paguDipaQuery, {
+  const [paguDipaResult]: any = await sequelizeMonev.query(paguDipaQuery, {
     type: QueryTypes.SELECT,
   });
   logger.info(`Pagu DIPA query result: ${JSON.stringify(paguDipaResult)}`);
 
-  const [realisasiResult]: any = await sequelizeMonev2025.query(realisasiQuery, {
+  const [realisasiResult]: any = await sequelizeMonev.query(realisasiQuery, {
     type: QueryTypes.SELECT,
   });
   logger.info(`Realisasi query result: ${JSON.stringify(realisasiResult)}`);
 
-  const [blokirResult]: any = await sequelizeMonev2025.query(blokirQuery, { type: QueryTypes.SELECT });
+  const [blokirResult]: any = await sequelizeMonev.query(blokirQuery, { type: QueryTypes.SELECT });
   logger.info(`Blokir query result: ${JSON.stringify(blokirResult)}`);
 
   const paguDipa = parseInt(paguDipaResult.total) || 0;

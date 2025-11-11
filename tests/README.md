@@ -260,7 +260,7 @@ When adding new features to the saved queries system:
    - Ensure proper cleanup between tests
 
 2. **Authentication Failures**
-   - Check JWT token generation
+   - Check session creation and validation
    - Verify user exists in test database
 
 3. **Database Connection Issues**

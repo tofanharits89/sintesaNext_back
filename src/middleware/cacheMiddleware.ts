@@ -34,7 +34,7 @@ export function cacheMiddleware(options: CacheOptions = {}): (req: Request, res:
     const originalUrl = req.originalUrl;
 
     // Skip caching for certain paths and methods
-    const skipPaths = ['/auth/login', '/auth/logout', '/auth/refresh'];
+    const skipPaths = ['/auth/login', '/auth/logout'];
     const skipMethods = ['POST', 'PUT', 'DELETE', 'PATCH'];
     
     if (skipPaths.some(p => path.includes(p)) || skipMethods.includes(method)) {

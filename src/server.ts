@@ -18,8 +18,8 @@ import { createServer as createNetServer } from "net";
 import logger from "./config/logger.js";
 import { config } from "./config/index.js";
 import { createApp } from "./app.js";
-import sequelize, { testConnection, syncDatabase } from "./config/sequelize.js";
-import { testConnectionMonev2025 } from "./config/sequelizeMonev2025.js";
+import sequelize, { testMainConnection, syncDatabase } from "./config/sequelize.js";
+import { testConnectionMonev2025 } from "./config/sequelizeMonev.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
@@ -87,7 +87,7 @@ const app = createApp(
   },
   // beforeSecurity: No session middleware needed - using database-only sessions
   (app) => {
-    // Session validation is now handled by JWT middleware and database checks
+    // Session validation is now handled by session middleware and database checks
   },
   // append: apply CSP
   (app) => {
@@ -180,7 +180,7 @@ const findAvailablePort = async (startPort: number, maxAttempts: number = 10): P
 const initializeApp = async () => {
   try {
     // Test main database connection
-    const isConnected = await testConnection();
+    const isConnected = await testMainConnection();
     if (!isConnected) {
       throw new Error("Failed to connect to main database");
     }
@@ -192,7 +192,11 @@ const initializeApp = async () => {
     }
 
     // Sync database models (create tables if they don't exist)
-    await syncDatabase(false); // Set to true to drop and recreate tables
+    // Skip if database is read-only (e.g., during testing or with restricted access)
+    const syncResult = await syncDatabase(false); // Set to true to drop and recreate tables
+    if (!syncResult) {
+      logger.info("Database sync skipped (likely read-only or already synced). Continuing...");
+    }
 
     // Initialize test users
     await initializeTestUsers();

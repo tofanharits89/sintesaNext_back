@@ -29,7 +29,7 @@ export const getMe = async (req: Request, res: Response) => {
     });
 
     if (!userData || userData.status !== "active") {
-      throw new AuthenticationError("User not found or inactive");
+      throw new AuthenticationError("User account is not active");
     }
 
     logger.debug("[Profile Debug] user", { userId: userData.id, role: userData.role });

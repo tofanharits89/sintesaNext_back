@@ -27,14 +27,14 @@ module.exports = {
         transaction
       });
 
-      // Add index for JSON field queries (MySQL 5.7+)
+      // Add index for JSON field queries (PostgreSQL native JSON support)
       try {
         await queryInterface.sequelize.query(
-          `CREATE INDEX idx_messages_read_status_json ON messages ((CAST(read_status AS JSON)))`,
+          `CREATE INDEX idx_messages_read_status_json ON messages ((read_status))`,
           { transaction }
         );
       } catch (error) {
-        console.log('JSON index creation skipped (MySQL version may not support it):', error.message);
+        console.log('JSON index creation skipped:', error.message);
       }
 
       // Ensure unread_counters table exists with proper structure

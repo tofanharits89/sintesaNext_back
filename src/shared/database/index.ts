@@ -1,11 +1,13 @@
 // Shared database utilities
 // Re-export existing database configurations and utilities
 
-// Re-export existing database configs
+// Re-export existing database configs (2-database setup)
+// 1. v3_next - Main application database (users, sessions, messages, etc.)
 export { default as sequelize } from '../../config/sequelize.js';
-export { default as sequelizeDataAnalytics } from '../../config/sequelizeDataAnalytics.js';
-export { default as sequelizeMonev2025 } from '../../config/sequelizeMonev2025.js';
-export { default as sequelizeTKD25 } from '../../config/sequelizeTKD25.js';
+
+// 2. monev - Analytics and reporting database
+//    Contains schemas: monev (main data), tkd (regional transfer), dbref (references)
+export { default as sequelizeMonev } from '../../config/sequelizeMonev.js';
 
 // Re-export database helpers
 export * from '../../utils/databaseHelpers.js';

@@ -8,7 +8,6 @@
     "outDir": "dist",
     "esModuleInterop": true,
     "resolveJsonModule": true,
-    "moduleSuffixes": [".js", ""],
     "allowJs": true,
     "checkJs": false,
     "strict": true,

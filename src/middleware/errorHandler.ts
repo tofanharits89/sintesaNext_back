@@ -229,23 +229,6 @@ export function databaseErrorHandler(err: any, req: any, res: any, next: any) {
   next(err);
 }
 
-export function jwtErrorHandler(err: any, req: any, res: any, next: any) {
-  if (err.name === "JsonWebTokenError") {
-    const authError = new AuthenticationError("Token autentikasi tidak valid", {
-      reason: "malformed_token",
-    });
-    return next(authError);
-  }
-  if (err.name === "TokenExpiredError") {
-    const authError = new AuthenticationError("Token autentikasi telah kedaluwarsa", {
-      reason: "expired_token",
-      expiredAt: err.expiredAt,
-    });
-    return next(authError);
-  }
-  next(err);
-}
-
 export function fileUploadErrorHandler(err: any, req: any, res: any, next: any) {
   if (err.code === "LIMIT_FILE_SIZE") {
     const uploadError = new FileUploadError("Ukuran file melebihi batas maksimum yang diizinkan", {

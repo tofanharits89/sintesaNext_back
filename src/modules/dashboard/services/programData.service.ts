@@ -1,5 +1,5 @@
 import logger from "../../../config/logger.js";
-import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 
 export type ProgramType = "prioritas" | "strategis";
@@ -159,7 +159,7 @@ export async function fetchProgramData(programType: ProgramType, year: string) {
     `;
 
   logger.info("Executing program data query...");
-  const results: any[] = await sequelizeMonev2025.query(query, {
+  const results: any[] = await sequelizeMonev.query(query, {
     type: QueryTypes.SELECT,
   });
 
