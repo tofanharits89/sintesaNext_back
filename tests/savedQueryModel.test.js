@@ -4,17 +4,12 @@ import sequelize from "../src/config/sequelize.js";
 describe("SavedQuery Model", () => {
   let testUser;
 
-  beforeAll(async () => {
-    await sequelize.authenticate();
+  beforeEach(async () => {
     testUser = await User.findByPk("39469013-df11-4d72-9f9c-6caa89fb70e5");
   });
 
   afterEach(async () => {
     await SavedQuery.destroy({ where: { user_id: testUser.id }, force: true });
-  });
-
-  afterAll(async () => {
-    await sequelize.close();
   });
 
   describe("Model Creation", () => {

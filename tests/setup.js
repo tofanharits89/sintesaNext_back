@@ -8,14 +8,16 @@ if (!global.jest) {
 }
 import fs from "fs";
 import path from "path";
-import jwt from "jsonwebtoken";
+import { fileURLToPath } from "url";
+
+// Define __dirname for ES Modules
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+global.__dirname = __dirname;
+
 
 // Set test environment variables
 process.env.NODE_ENV = "test";
-process.env.JWT_SECRET = process.env.JWT_SECRET || "test-access-secret";
-process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || "test-refresh-secret";
-process.env.JWT_ISSUER = process.env.JWT_ISSUER || "sintesa-backend";
-process.env.JWT_AUDIENCE = process.env.JWT_AUDIENCE || "sintesa-frontend";
 process.env.API_PREFIX = process.env.API_PREFIX || "/api/v1";
 
 // Ensure logs directory exists to avoid winston file transport errors in tests
@@ -30,7 +32,11 @@ async function initDbOnce() {
   if (initialized) return;
   initialized = true;
   const { default: sequelize, syncDatabase } = await import("../src/config/sequelize.js");
+  
+  // Drop all tables and re-run migrations
+  await sequelize.drop();
   await syncDatabase(true);
+
   const { User } = await import("../src/models/index.js");
 
   // Seed deterministic test users referenced by tests
@@ -98,14 +104,6 @@ global.testUtils = {
     status: "active",
     ...overrides,
   }),
-
-  // Issue a signed JWT for tests
-  issueToken: (payload = {}) =>
-    jwt.sign(
-      { aud: process.env.JWT_AUDIENCE, iss: process.env.JWT_ISSUER, ...payload },
-      process.env.JWT_SECRET,
-      { expiresIn: "1h" },
-    ),
 
   // Helper to wait for async operations
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

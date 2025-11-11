@@ -1,5 +1,5 @@
 import { QueryTypes } from 'sequelize';
-import sequelizeMonev2025 from '../../../config/sequelizeMonev2025.js';
+import sequelizeMonev from '../../../config/sequelizeMonev.js';
 import { RekapEpaRow, RekapEpaGrandTotal, RekapEpaFilterOptions } from '../types/epa-rekap.types.js';
 
 export class EpaRekapService {
@@ -49,7 +49,7 @@ export class EpaRekapService {
         FROM epa25.rekap_epa 
         WHERE 1=1 ${whereClause}
       `;
-      const countResult = await sequelizeMonev2025.query(countQuery, {
+      const countResult = await sequelizeMonev.query(countQuery, {
         type: QueryTypes.SELECT,
         replacements,
       });
@@ -71,7 +71,7 @@ export class EpaRekapService {
       replacements.limit = limit;
       replacements.offset = offset;
 
-      const dataResult = await sequelizeMonev2025.query(dataQuery, {
+      const dataResult = await sequelizeMonev.query(dataQuery, {
         type: QueryTypes.SELECT,
         replacements,
       });
@@ -94,7 +94,7 @@ export class EpaRekapService {
         WHERE 1=1 ${whereClause}
       `;
 
-      const totalResultArray = await sequelizeMonev2025.query(totalQuery, {
+      const totalResultArray = await sequelizeMonev.query(totalQuery, {
         type: QueryTypes.SELECT,
         replacements: Object.fromEntries(
           Object.entries(replacements).filter(([key]) => !['limit', 'offset'].includes(key))
@@ -119,28 +119,28 @@ export class EpaRekapService {
   async getFilterOptions(): Promise<RekapEpaFilterOptions> {
     try {
       // Get distinct Tahun
-      const tahunResult = await sequelizeMonev2025.query(
+      const tahunResult = await sequelizeMonev.query(
         'SELECT DISTINCT thang as tahun FROM epa25.rekap_epa ORDER BY thang DESC',
         { type: QueryTypes.SELECT }
       );
       const tahunList = (tahunResult as any[]).map(r => r.tahun);
 
       // Get distinct Triwulan
-      const triwulanResult = await sequelizeMonev2025.query(
+      const triwulanResult = await sequelizeMonev.query(
         'SELECT DISTINCT triwulan FROM epa25.rekap_epa ORDER BY triwulan',
         { type: QueryTypes.SELECT }
       );
       const triwulanList = (triwulanResult as any[]).map(r => r.triwulan);
 
       // Get distinct Kementerian
-      const kementerianResult = await sequelizeMonev2025.query(
+      const kementerianResult = await sequelizeMonev.query(
         'SELECT DISTINCT kddept, nmdept FROM epa25.rekap_epa ORDER BY nmdept',
         { type: QueryTypes.SELECT }
       );
       const kementerianList = kementerianResult as Array<{ kddept: string; nmdept: string }>;
 
       // Get distinct Jenis Belanja
-      const jenisBelanjResult = await sequelizeMonev2025.query(
+      const jenisBelanjResult = await sequelizeMonev.query(
         'SELECT DISTINCT kdgbkpk, nmgbkpk FROM epa25.rekap_epa ORDER BY nmgbkpk',
         { type: QueryTypes.SELECT }
       );
@@ -197,7 +197,7 @@ export class EpaRekapService {
         ${whereConditions.length > 0 ? 'WHERE ' + whereConditions.join(' AND ') : ''}
       `;
 
-      const result = await sequelizeMonev2025.query(updateQuery, {
+      const result = await sequelizeMonev.query(updateQuery, {
         type: QueryTypes.UPDATE,
         replacements,
       });

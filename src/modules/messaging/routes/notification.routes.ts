@@ -1,6 +1,5 @@
 import express from "express";
-import { authenticate } from '../../../middleware/auth.js';
-import { requireRole } from '../../../middleware/authorize.js';
+import { authenticate, requireRole } from '../../../middleware/auth.js';
 import {
   listMyNotifications,
   getUnreadCount,
@@ -21,8 +20,8 @@ router.get("/", listMyNotifications);
 // Unread count
 router.get("/unread-count", getUnreadCount);
 
-// Admin list all notifications
-router.get("/admin", requireRole("super_admin", "co_admin"), async (req: any, res: any) => {
+// Admin list all notifications (requires notifications viewAll permission)
+router.get("/admin", requireRole("notifications", "viewAll"), async (req: any, res: any) => {
   try {
     const { Notification, NotificationRead, User } = await import("../../../models/index.js");
     const items = await (Notification as any).findAll({
@@ -97,11 +96,11 @@ router.put("/:id/read", markAsRead);
 // Mark all as read
 router.put("/read/all", markAllAsRead);
 
-// Create (admins only)
-router.post("/", requireRole("super_admin", "co_admin"), createNotification);
+// Create (requires notifications create permission)
+router.post("/", requireRole("notifications", "create"), createNotification);
 
-// Delete (admins only)
-router.delete("/:id", requireRole("super_admin", "co_admin"), deleteNotification);
+// Delete (requires notifications delete permission)
+router.delete("/:id", requireRole("notifications", "delete"), deleteNotification);
 
 export default router;
 

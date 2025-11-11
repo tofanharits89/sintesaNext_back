@@ -5,10 +5,6 @@ declare namespace NodeJS {
     API_PREFIX?: string;
     FRONTEND_URL?: string;
     FRONTEND_URL_ALT?: string;
-    JWT_SECRET?: string;
-    JWT_REFRESH_SECRET?: string;
-    JWT_ISSUER?: string;
-    JWT_AUDIENCE?: string;
     DB_HOST?: string;
     DB_PORT?: string;
     DB_NAME?: string;

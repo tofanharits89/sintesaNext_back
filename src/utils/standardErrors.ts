@@ -152,9 +152,6 @@ export function createStandardError(error: any, defaultMessage = "An error occur
   if (error?.name && typeof error.name === "string" && error.name.startsWith("Sequelize")) {
     return DatabaseError.fromSequelizeError(error);
   }
-  if (error?.name === "JsonWebTokenError" || error?.name === "TokenExpiredError") {
-    return new AuthenticationError("Invalid or expired token", { originalError: error.message });
-  }
   if (typeof (error as any)?.array === "function") {
     return ValidationError.fromExpressValidator((error as any).array());
   }
@@ -196,4 +193,3 @@ export function logError(error: StandardError, req: any = null) {
     logger.error("Stack trace:", (error as any).stack);
   }
 }
-

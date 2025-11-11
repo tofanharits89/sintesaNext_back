@@ -2,7 +2,7 @@
  * Internal Authentication Middleware
  *
  * Provides signature-based authentication for internal service calls
- * This allows backend services to call protected endpoints without JWT tokens
+ * This allows backend services to call protected endpoints without session authentication
  */
 
 import { Request, Response, NextFunction } from "express";
@@ -12,7 +12,7 @@ import { AuthenticationError } from "../../../utils/standardErrors.js";
 
 /**
  * Middleware to authenticate internal service calls using HMAC signatures
- * Falls back to regular JWT authentication for non-internal calls
+ * Falls back to regular session authentication for non-internal calls
  */
 export const internalOrJwtAuth = async (
   req: Request,
@@ -68,13 +68,13 @@ export const internalOrJwtAuth = async (
     }
   }
 
-  // For non-internal requests, use regular JWT authentication
+  // For non-internal requests, use regular session authentication
   const { authenticate } = await import("../../../middleware/auth.js");
   return authenticate(req, res, next);
 };
 
 /**
- * Middleware that ONLY allows internal service calls (no JWT fallback)
+ * Middleware that ONLY allows internal service calls (no session fallback)
  * Use this for endpoints that should only be accessible internally
  */
 export const internalOnlyAuth = async (

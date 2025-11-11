@@ -1,4 +1,4 @@
-import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 import { getKanwilFilter } from "./helpers/kanwilWhere.js";
 
@@ -17,7 +17,7 @@ export async function fetchRealisasiPerJenisBelanja(kanwil?: string | null) {
     ORDER BY (LEFT(kdakun, 2)) ASC
   `;
 
-  const results: any[] = await sequelizeMonev2025.query(realisasiPerJenisBelanjaQuery, {
+  const results: any[] = await sequelizeMonev.query(realisasiPerJenisBelanjaQuery, {
     type: QueryTypes.SELECT,
   });
 
@@ -72,7 +72,7 @@ export async function fetchTrenRealisasiBulananPerJenisBelanja(kanwil?: string |
     ORDER BY LEFT(kdakun, 2) ASC
   `;
 
-  const results: any[] = await sequelizeMonev2025.query(trenRealisasiBulananQuery, {
+  const results: any[] = await sequelizeMonev.query(trenRealisasiBulananQuery, {
     type: QueryTypes.SELECT,
   });
 

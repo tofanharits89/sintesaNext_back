@@ -28,11 +28,6 @@ export interface SessionData {
   expiresAt?: string;
 }
 
-export interface RefreshTokenData {
-  userId: string;
-  createdAt: string;
-}
-
 export interface MessageData {
   id: string;
   userId: string;
@@ -115,14 +110,12 @@ class Database {
   private messages: Map<string, MessageData>;
   private notifications: Map<string, NotificationData>;
   private sessions: Map<string, SessionData>;
-  private refreshTokens: Map<string, RefreshTokenData>;
 
   constructor() {
     this.users = new Map();
     this.messages = new Map();
     this.notifications = new Map();
     this.sessions = new Map();
-    this.refreshTokens = new Map();
     this.initializeData();
   }
 
@@ -291,31 +284,6 @@ class Database {
     sessions.forEach(([id, session]) => {
       if (session.userId === userId) {
         this.sessions.delete(id);
-      }
-    });
-  }
-
-  // Refresh token methods
-  saveRefreshToken(token: string, userId: string): void {
-    this.refreshTokens.set(token, {
-      userId,
-      createdAt: new Date().toISOString(),
-    });
-  }
-
-  getRefreshToken(token: string): RefreshTokenData | undefined {
-    return this.refreshTokens.get(token);
-  }
-
-  deleteRefreshToken(token: string): boolean {
-    return this.refreshTokens.delete(token);
-  }
-
-  deleteUserRefreshTokens(userId: string): void {
-    const tokens = Array.from(this.refreshTokens.entries());
-    tokens.forEach(([token, data]) => {
-      if (data.userId === userId) {
-        this.refreshTokens.delete(token);
       }
     });
   }

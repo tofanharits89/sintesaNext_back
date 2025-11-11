@@ -1,7 +1,7 @@
 import logger from "../config/logger.js";
 import { User } from "../models/index.js";
 
-/** Initialize database with test users for MySQL */
+/** Initialize database with test users */
 export const initializeTestUsers = async (): Promise<boolean> => {
   try {
     const testUsers: any[] = [

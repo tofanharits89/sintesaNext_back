@@ -31,8 +31,6 @@ if (fs.existsSync(envPath)) {
 }
 
 const requiredSecrets = [
-  { name: 'JWT_SECRET', minLength: 64, description: 'JWT access token secret' },
-  { name: 'JWT_REFRESH_SECRET', minLength: 64, description: 'JWT refresh token secret' },
   { name: 'SESSION_SECRET', minLength: 64, description: 'Session secret' },
   { name: 'CACHE_INVALIDATE_SECRET', minLength: 32, description: 'Cache invalidation secret' },
   { name: 'REDIS_PASSWORD', minLength: 16, description: 'Redis password' }
@@ -101,14 +99,6 @@ for (const secret of requiredSecrets) {
   }
   
   console.log(`   ✅ VALID - ${value.length} chars, ${uniqueChars} unique chars`);
-}
-
-// Check that JWT_SECRET and JWT_REFRESH_SECRET are different
-if (process.env.JWT_SECRET && process.env.JWT_REFRESH_SECRET) {
-  if (process.env.JWT_SECRET === process.env.JWT_REFRESH_SECRET) {
-    console.error('\n❌ JWT_SECRET and JWT_REFRESH_SECRET must be different!');
-    hasErrors = true;
-  }
 }
 
 // Check production-specific settings

@@ -17,9 +17,9 @@ const CACHE_INVALIDATE_SECRET = process.env.CACHE_INVALIDATE_SECRET || "";
  */
 export function generateCacheInvalidationSignature(requestBody: string): string {
   if (!CACHE_INVALIDATE_SECRET) {
-    logger.warn("🚨 SECURITY WARNING: CACHE_INVALIDATE_SECRET not configured!");
-    logger.warn("   Cache invalidation requests will be vulnerable to unauthorized access.");
-    return "";
+    const error = "FATAL: CACHE_INVALIDATE_SECRET environment variable is not configured";
+    logger.error(error);
+    throw new Error(error);
   }
 
   try {
@@ -39,18 +39,20 @@ export function generateCacheInvalidationSignature(requestBody: string): string 
  * @returns Record<string, string> - Headers with signature
  */
 export function prepareCacheInvalidationHeaders(requestBody: string): Record<string, string> {
+  if (!CACHE_INVALIDATE_SECRET) {
+    const error = "FATAL: CACHE_INVALIDATE_SECRET environment variable is not configured";
+    logger.error(error);
+    throw new Error(error);
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-internal-request': 'true',
     'User-Agent': 'Backend-SessionService/1.0'
   };
 
-  if (CACHE_INVALIDATE_SECRET) {
-    const signature = generateCacheInvalidationSignature(requestBody);
-    if (signature) {
-      headers['x-internal-signature'] = signature;
-    }
-  }
+  const signature = generateCacheInvalidationSignature(requestBody);
+  headers['x-internal-signature'] = signature;
 
   return headers;
 }

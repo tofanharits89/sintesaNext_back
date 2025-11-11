@@ -1,4 +1,4 @@
-import sequelizeMonev2025 from "../../../config/sequelizeMonev2025.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import logger from "../../../config/logger.js";
 import { QueryEncryptionService } from "./query-encryption.service.js";
 import { QueryValidationService } from "./query-validation.service.js";
@@ -205,7 +205,7 @@ export class InquiryExecutionService {
     }
 
     try {
-      const [result] = await (sequelizeMonev2025 as any).query(
+      const [result] = await (sequelizeMonev as any).query(
         `SELECT EXISTS (
           SELECT FROM information_schema.tables
           WHERE table_schema = '${schemaName.toLowerCase()}'
@@ -220,7 +220,7 @@ export class InquiryExecutionService {
           `Table does not exist in PostgreSQL: ${fullTableRef} (schema: ${schemaName}, table: ${tableName})`,
         );
 
-        const [schemas] = await (sequelizeMonev2025 as any).query(
+        const [schemas] = await (sequelizeMonev as any).query(
           "SELECT table_schema, table_name FROM information_schema.tables ORDER BY table_schema, table_name LIMIT 20",
           { raw: true },
         );
@@ -253,7 +253,7 @@ export class InquiryExecutionService {
    */
   async testConnection(): Promise<boolean> {
     try {
-      await (sequelizeMonev2025 as any).authenticate();
+      await (sequelizeMonev as any).authenticate();
       return true;
     } catch (err: any) {
       return false;

@@ -4,571 +4,283 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**SintesaNEx Backend** - Production-grade TypeScript backend for Indonesian Government Finance Dashboard (Sintesa). Features RESTful API with Socket.IO real-time messaging, multi-database analytics, JWT authentication, and comprehensive security middleware.
+**Sintesa Backend** - TypeScript-based Node.js backend for a Finance Dashboard application with real-time messaging. Built for the Indonesian Ministry of Finance (Kemenkeu). The system uses Express 5.x, PostgreSQL, Redis, and Socket.IO with a strong focus on security and enterprise-grade patterns.
 
-**Tech Stack:**
-- Node.js 20 LTS + TypeScript 5.x (ES2022 modules)
-- Express 5.x + Socket.IO 4.x
-- Sequelize 6.x ORM (PostgreSQL + MySQL)
-- Redis (sessions & caching)
-- Jest 30.x + Supertest (testing)
-- Winston (logging) + Puppeteer (PDF generation)
-
----
-
-## Common Development Commands
+## Common Commands
 
 ### Development
 ```bash
-npm run dev                    # Start dev server with watch mode (tsx)
-npm run dev:local              # Use .env.local environment
-npm run dev:monitored          # Dev server + monitoring in parallel
-npm run dev:monitor:tab        # Dev server + monitor in background tab
-```
-
-### Production
-```bash
-npm run build                  # Compile TypeScript (tsc)
-npm run build:prod             # Webpack production build
-npm run start                  # Start compiled server (dist/server.js)
-npm run start:prod             # Validate secrets + start production
-npm run start:monitored        # Production server + monitoring
+npm run dev              # Start development server (tsx watch mode)
+npm run dev:local        # Use .env.local for local development
+npm run dev:server       # Development server only
+npm run build            # Compile TypeScript to dist/
+npm run start            # Run production build (node dist/server.js)
 ```
 
 ### Testing
 ```bash
-npm test                       # Run all tests
-npm run test:unit              # Saved Query unit tests only
-npm run test:integration       # Saved Query integration tests
-npm run test:e2e               # Saved Query e2e tests
-npm run test:saved-queries     # All Saved Query tests
-npm run test:coverage          # Saved Query tests with coverage
-npm run test:auth              # Authentication tests
-npm run test:domains           # Domain-specific tests
-npm run test:security          # Security tests + audit
+npm test                 # Run all Jest tests
+npm run test:auth        # Run authentication tests only
+npm run test:unit        # Run unit tests
+npm run test:integration # Run integration tests
+npm run test:e2e         # Run end-to-end tests
+npm run test:coverage    # Generate coverage report
 ```
 
-**Run specific test file:**
+### Database
 ```bash
-npm test -- --testPathPattern="file-name"
-npm test -- --testNamePattern="test description"
-npm test -- --watch             # Watch mode
-npm test -- --verbose          # Verbose output
-npm test -- --detectOpenHandles # Debug hanging tests
+npm run migrate          # Run all database migrations
+npm run migrate:saved-queries  # Run specific migration
+npm run seed:saved-queries     # Seed test data
 ```
 
 ### Code Quality
 ```bash
-npm run lint                   # ESLint
-npm run lint:fix               # ESLint + auto-fix
-npm run format                 # Prettier format
-npm run format:check           # Prettier check
-npm run typecheck              # TypeScript compiler check
+npm run lint             # Run ESLint
+npm run lint:fix         # Fix ESLint issues
+npm run format           # Format with Prettier
+npm run format:check     # Check Prettier formatting
+npm run typecheck        # TypeScript type checking only
 ```
 
-### Database & Migrations
+### Environment & Security
 ```bash
-npm run migrate                # Run database migrations
-npm run migrate:saved-queries  # Run saved queries migration
-npm run migrate:saved-queries:scope  # Scope migration
-npm run migrate:backfill:last-message-at:dry  # Dry run backfill
-npm run migrate:backfill:last-message-at     # Execute backfill
+npm run generate:secrets # Generate secrets for .env
+npm run validate:secrets # Validate environment variables
 ```
 
-### Utilities & Scripts
-```bash
-npm run generate:secrets       # Generate secret keys
-npm run validate:secrets       # Validate required secrets
-npm run fetch-admin-data       # Import admin data
-npm run build-wilayah          # Transform wilayah data
-npm run seed:saved-queries     # Seed saved queries
-npm run monitor                # Start error monitoring
-```
-
----
-
-## Architecture
-
-### Directory Structure
-
-```
-src/
-├── config/              # Centralized configuration
-│   ├── auth.ts          # JWT & session config
-│   ├── database.ts      # Sequelize config (PostgreSQL, MySQL, Redis)
-│   ├── logger.ts        # Winston logging setup
-│   ├── cacheConfig.ts   # Redis & cache config
-│   ├── security.ts      # Helmet, CORS, CSP
-│   └── sessionConfig.ts # Session management
-
-├── modules/             # Feature modules (modular architecture)
-│   ├── auth/            # Authentication & sessions
-│   ├── analytics/       # Analytics & reporting
-│   ├── dashboard/       # Dashboard data services
-│   ├── inquiry-data/    # Secure SQL query execution
-│   ├── messaging/       # Real-time chat (Socket.IO)
-│   ├── saved-queries/   # Query management & RBAC
-│   ├── users/           # User management
-│   ├── carisatker/      # Work unit queries
-│   ├── notifications/   # Notification system
-│   ├── whatsapp/        # WhatsApp integration
-│   ├── transfer-daerah/ # Regional transfer data
-│   └── satker/          # Satker management
-
-├── models/              # Sequelize data models
-│   ├── User.ts          # User model
-│   ├── Conversation.ts  # Messaging models
-│   ├── Message.ts       # Message model
-│   ├── SavedQuery.ts    # Query model with encryption
-│   └── ...
-
-├── routes/              # Express route definitions
-│   ├── authRoutes.ts    # Authentication routes
-│   ├── dashboardRoutes.ts
-│   └── ...
-├── middleware/          # Custom middleware
-│   ├── auth.ts          # JWT authentication
-│   ├── authorize.ts     # RBAC authorization
-│   ├── rateLimitMiddleware.ts
-│   ├── inputSanitizationMiddleware.ts
-│   └── ...
-├── services/            # Shared services
-│   ├── SecureQueryService.ts
-│   ├── sessionStore.ts  # Database-backed sessions
-│   ├── rateLimitService.ts
-│   └── ...
-├── utils/               # Utility functions
-│   ├── responseHelpers.ts    # Standardized API responses
-│   ├── controllerHelpers.ts  # Controller patterns
-│   ├── databaseHelpers.ts    # Query helpers
-│   ├── cacheHelpers.ts       # Cache utilities
-│   ├── validationHelpers.ts  # Validation patterns
-│   └── ...
-
-migrations/              # Database migration files (SQL)
-tests/                   # Test suites (unit, integration, e2e)
-scripts/                 # Maintenance & migration scripts
-```
-
-### Architecture Pattern
-
-**Layered Modular Architecture:**
-```
-HTTP Request → Routes → Controller → Service → Model/Repository → Database
-                    ↓
-               Middleware (auth, validation, rate-limit)
-                    ↓
-               Response Helpers → Standardized JSON Response
-```
-
-**Key Architectural Features:**
-1. **Modular Design**: Each feature in `/modules` has its own controllers, services, routes
-2. **Separation of Concerns**: Controllers thin, business logic in services
-3. **Utility-Driven**: Shared utilities in `/src/utils` (response helpers, cache helpers, etc.)
-4. **Migration-Based**: Database schema managed via SQL migrations
-5. **Multi-Database**: PostgreSQL (main), MySQL (tkd25), Redis (cache/sessions)
-
----
-
-## Database Configuration
-
-**Three Database Connections:**
-- **PostgreSQL (v3_next)**: Main application data
-- **PostgreSQL (monev)**: Analytics/monitoring data
-- **MySQL (tkd25)**: Transfer daerah (regional transfer) data
-- **Redis**: Session storage, rate limiting, caching
-
-**Models Location**: `/src/models` (Sequelize v6)
-
-**Migrations**: `/migrations` directory - SQL-based migrations
-
----
-
-## API Structure
-
-**Base Path**: `/api/v1`
-
-**Major Endpoints:**
-- `POST /api/v1/auth/*` - Authentication (login, refresh, session)
-- `POST /api/v1/users/*` - User management
-- `GET /api/v1/dashboard/*` - Dashboard data
-- `POST /api/v1/inquiry-data/query` - Secure SQL queries (encrypted, RBAC)
-- `GET /api/v1/saved-queries/*` - Query management
-- `GET/POST /api/v1/messaging/*` - Real-time messaging (Socket.IO)
-- `GET /api/v1/analytics/*` - Analytics data
-- `GET /api/v1/carisatker/*` - Satker management
-- `GET /api/v1/notifications/*` - Notifications
-- `GET /api/v1/transfer-daerah/*` - Regional transfer data
-- `GET /api/v1/monitoring/*` - System monitoring & health
-- `GET /api/v1/cache/*` - Cache management & debugging
-
-**Real-time Features** (Socket.IO):
-- Messaging system with typing indicators
-- Delivery receipts & read status
-- Online presence tracking
-
----
-
-## Security Features
-
-**Authentication & Authorization:**
-- JWT tokens with refresh mechanism
-- Single-session enforcement (prevents concurrent logins)
-- Database-backed session management
-- Role-based access control (RBAC) per query
-
-**Security Middleware:**
-- CSRF protection (unified `csrf-csrf` implementation)
-- Rate limiting (Redis-backed, tiered per endpoint)
-- IP blocking & spam detection
-- Security headers (Helmet + custom CSP)
-- Input sanitization (DOMPurify + express-validator)
-- CORS configuration
-- Device fingerprinting
-
-**Query Security** (Inquiry Data module):
-- Only SELECT queries allowed
-- Blocked keywords: DROP, DELETE, INSERT, UPDATE, ALTER, CREATE, TRUNCATE
-- No system catalog access (pg_catalog, information_schema)
-- Query encryption in transit (base64 encoded)
-- RBAC enforcement at SQL level
-
----
-
-## Key Modules
-
-### 1. **Inquiry Data Module** (`/src/modules/inquiry-data/`)
-**Secure SQL query execution with PostgreSQL optimization.**
-
-**Services:**
-- `InquiryExecutionService` - Main orchestrator
-- `QueryEncryptionService` - Encrypt/decrypt queries
-- `QueryValidationService` - Security validation
-- `SqlOptimizationService` - MySQL → PostgreSQL conversion
-- `RbacQueryService` - Role-based access control
-- `ExportService` - CSV/Excel export
-
-**Strategies:**
-- `MySqlToPostgresStrategy` - Convert MySQL syntax to PostgreSQL
-- `GroupByFixerStrategy` - Fix PostgreSQL GROUP BY compliance
-
-**API:** `POST /api/v1/inquiry-data/query` (JSON/CSV/Excel export)
-
-### 2. **Saved Queries Module** (`/src/modules/saved-queries/`)
-**Encrypted query storage with RBAC.**
-
-**Features:**
-- Encrypted query storage
-- User-scoped access
-- Bulk operations
-- Pagination & search
-- Role-based restrictions
-
-**See:** `/src/modules/saved-queries/README.md`
-
-### 3. **Messaging Module** (`/src/modules/messaging/`)
-**Real-time Socket.IO chat system.**
-
-**Features:**
-- Conversations & participants
-- Message delivery & read receipts
-- Typing indicators
-- Online status
-- Notification integration
-
-### 4. **Dashboard Services** (`/src/modules/dashboard/services/`)
-**Financial analytics & reporting.**
-
-**Services:**
-- `quickStats.service.ts` - Quick dashboard metrics
-- `jenisBelanja.service.ts` - Expense type analytics
-- `kl.service.ts` - Ministry-level data
-- `programData.service.ts` - Program analytics
-
----
-
-## Testing Strategy
-
-**177+ tests** with comprehensive coverage:
-
-**Test Structure:**
-- **Unit Tests**: Models, Services, Controllers, Middleware
-- **Integration Tests**: Full workflow testing
-- **E2E Tests**: Complete user journeys
-- **Security Tests**: Authentication & authorization
-- **Domain Tests**: Feature-specific test suites
-
-**Coverage Thresholds:**
-- Global: 80% (branches, functions, lines, statements)
-- SavedQueryService: 90%
-- SavedQueryController: 85%
-- SavedQuery Middleware: 85%
-
-**See:** `/tests/README.md` - Comprehensive testing documentation
-
-**Test Database:**
-- Uses existing test database
-- Test isolation (cleanup after each test)
-- Test users pre-configured in DB
-
----
-
-## Utility Patterns
-
-### Response Helpers (`/src/utils/responseHelpers.ts`)
-Standardized API response format:
-```typescript
-sendSuccess(res, data, message?, status?, meta?)
-sendError(res, message, status?, code?)
-sendCreated(res, data, message?)
-sendNoContent(res)
-```
-
-### Controller Helpers (`/src/utils/controllerHelpers.ts`)
-Error handling wrapper:
-```typescript
-withErrorHandling(async (req, res) => {
-  // Controller logic
-}, "controllerName")
-```
-
-### Cache Helpers (`/src/utils/cacheHelpers.ts`)
-Cache patterns:
-```typescript
-withCache(cache, key, fn, ttl)
-generateCacheKey(prefix, params)
-invalidateCache(cache, patterns)
-```
-
-### Database Helpers (`/src/utils/databaseHelpers.ts`)
-Query helpers:
-```typescript
-executeQueryWithLogging(sequelize, sql, replacements, context)
-buildWhereClause(conditions, defaultCondition?)
-validateQueryParams(params, rules)
-```
-
-**See:** `/src/utils/README.md` - Detailed utility documentation
-
----
-
-## Development Patterns
-
-### Creating a New Module
-
-1. Create directory: `/src/modules/{module-name}/`
-2. Add files:
-   - `index.ts` - Module exports
-   - `routes.ts` - Express routes
-   - `controllers/` - Request handlers
-   - `services/` - Business logic
-   - `types/` - TypeScript interfaces
-3. Register routes in `/src/setup/registerApiRoutes.ts`
-4. Add tests in `/tests/`
-
-### Adding a New Utility
-
-Utilities live in `/src/utils/`. Follow existing patterns:
-- Use named exports
-- Include TypeScript types
-- Add JSDoc comments
-- Include tests in `__tests__/utils/`
-
-### Query Development
-
-**For inquiry-data module:**
-- Write queries in MySQL first
-- Service auto-converts to PostgreSQL
-- Add LIMIT clause (auto-added if missing)
-- Consider RBAC restrictions
-- Test with `previewConvertedQuery` endpoint
-
----
-
-## Environment Configuration
-
-**Files:**
-- `.env.example` - Template
-- `.env.local` - Local development (git-ignored)
-- `.env.production` - Production (git-ignored)
-
-**Required Environment:**
-- Database credentials (PostgreSQL, MySQL, Redis)
-- JWT secrets (auto-generated with `npm run generate:secrets`)
-- Session secrets
-- WhatsApp credentials (if using integration)
-
-**Validate secrets before production:**
-```bash
-npm run validate:secrets
-```
-
----
-
-## Common Development Tasks
-
-### Running Full Test Suite
-```bash
-npm test                    # All tests
-npm run test:coverage       # With coverage report
-```
-
-### Adding a New Test
-1. Unit tests: `/tests/{module}.test.js`
-2. Integration: `/tests/{module}Integration.test.js`
-3. E2E: `/tests/{module}E2E.test.js`
-4. Follow patterns in existing tests
-
-### Working with Migrations
-```bash
-# Check migration status
-npm run migrate
-
-# Run specific migration
-node scripts/run-migration.js
-
-# Backfill data
-npm run migrate:backfill:last-message-at:dry  # Preview
-npm run migrate:backfill:last-message-at      # Execute
-```
-
-### Debugging Cache Issues
-```bash
-# Clear all cache
-GET /api/v1/cache/clear
-
-# View cache status
-GET /api/v1/cache/status
-```
-
----
-
-## Performance Considerations
-
-**Query Timeouts:**
-- Inquiry data queries: 240 seconds max
-- JSON pagination: 100 rows per page
-- CSV export: 50,000 rows max
-- Grand totals calculated across all rows
-
-**Caching:**
-- Redis-backed rate limiting
-- In-memory cache for frequently accessed data
-- Cache invalidation patterns in `/src/utils/cacheHelpers.ts`
-
----
-
-## Logging
-
-**Winston Logger** configured in `/src/config/logger.ts`:
-- Console output (development)
-- Daily rotate file (production)
-- Structured logging with metadata
-- Request logging via Morgan
-
-**Log Levels:** error, warn, info, http, verbose, debug, silly
-
----
-
-## Docker Support
-
-**Files:**
-- `Dockerfile` - Production image
-- `Dockerfile.dev` - Development image
-
-**Build & Run:**
-```bash
-docker build -t sintesa-backend .
-docker run -p 3000:3000 sintesa-backend
-```
-
----
-
-## Migration History
-
-**Recent Migrations:**
-- 20241210000001 - Message ordering fields
-- 20241210000002 - Messaging performance optimization
-- 20251002000001 - Password history (security)
-
-**Migration Scripts:**
-- `/migrations/` - SQL-based schema management
-- `/scripts/` - Data migration & backfill scripts
-
----
-
-## WhatsApp Integration
-
-**Feature:** Send notifications via WhatsApp Web
-**Library:** `whatsapp-web.js`
-**Controller:** `/src/routes/whatsappRoutes.ts`
-**Service:** `/src/services/whatsappService.ts`
-
-**Setup:**
-1. Generate QR code
-2. Scan with WhatsApp
-3. Send messages via API
-
----
-
-## Additional Resources
-
-**Documentation:**
-- `/src/utils/README.md` - Utility functions guide
-- `/tests/README.md` - Testing documentation
-- `/src/modules/inquiry-data/README.md` - Inquiry data module guide
-
-**Monitoring:**
-- Health checks: `/health`, `/api/v1/monitoring/*`
-- Error monitoring: PowerShell scripts in `/scripts/`
-- Cache debugging: `/api/v1/cache/*`
-
----
-
-## Best Practices
-
-1. **Use utility functions** from `/src/utils` instead of duplicating code
-2. **Always validate inputs** using `express-validator` patterns
-3. **Handle errors** with `withErrorHandling` wrapper
-4. **Write tests** for new features (unit, integration, e2e)
-5. **Maintain coverage** above thresholds
-6. **Use standardized responses** (`sendSuccess`, `sendError`)
-7. **Cache expensive operations** with cache helpers
-8. **Follow RBAC** for inquiry-data queries
-9. **Log appropriately** with context metadata
-10. **Validate secrets** before production deployment
-
----
-
-## Troubleshooting
-
-**Database Connection Issues:**
-- Check credentials in environment file
-- Ensure databases are running
-- Verify network connectivity
-
-**Test Failures:**
-- Check database is running
-- Verify test isolation (cleanup issues)
-- Review timing issues with async operations
-- Use `--detectOpenHandles` for debugging
-
-**Cache Issues:**
-- Check Redis connection
-- Clear cache via `/api/v1/cache/clear`
-- Review cache TTL settings
-
-**Migration Failures:**
-- Check migration status
-- Verify database schema compatibility
-- Review error logs in migrations/
-
-**Performance Issues:**
-- Check query execution time
-- Review cache hit rates
-- Monitor database connection pool
-- Analyze slow query logs
-
----
-
-*This guide provides essential information for developing in the SintesaNEx backend. Refer to module-specific READMEs for detailed documentation on individual features.*
+## Architecture Overview
+
+### Core Structure
+
+**Entry Points:**
+- `src/server.ts` - Main bootstrap (loads env, creates app, initializes Socket.IO, connects to databases)
+- `src/app.ts` - Express app factory (`createApp()`) with configurable middleware hooks
+
+**Key Directories:**
+- `src/modules/` - Feature modules (auth, messaging, analytics, dashboard) with MVC pattern
+- `src/config/` - Centralized configuration (15+ config files)
+- `src/middleware/` - Express middleware stack (auth, CSRF, rate limiting, etc.)
+- `src/services/` - Business logic (20+ services)
+- `src/socket/` - Socket.IO handlers and authentication
+- `src/models/` - Sequelize database models
+- `src/migrations/` - Database schema migrations
+
+### Authentication & Session Model
+
+**Single HTTP-Only Cookie Architecture:**
+- **No JWT tokens** - Sessions stored in database with Redis cache
+- HTTP-only, Secure cookie named `sid` (session ID)
+- XSS-safe by design (no tokens accessible to JavaScript)
+- **Single-session enforcement** - users can only have ONE active session
+- Login from Device B disconnects Device A
+
+**Session Configuration:**
+- 2 hours inactivity timeout
+- 8 hours absolute timeout (configurable)
+- Remember Me extends by 2 hours (max 24 hours)
+- CSRF tokens bound to session ID
+
+**Roles:** `super_admin`, `co_admin`, `kantor_pusat`, `kanwil_djpb`, `kppn`, `lainnya`
+
+### Database Architecture
+
+**Primary Database:** PostgreSQL (Sequelize ORM v6.37.7)
+- Connection pooling: min 2, max 10
+- SSL enabled in production
+- Health checks via `mainDbHealthCheck`
+
+**Hybrid Cache Strategy:**
+- **PostgreSQL** - Source of truth, all data persisted
+- **Redis** - Session storage, rate limiting, CSRF tokens, caching
+- Cache automatically invalidated on writes
+- **Cache disabled in tests** to prevent stale reads
+
+**Key Models:**
+- `User.ts` - User accounts with roles
+- `Session.ts` - Database-backed sessions
+- `Message.ts`, `Conversation.ts` - Messaging system
+- `Notification.ts` - Notification system
+- `PasswordHistory.ts` - Password change history (recent migration)
+
+### Real-Time Features (Socket.IO)
+
+**Setup:** `src/socket/index.ts`
+- Version: Socket.IO v4.8.1
+- Path: `/socket.io`
+- WebSocket + polling transports
+- Middleware-based authentication
+
+**Key Features:**
+- Socket authentication validates session cookie on handshake
+- Single socket enforcement per user
+- Real-time messaging, typing indicators, presence tracking
+- Room-based messaging for targeted communication
+
+### Middleware Stack (Applied in Order)
+
+1. **Helmet** - Security headers
+2. **CORS** - Origin validation
+3. **Compression** - Response compression
+4. **Cookie Parser** & **Body Parsers** - Parse cookies and request bodies
+5. **Input Sanitization** - XSS protection
+6. **Request ID** - Unique ID per request
+7. **IP Blocker** - Block malicious IPs
+8. **CSRF Protection** - Unified CSRF middleware
+9. **Rate Limiting** - Redis-backed (450 req/15min general, 15 req/60sec auth)
+10. **Authentication** - Session validation
+11. **Metrics & Logging** - Request tracking
+
+### API Structure
+
+**Base Prefix:** `/api/v1` (configurable via `API_PREFIX`)
+
+**Key Routes:**
+- `/api/v1/auth/*` - Authentication (login, logout, session, csrf, captcha)
+- `/api/v1/users` - User management
+- `/api/v1/messaging` - Chat system
+- `/api/v1/notifications` - Notifications
+- `/api/v1/analytics` - Finance analytics
+- `/api/v1/dashboard` - Dashboard data
+- `/api/v1/saved-queries` - Query management
+- `/api/v1/carisatker` - Institution data
+- `/api/v1/monitoring` - System metrics
+
+**Route Registration:** Centralized in `src/setup/registerApiRoutes.ts` with CSRF protection, rate limiting, and caching.
+
+### Environment Configuration
+
+**Configuration File:** `src/config/index.ts`
+- Centralized config with environment variable fallbacks
+- Validates required vars at startup
+- Pattern: `process.env.VAR || config.default`
+
+**Environment Files:**
+- `.env.local` - Local development
+- `.env.production` - Production
+- `.env` - Default fallback
+
+**Key Environment Variables:**
+- `NODE_ENV`, `PORT`, `API_PREFIX`
+- `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_PORT`
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`
+- `SESSION_SECRET`, `CSRF_SECRET`
+- `CORS_ORIGIN`
+
+**Generate secrets:** `npm run generate:secrets`
+
+### Security Model
+
+**Multiple Security Layers:**
+- **Session Security:** HTTP-only, Secure, SameSite=strict cookies
+- **CSRF Protection:** Tokens bound to session ID
+- **Rate Limiting:** Redis-backed sliding window
+- **Input Sanitization:** XSS prevention
+- **IP Blocking:** Malicious IP prevention
+- **Password Hashing:** bcrypt with 12 rounds (configurable)
+- **CSP:** Content Security Policy via Helmet
+
+**Rate Limiting Configuration:**
+- Auth endpoints: 15 requests/60sec (login), 15/300sec (register)
+- General API: 450 requests/15min
+- Socket.IO: Connection throttling
+
+### Build System
+
+**Development:**
+- `tsx` - TypeScript execution for hot-reload development
+- TypeScript compiler for type checking
+
+**Production:**
+- `tsc` - TypeScript compilation
+- Optional webpack bundling
+- Output: `dist/` directory
+
+**Testing:**
+- Jest with SWC transformer for fast test execution
+
+### Key Architectural Patterns
+
+**1. Factory Pattern for App Creation**
+`createApp()` in `app.ts` accepts hooks: `prepend`, `beforeSecurity`, `append` for custom middleware injection
+
+**2. Setup Modules Pattern**
+Bootstrap split into:
+- `applyCoreMiddleware.ts`
+- `registerApiRoutes.ts`
+- `registerHealthEndpoints.ts`
+- `initializeMonitoring.ts`
+
+**3. Module-Based MVC**
+Each feature in `src/modules/{name}/` with:
+- `controllers/` - Request handlers
+- `routes/` - Route definitions
+- `services/` - Business logic
+
+**4. Environment-Aware Operations**
+- Caching disabled in tests
+- SSL configuration per environment
+- Database connection pooling per environment
+- Different rate limits per environment
+
+**5. Comprehensive Error Handling**
+- `src/middleware/errorHandler.ts` handles:
+  - CSRF errors
+  - Rate limit errors
+  - JWT errors
+  - File upload errors
+  - Global 500 errors
+  - 404 not found
+
+**6. Graceful Shutdown**
+- SIGTERM/SIGINT handlers in `server.ts`
+- Closes HTTP, Socket.IO, database connections cleanly
+
+**7. Port Availability Detection**
+- Checks if configured port is available
+- Auto-finds alternative port if needed
+- Binds to `0.0.0.0` for production
+
+### Development Tips
+
+**Adding a New Feature:**
+1. Create module in `src/modules/{feature}/` with MVC structure
+2. Define routes in `src/modules/{feature}/routes/`
+3. Add controllers in `src/modules/{feature}/controllers/`
+4. Add business logic in `src/modules/{feature}/services/`
+5. Register routes in `src/setup/registerApiRoutes.ts`
+6. Add model in `src/models/` if database needed
+7. Create migration in `src/migrations/`
+
+**Authentication Flow:**
+- User logs in → credentials validated → existing session destroyed → new session created → HTTP-only cookie set → CSRF token generated
+- All subsequent requests validated via session cookie
+- WebSocket connections authenticated via same session cookie
+
+**Database Changes:**
+- Create migration file in `src/migrations/`
+- Follow naming: `{timestamp}-{description}.js`
+- Use `npm run migrate` to apply
+- Models auto-sync in development (not in production)
+
+**Cache Invalidation:**
+- Redis cache invalidated automatically on writes
+- For manual cache operations: use `src/services/cache.ts`
+- Check environment (cache disabled in tests)
+
+**Logging & Monitoring:**
+- Winston logger in `src/config/logger.ts`
+- Morgan HTTP logger for requests
+- SystemMonitor service for metrics
+- Health checks: `/api/v1/health/*` endpoints
+
+## Important Notes
+
+- **ES2022 with Native ES Modules** - Uses `.mjs` extension, not CommonJS
+- **TypeScript Strict Mode** - All code uses strict TypeScript
+- **Production-Ready** - Includes graceful shutdown, monitoring, security layers
+- **Indonesian Finance Context** - Many features tailored for Kemenkeu finance dashboard
+- **Session-Centric** - No JWT flow; everything based on database-backed sessions
+- **Single-Session Enforcement** - Users cannot have multiple concurrent sessions
+- **Test Environment Isolation** - Separate test database, disabled caching
+- **Real-Time First** - Socket.IO integral to architecture, not an add-on

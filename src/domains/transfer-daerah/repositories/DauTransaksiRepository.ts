@@ -1,6 +1,9 @@
 import { QueryTypes } from "sequelize";
-import sequelizeTKD25 from "../../../config/sequelizeTKD25.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { DauTransaksiQuery, DauDetailTransaksiBody } from "../types/index.js";
+
+const TKD_SCHEMA = process.env.TKD_SCHEMA || "tkd";
+const tkdTable = (name: string) => `${TKD_SCHEMA}.${name}`;
 
 export class DauTransaksiRepository {
   async findDauTransaksi(query: DauTransaksiQuery) {
@@ -39,20 +42,20 @@ export class DauTransaksiRepository {
         D.NMPEMDA as "NMPEMDA",
         D.ALOKASI as "ALOKASI",
         SUM(B.NILAI) as "NILAI"
-      FROM tkd25.M_TRANSAKSI A
-      LEFT JOIN tkd25.ALOKASI_BULANAN_LIST D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA AND A.THANG = D.THANG
-      LEFT JOIN tkd25.DETAIL_KMK_DAU B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA AND A.THANG = B.THANG
+      FROM ${tkdTable("M_TRANSAKSI")} A
+      LEFT JOIN ${tkdTable("ALOKASI_BULANAN_LIST")} D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA AND A.THANG = D.THANG
+      LEFT JOIN ${tkdTable("DETAIL_KMK_DAU")} B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA AND A.THANG = B.THANG
       ${whereSql}
       GROUP BY A.ID, A.BULAN, A.THANG, A.NMBULAN, A.KDKPPN, D.NMKPPN, A.KDPEMDA, D.NMPEMDA, D.ALOKASI
       ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA
     `;
 
-    return await sequelizeTKD25.query(sql, { type: QueryTypes.SELECT, replacements });
+    return await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
   }
 
   async createDauDetailTransaksi(data: DauDetailTransaksiBody) {
     const sql = `
-      INSERT INTO tkd25.dau_detail_transaksi 
+      INSERT INTO ${tkdTable("dau_detail_transaksi")} 
       (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
       VALUES 
       (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, DATE_TRUNC('second', NOW()))
@@ -81,7 +84,7 @@ export class DauTransaksiRepository {
       des: (data.des || 0) * 1000000,
     };
 
-    return await sequelizeTKD25.query(sql, {
+    return await sequelizeMonev.query(sql, {
       type: QueryTypes.INSERT,
       replacements,
     });
@@ -100,12 +103,12 @@ export class DauTransaksiRepository {
              cabut,
              potongan,
              salur
-      FROM tkd25.rekap
+      FROM ${tkdTable("rekap")}
       WHERE kdpemda = :kdpemda
         AND bulan = :bulan
     `;
 
-    return await sequelizeTKD25.query(sql, {
+    return await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda, bulan },
     });
@@ -127,12 +130,12 @@ export class DauTransaksiRepository {
              potongan,
              salur,
              kdkanwil
-      FROM tkd25.rekap
+      FROM ${tkdTable("rekap")}
       WHERE kdpemda = :kdpemda
       ORDER BY thang, bulan
     `;
 
-    return await sequelizeTKD25.query(sql, {
+    return await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
       replacements: { kdpemda },
     });

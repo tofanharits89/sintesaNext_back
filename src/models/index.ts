@@ -1,30 +1,18 @@
 import User from "./User.js";
-import Session from "./Session.js";
 import Conversation from "./Conversation.js";
 import Message from "./Message.js";
 import ConversationParticipant from "./ConversationParticipant.js";
 import Notification from "./Notification.js";
 import NotificationRead from "./NotificationRead.js";
 import UserLoginHistory from "./UserLoginHistory.js";
+import PasswordHistory from "./PasswordHistory.js";
+import Session from "./Session.js";
 import MenuUsage from "./MenuUsage.js";
 import Carisatker from "./Carisatker.js";
 import SavedQuery from "./SavedQuery.js";
 import logger from "../config/logger.js";
 
 // Define associations with proper cascade behavior and constraints
-
-// User -> Session (One to Many) with cascade delete
-User.hasMany(Session, {
-  foreignKey: "user_id",
-  as: "sessions",
-  onDelete: "CASCADE",
-  hooks: true,
-});
-Session.belongsTo(User, {
-  foreignKey: "user_id",
-  as: "user",
-  onDelete: "CASCADE",
-});
 
 // Modern Messaging System Associations
 
@@ -170,13 +158,14 @@ SavedQuery.belongsTo(User, {
 // Export all models with enhanced associations
 export {
   User,
-  Session,
   Conversation,
   Message,
   ConversationParticipant,
   Notification,
   NotificationRead,
   UserLoginHistory,
+  PasswordHistory,
+  Session,
   MenuUsage,
   Carisatker,
   SavedQuery,
@@ -209,7 +198,6 @@ export const syncModels = async (options: { force?: boolean } = {}): Promise<voi
 export const validateAssociations = (): Record<string, string[]> => {
   const associations = {
     User: Object.keys(User.associations),
-    Session: Object.keys(Session.associations),
     Conversation: Object.keys(Conversation.associations),
     Message: Object.keys(Message.associations),
     ConversationParticipant: Object.keys(ConversationParticipant.associations),

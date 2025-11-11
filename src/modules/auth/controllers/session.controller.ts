@@ -8,10 +8,12 @@ import logger from "../../../config/logger.js";
 import { AuthenticationError } from "../../../utils/standardErrors.js";
 import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
-import { clearSessionCSRF } from "../../../utils/csrfUnified.js";
-import { destroySessionBySid, getSessionBySid } from "../../../services/sessionStore.js";
+import { invalidateCSRFBySessionId } from "../../../utils/csrfSimple.js";
+import { destroySessionBySid, getSessionBySid, touchSession, getSessionTTLs } from "../../../services/sessionStore.js";
 import { SessionTimeoutManager, getSessionConfig } from "../../../config/sessionConfig.js";
 import { User } from "../../../models/index.js";
+import { createUserResponse } from "../../../utils/authResponses.js";
+import { createUserContext } from "../../../utils/userContext.js";
 import crypto from "crypto";
 
 /**
@@ -85,25 +87,12 @@ export const getSession = async (req: Request, res: Response) => {
         valid: false,
         authenticated: false,
         user: null,
-        reason: "User not found or inactive",
+        reason: "User account is not active",
       });
     }
 
-    // Build user response object
-    const userResponse = {
-      id: userData.id,
-      username: userData.username,
-      name: userData.name || userData.username,
-      email: userData.email || `${userData.username}@example.com`,
-      role: userData.role,
-      limitKodeBA: userData.limit_kode_ba,
-      kdkanwil: userData.kd_kanwil,
-      kdkppn: userData.kd_kppn,
-      nmkanwil: userData.nm_kanwil,
-      nmkppn: userData.nm_kppn,
-      status: userData.status,
-      createdAt: userData.createdAt,
-    };
+    // Use standardized user response format
+    const userResponse = createUserResponse(userData);
 
     // Build session response
     const sessionResponse = {
@@ -113,7 +102,32 @@ export const getSession = async (req: Request, res: Response) => {
       lastActivity: session.lastActivity,
       sessionTimeout: sessionConfig.sessionTimeout,
       absoluteTimeout: sessionConfig.absoluteTimeout,
+      rememberMe: Boolean(session.rememberMe),
     };
+
+    // CRITICAL FIX: Update lastActivity to prevent inactivity timeout
+    // Note: touchSession() updates both DB and Redis cache
+    try {
+      await touchSession(String(sid), userData.role);
+      logger.debug(`[SESSION] Activity updated successfully: ${sid}`);
+    } catch (error: any) {
+      // Log but don't fail - session is still valid in DB
+      logger.error("[SESSION] Failed to update session activity", {
+        sid,
+        userId: userData.id,
+        error: error?.message,
+      });
+    }
+
+    // CRITICAL FIX: Slide session cookie expiration to match Redis TTL
+    // This ensures the browser cookie expiration aligns with server-side session
+    try {
+      const { sessionTimeoutMs } = getSessionTTLs(userData.role, Boolean(session.rememberMe));
+      CookieManager.setSessionCookie(res, String(sid), Math.floor(sessionTimeoutMs / 1000));
+      logger.debug(`[SESSION] Cookie refreshed: ${sid}`);
+    } catch (e) {
+      logger.warn("[SESSION] Failed to slide session cookie", { error: (e as any)?.message });
+    }
 
     return sendSuccess(res, {
       ...sessionResponse,
@@ -164,6 +178,22 @@ export const validateSession = async (req: Request, res: Response) => {
       return sendSuccess(res, { valid: false, reason: "Session inactive timeout exceeded" });
     }
 
+    // CRITICAL FIX: Update lastActivity
+    const user = await User.findByPk(session.userId);
+    if (user) {
+      try {
+        await touchSession(String(sid), user.role);
+        logger.debug(`[SESSION] Session validated and activity updated: ${sid}`);
+      } catch (error: any) {
+        // Log but don't fail validation
+        logger.error("[SESSION] Failed to update session during validation", {
+          sid,
+          userId: user.id,
+          error: error?.message,
+        });
+      }
+    }
+
     return sendSuccess(res, { valid: true });
   } catch (error: any) {
     logger.error("Session validation failed:", error);
@@ -181,8 +211,8 @@ export const logout = async (req: Request, res: Response) => {
     if (sid) {
       try {
         await destroySessionBySid(String(sid));
-        const sidHash = crypto.createHash('sha256').update(String(sid)).digest('hex');
-        await clearSessionCSRF({ key: `sid:${sidHash}`, type: 'sid', value: sidHash });
+        const rawSid = String(sid);
+        await invalidateCSRFBySessionId(rawSid);
       } catch (e) {
         logger.warn(`Logout cleanup failed: ${(e as Error).message}`);
       }
