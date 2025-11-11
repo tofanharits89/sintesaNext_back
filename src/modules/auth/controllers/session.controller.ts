@@ -9,7 +9,7 @@ import { AuthenticationError } from "../../../utils/standardErrors.js";
 import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { invalidateCSRFBySessionId } from "../../../utils/csrfSimple.js";
-import { destroySessionBySid, getSessionBySid, touchSession, getSessionTTLs } from "../../../services/sessionStore.js";
+import { destroySessionBySid, getSessionBySid, touchSession, getSessionTTLs } from "../../../services/infrastructure/session/sessionStore.js";
 import { SessionTimeoutManager, getSessionConfig, getSessionCookieMaxAge } from "../../../config/sessionConfig.js";
 import { User } from "../../../models/index.js";
 import { createUserResponse } from "../../../utils/authResponses.js";

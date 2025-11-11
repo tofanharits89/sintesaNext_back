@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import crypto from "crypto";
 import logger from "../../../config/logger.js";
-import { cache } from "../../../services/cache.js";
+import { cache } from "../../../services/infrastructure/cache/cache.js";
 import { getCsrfIdentifierFromRequest } from "../../../utils/csrfSimple.js";
 
 const CAPTCHA_TTL_SECONDS = 3 * 60; // 3 minutes

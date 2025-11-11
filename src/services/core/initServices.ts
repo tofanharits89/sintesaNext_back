@@ -6,7 +6,7 @@
  */
 
 import { Redis } from "ioredis";
-import logger from "../config/logger.js";
+import logger from "../../config/logger.js";
 
 let servicesInitialized = false;
 

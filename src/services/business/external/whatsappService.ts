@@ -6,7 +6,7 @@ import os from "os";
 import wwebjs from "whatsapp-web.js";
 const { Client, LocalAuth, MessageMedia } = wwebjs;
 import puppeteer from "puppeteer";
-import logger from "../config/logger.js";
+import logger from "../../../config/logger.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

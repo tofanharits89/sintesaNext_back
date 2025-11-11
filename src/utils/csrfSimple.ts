@@ -16,11 +16,11 @@
 
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
-import { cache } from '../services/cache.js';
+import { cache } from '../services/infrastructure/cache/cache.js';
 import logger from '../config/logger.js';
 import { COOKIE_NAMES, CookieManager } from '../config/cookies.js';
 import { getSessionConfig } from '../config/sessionConfig.js';
-import { getSessionBySid } from '../services/sessionStore.js';
+import { getSessionBySid } from '../services/infrastructure/session/sessionStore.js';
 
 export interface SimpleCsrfIdentifier {
   key: string;

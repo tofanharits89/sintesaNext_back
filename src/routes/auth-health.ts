@@ -8,9 +8,8 @@ import express from "express";
 import { authenticate } from "../middleware/auth.js";
 import { healthCache } from "../middleware/cacheMiddleware.js";
 
-import { SessionService } from "../services/sessionService.js";
 import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
-import { getSessionBySid } from "../services/sessionStore.js";
+import { getSessionBySid } from "../services/infrastructure/session/sessionStore.js";
 
 const router = express.Router();
 

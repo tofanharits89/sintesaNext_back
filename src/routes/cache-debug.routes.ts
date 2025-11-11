@@ -1,7 +1,7 @@
 import express from 'express';
 import { authenticate } from '../middleware/auth.js';
 import { cacheCleanup, cacheStats } from '../middleware/cacheMiddleware.js';
-import { cache } from '../services/cache.js';
+import { cache } from '../services/infrastructure/cache/cache.js';
 
 const router = express.Router();
 

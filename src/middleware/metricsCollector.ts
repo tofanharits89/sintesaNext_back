@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { metricsService } from "../services/MetricsService.js";
-import { compressionService } from "../services/CompressionService.js";
+import { metricsService } from "../services/monitoring/MetricsService.js";
+import { compressionService } from "../services/infrastructure/compression/CompressionService.js";
 
 // Request augmentation moved to src/types/express/index.d.ts
 

@@ -8,7 +8,7 @@
 import logger from "../config/logger.js";
 import { User } from "../models/index.js";
 import { COOKIE_NAMES } from "../config/cookies.js";
-import { getSessionBySid, touchSession } from "../services/sessionStore.js";
+import { getSessionBySid, touchSession } from "../services/infrastructure/session/sessionStore.js";
 import { SessionTimeoutManager, getSessionConfig } from "../config/sessionConfig.js";
 import { createUserContext } from "../utils/userContext.js";
 

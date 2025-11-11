@@ -23,13 +23,13 @@ import { testConnectionMonev2025 } from "./config/sequelizeMonev.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
-import { initSessionCleanup } from "./services/sessionService.js";
+// Session cleanup is handled automatically by Redis TTL - no cleanup needed
 import { validateSidTTLAtStartup } from "./utils/ttlValidator.js";
 import { sessionConfig } from "./config/sessionConfig.js";
 import { CACHE_TTL_CONFIG } from "./config/cacheConfig.js";
 
 // Import cache (single import to avoid multiple instances)
-import { cache } from "./services/cache.js";
+import { cache } from "./services/infrastructure/cache/cache.js";
 
 // Import middleware
 import { healthCache, staticCache } from "./middleware/cacheMiddleware.js";
@@ -195,13 +195,12 @@ const initializeApp = async () => {
     // Initialize test users
     await initializeTestUsers();
 
-    // Initialize session cleanup scheduler
-    initSessionCleanup();
-    logger.info("Session cleanup scheduler initialized");
+    // Session cleanup is handled automatically by Redis TTL
+    logger.info("Redis TTL session cleanup active");
 
     // Initialize security services (token versioning)
     try {
-      const { initializeServices } = await import("./services/initServices.js");
+      const { initializeServices } = await import("./services/core/initServices.js");
       await initializeServices(cache.getClient());
       logger.info("✅ Security services initialized (token versioning)");
     } catch (securityError: any) {
