@@ -80,46 +80,68 @@ export const getDauTransaksi = async (
     const kabkota = ((req.query as any)?.kabkota ?? (req.query as any)?.kdpemda ?? "").toString().trim();
     const bulan = (req.query as any)?.bulan !== undefined ? Number((req.query as any)?.bulan) : undefined;
 
-    const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : 'all'}_${kppn || 'all'}_${kabkota || 'all'}_${Number.isFinite(bulan) ? bulan : 'all'}`;
+    const formattedBulan = Number.isFinite(bulan) ? String(bulan).padStart(2, '0') : null;
+    const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : 'all'}_${kppn || 'all'}_${kabkota || 'all'}_${formattedBulan || 'all'}`;
     const cached = cache.get(cacheKey);
     if (cached) {
+      logger.info("Returning cached data for key:", cacheKey);
       return res.json({ success: true, data: cached });
     }
 
     const whereClauses: string[] = [];
     const replacements: Record<string, any> = {};
     // Cast numeric values to strings since PostgreSQL columns are character type
-    if (Number.isFinite(thang)) { whereClauses.push("A.THANG = :thang"); replacements.thang = String(thang); }
-    if (kppn) { whereClauses.push("A.KDKPPN = :kppn"); replacements.kppn = kppn; }
-    if (kabkota) { whereClauses.push("A.KDPEMDA = :kabkota"); replacements.kabkota = kabkota; }
-    if (Number.isFinite(bulan)) { whereClauses.push("A.BULAN = :bulan"); replacements.bulan = String(bulan); }
+    if (Number.isFinite(thang)) { whereClauses.push("TRIM(A.thang) = :thang"); replacements.thang = String(thang); }
+    if (kppn) { whereClauses.push("TRIM(A.kdkppn) = :kppn"); replacements.kppn = kppn; }
+    if (kabkota) { whereClauses.push("TRIM(A.kdpemda) = :kabkota"); replacements.kabkota = kabkota; }
+    if (formattedBulan) {
+      whereClauses.push("TRIM(A.bulan) = :bulan");
+      replacements.bulan = formattedBulan;
+    }
     const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
+      
+    // The corrected query using actual table names and proper joins
     const sql = `
       SELECT
-        A.ID,
-        A.BULAN,
-        A.THANG,
-        A.NMBULAN,
-        A.KDKPPN,
-        D.NMKPPN,
-        A.KDPEMDA,
-        D.NMPEMDA,
-        D.ALOKASI AS ALOKASI,
-        SUM(B.NILAI) AS NILAI
-      FROM ${tkdTable("M_TRANSAKSI")} A
-      LEFT JOIN ${tkdTable("ALOKASI_BULANAN_LIST")} D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA
-      LEFT JOIN ${tkdTable("DETAIL_KMK_DAU")} B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA
+        A.id,
+        A.bulan,
+        A.thang,
+        A.nmbulan,
+        TRIM(A.kdkppn) AS kdkppn,
+        TRIM(A.nmkppn) AS nmkppn,
+        TRIM(A.kdpemda) AS kdpemda,
+        TRIM(A.nmpemda) AS nmpemda,
+        COALESCE(D.alokasi, 0) AS alokasi,
+        COALESCE(SUM_B.total_nilai, 0) AS nilai
+      FROM ${tkdTable("m_transaksi")} A
+      LEFT JOIN ${tkdTable("alokasi_bulanan_list")} D ON TRIM(A.kdkppn) = TRIM(D.kdkppn) AND TRIM(A.bulan) = TRIM(D.bulan) AND TRIM(A.kdpemda) = TRIM(D.kdpemda)
+      LEFT JOIN (
+        SELECT TRIM(kdkppn) AS kdkppn, TRIM(bulan) AS bulan, TRIM(kdkabkota) AS kdkabkota, SUM(nilai) AS total_nilai
+        FROM ${tkdTable("detail_kmk_dau")}
+        GROUP BY TRIM(kdkppn), TRIM(bulan), TRIM(kdkabkota)
+      ) SUM_B ON TRIM(A.kdkppn) = SUM_B.kdkppn AND TRIM(A.bulan) = SUM_B.bulan AND TRIM(A.kdpemda) = SUM_B.kdkabkota
       ${whereSql}
-      GROUP BY A.ID, A.BULAN, A.THANG, A.NMBULAN, A.KDKPPN, D.NMKPPN, A.KDPEMDA, D.NMPEMDA, D.ALOKASI
-      ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA
+      ORDER BY A.bulan, A.kdkppn, A.kdpemda
     `;
 
-    logger.info("Executing DAU Transaksi query", { thang: Number.isFinite(thang) ? thang : undefined, kppn: kppn || undefined, kabkota: kabkota || undefined, bulan: Number.isFinite(bulan) ? bulan : undefined });
+    logger.info("Executing DAU Transaksi query", {
+      thang: Number.isFinite(thang) ? thang : undefined,
+      kppn: kppn || undefined,
+      kabkota: kabkota || undefined,
+      bulan: Number.isFinite(bulan) ? bulan : undefined
+    });
 
-    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
-    cache.set(cacheKey, rows);
-    return res.json({ success: true, data: rows });
+    try {
+      const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
+      cache.set(cacheKey, rows);
+      return res.json({ success: true, data: rows });
+    } catch (queryError: any) {
+      logger.error(`Error fetching DAU Transaksi: ${queryError.message}`, {
+        stack: queryError.stack,
+      });
+      throw queryError;
+    }
   } catch (error: any) {
     logger.error(`Error fetching DAU Transaksi: ${error.message}`, {
       stack: error.stack,
@@ -212,8 +234,27 @@ export const getDauRekapBulanan = async (
     // Frontend calls with kdpemda and bulan (see hooks), match JS controller behavior
     const { kdpemda, bulan } = req.query as { kdpemda?: string; bulan?: string };
 
-    if (!kdpemda || !bulan) {
-      return res.status(400).json({ success: false, message: "kdpemda and bulan are required" });
+    // Enhanced validation to handle undefined, null, empty, and "undefined" string values
+    if (!kdpemda || !bulan || kdpemda === "undefined" || kdpemda === "null" || kdpemda.trim() === "" ||
+        bulan === "undefined" || bulan === "null" || bulan.trim() === "") {
+      return res.status(400).json({
+        success: false,
+        message: "kdpemda and bulan are required and must be valid values",
+        details: {
+          kdpemda: kdpemda,
+          bulan: bulan
+        }
+      });
+    }
+
+    // Validate that bulan is a valid number between 1-12
+    const bulanNum = parseInt(bulan);
+    if (isNaN(bulanNum) || bulanNum < 1 || bulanNum > 12) {
+      return res.status(400).json({
+        success: false,
+        message: "bulan must be a valid number between 1 and 12",
+        received: bulan
+      });
     }
 
     const cacheKey = `dau_rekap_bulanan_${kdpemda}_${bulan}`;
@@ -235,8 +276,8 @@ export const getDauRekapBulanan = async (
              potongan,
              salur
       FROM ${tkdTable("rekap")}
-      WHERE CAST(kdpemda AS UNSIGNED) = CAST(:kdpemda AS UNSIGNED)
-        AND CAST(bulan AS UNSIGNED) = CAST(:bulan AS UNSIGNED)
+      WHERE CAST(kdpemda AS INTEGER) = CAST(:kdpemda AS INTEGER)
+        AND CAST(bulan AS INTEGER) = CAST(:bulan AS INTEGER)
     `;
 
     logger.info("Executing DAU Rekap Bulanan query", { kdpemda, bulan });
@@ -267,8 +308,14 @@ export const getDauRekapByPemda = async (
 ): Promise<Response> => {
   try {
     const { kdpemda } = req.query as { kdpemda?: string };
-    if (!kdpemda) {
-      return res.status(400).json({ success: false, message: "kdpemda is required" });
+
+    // Enhanced validation to handle undefined, null, empty, and "undefined" string values
+    if (!kdpemda || kdpemda === "undefined" || kdpemda === "null" || kdpemda.trim() === "") {
+      return res.status(400).json({
+        success: false,
+        message: "kdpemda is required and must be a valid value",
+        received: kdpemda
+      });
     }
 
     const cacheKey = `dau_rekap_${kdpemda}`;

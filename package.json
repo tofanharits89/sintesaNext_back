@@ -32,7 +32,6 @@
     "test:saved-queries": "npm test -- --testPathPattern=\"savedQuery\" --runInBand",
     "test:coverage": "npm test -- --testPathPattern=\"savedQuery\" --coverage --runInBand",
     "migrate": "node migrate.js",
-    "test:domains": "npm test -- --testPathPatterns=\"domains\" --runInBand",
     "test:security": "npm audit && npm test -- --testPathPatterns=\"security\" --runInBand",
     "generate:secrets": "node scripts/generate-secrets.js",
     "validate:secrets": "node scripts/validate-secrets.js",
