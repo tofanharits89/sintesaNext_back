@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import logger from "../config/logger.js";
 import { AuthenticationError } from "../utils/standardErrors.js";
 import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
-import { getSessionBySid, touchSession, getSessionTTLs } from "../services/sessionStore.js";
+import { getSessionBySid, touchSession, getSessionTTLs } from "../services/infrastructure/session/sessionStore.js";
 import { User } from "../models/index.js";
 import { SessionTimeoutManager, getSessionConfig, getSessionCookieMaxAge } from "../config/sessionConfig.js";
 import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap } from "../config/roles.js";

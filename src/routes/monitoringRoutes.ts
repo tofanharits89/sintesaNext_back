@@ -1,10 +1,10 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { authenticate } from "../middleware/auth.js";
-import { compressionService } from "../services/CompressionService.js";
-import { healthService } from "../services/HealthService.js";
-import { metricsService } from "../services/MetricsService.js";
-import { historicalDataService } from "../services/HistoricalDataService.js";
-import { systemMonitor } from "../services/SystemMonitor.js";
+import { compressionService } from "../services/infrastructure/compression/CompressionService.js";
+import { healthService } from "../services/monitoring/HealthService.js";
+import { metricsService } from "../services/monitoring/MetricsService.js";
+import { historicalDataService } from "../services/monitoring/HistoricalDataService.js";
+import { systemMonitor } from "../services/monitoring/SystemMonitor.js";
 
 const router = Router();
 
@@ -128,7 +128,7 @@ router.get("/realtime", authenticate, async (req: Request, res: Response, next: 
 
     // Try to get system metrics (prefer cached sample)
     try {
-      const { systemMonitor } = await import("../services/SystemMonitor.js");
+      const { systemMonitor } = await import("../services/monitoring/SystemMonitor.js");
       const cached = systemMonitor.getLastMetrics(30000);
       if (cached) {
         appMetrics.cpuUsage = cached.cpu.usage;

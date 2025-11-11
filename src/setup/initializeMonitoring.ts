@@ -1,9 +1,9 @@
 import { Express } from "express";
-import { compressionService } from "../services/CompressionService.js";
-import { healthService } from "../services/HealthService.js";
-import { metricsService } from "../services/MetricsService.js";
-import { historicalDataService } from "../services/HistoricalDataService.js";
-import { systemMonitor } from "../services/SystemMonitor.js";
+import { compressionService } from "../services/infrastructure/compression/CompressionService.js";
+import { healthService } from "../services/monitoring/HealthService.js";
+import { metricsService } from "../services/monitoring/MetricsService.js";
+import { historicalDataService } from "../services/monitoring/HistoricalDataService.js";
+import { systemMonitor } from "../services/monitoring/SystemMonitor.js";
 import {
   initializeMetricsCollection,
   cleanupMetricsCollection,

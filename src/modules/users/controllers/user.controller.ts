@@ -14,7 +14,7 @@ import { handleControllerError, createControllerError } from '../../../utils/con
 import { mapUserFieldsToFrontend, mapUserFieldsToDatabase, mapUserArrayToFrontend } from '../../../utils/fieldMapper.js';
 import { sendSuccess, sendCreated, sendNoContent } from '../../../utils/responseHelpers.js';
 import { invalidateCache } from '../../../middleware/cacheMiddleware.js';
-import { destroyUserSession } from '../../../services/sessionStore.js';
+import { destroyUserSession } from '../../../services/infrastructure/session/sessionStore.js';
 import { SocketManager } from '../../auth/services/session/socketManager.js';
 
 /**

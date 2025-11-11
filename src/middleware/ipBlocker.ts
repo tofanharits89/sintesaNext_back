@@ -5,7 +5,7 @@
  */
 
 import { Request, Response, NextFunction } from "express";
-import { cache, getTTLSeconds } from "../services/cache.js";
+import { cache, getTTLSeconds } from "../services/infrastructure/cache/cache.js";
 import logger from "../config/logger.js";
 
 const BLOCK_DURATION = 60 * 60 * 1000; // 1 hour in milliseconds

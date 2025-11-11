@@ -8,7 +8,7 @@ import type {
   BlockStatus,
   UserStatus,
   ClearPenaltiesResult
-} from './rate-limiting/types.js';
+} from './types.js';
 
 // Re-export types for backward compatibility
 export type {
@@ -23,7 +23,7 @@ export type {
 };
 
 // Import the facade service
-import { AdvancedRateLimiter as RateLimiterFacade } from './rate-limiting/AdvancedRateLimiter.js';
+import { AdvancedRateLimiter as RateLimiterFacade } from './AdvancedRateLimiter.js';
 
 /**
  * Advanced Rate Limiting Service

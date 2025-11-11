@@ -3,7 +3,7 @@
  * Maintains compatibility but with minimal functionality
  */
 
-import logger from '../config/logger.js';
+import logger from '../../../config/logger.js';
 
 /**
  * Simplified cache warming functions for compatibility

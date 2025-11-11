@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { rateLimiter } from '../services/rateLimitService.js';
+import { rateLimiter } from '../services/rate-limiting/rateLimitService.js';
 import logger from '../config/logger.js';
 
 // Type definitions

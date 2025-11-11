@@ -1,13 +1,13 @@
 import { Op } from "sequelize";
-import sequelize from "../config/sequelize.js";
-import { Message, ConversationParticipant } from "../models/index.js";
-import logger from "../config/logger.js";
+import sequelize from "../../../config/sequelize.js";
+import { Message, ConversationParticipant } from "../../../models/index.js";
+import logger from "../../../config/logger.js";
 import {
   recalculateUnreadCount,
   syncUnreadCount,
   incrementUnreadCount,
   decrementUnreadCount,
-} from "../utils/unreadCountManager.js";
+} from "../../../utils/unreadCountManager.js";
 
 /**
  * Unread Count Service - Handles all unread count calculations

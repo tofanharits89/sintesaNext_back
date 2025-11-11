@@ -3,11 +3,11 @@
  */
 
 // Load environment variables first (centralized)
-import { loadEnv } from "../config/env.js";
+import { loadEnv } from "../../../config/env.js";
 loadEnv();
 
 import type { Redis as RedisType } from "ioredis";
-import logger from "../config/logger.js";
+import logger from "../../../config/logger.js";
 
 export interface CacheOptions {
   ttl?: number;

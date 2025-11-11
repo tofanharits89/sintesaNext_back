@@ -7,7 +7,7 @@ import express, { Request, Response } from "express";
 import { cacheInvalidation, cacheCleanup } from "../middleware/cacheMiddleware.js";
 import { authenticate } from "../middleware/auth.js";
 import logger from "../config/logger.js";
-import { cache } from "../services/cache.js";
+import { cache } from "../services/infrastructure/cache/cache.js";
 
 // Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {

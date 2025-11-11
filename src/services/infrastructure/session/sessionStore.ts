@@ -4,11 +4,11 @@
  */
 
 import crypto from 'crypto';
-import { cache } from './cache.js';
-import { Session } from '../models/index.js';
-import { getSessionConfig } from '../config/sessionConfig.js';
-import logger from '../config/logger.js';
-import sequelize from '../config/sequelize.js';
+import { cache } from '../cache/cache.js';
+import { Session } from '../../../models/index.js';
+import { getSessionConfig } from '../../../config/sessionConfig.js';
+import logger from '../../../config/logger.js';
+import sequelize from '../../../config/sequelize.js';
 
 export type SessionRecord = {
   sid: string;
@@ -233,7 +233,7 @@ export async function destroySessionBySid(sid: string): Promise<void> {
     if (userId) {
       try {
         // Import dynamically to avoid circular dependency
-        const { invalidateCSRFBySessionId } = await import('../utils/csrfSimple.js');
+        const { invalidateCSRFBySessionId } = await import('../../../utils/csrfSimple.js');
         await invalidateCSRFBySessionId(sid);
         logger.debug(`[SessionStore] Cleared CSRF tokens for destroyed session: ${sid}`);
       } catch (error: any) {
@@ -306,7 +306,7 @@ export async function destroyUserSession(userId: string): Promise<void> {
     if (csrfVersion !== null) {
       try {
         // Import dynamically to avoid circular dependency
-        const { invalidateCSRFBySessionId } = await import('../utils/csrfSimple.js');
+        const { invalidateCSRFBySessionId } = await import('../../../utils/csrfSimple.js');
         const sidToClear = cachedSid || dbSid;
         if (sidToClear) {
           await invalidateCSRFBySessionId(String(sidToClear));
