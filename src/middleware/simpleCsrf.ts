@@ -27,7 +27,6 @@ export async function simpleCsrfProtection(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const FAIL_CLOSED = process.env.CSRF_ENFORCE_FAIL_CLOSED !== 'false';
   const method = req.method?.toLowerCase();
 
   // Skip validation for safe methods
@@ -103,26 +102,20 @@ export async function simpleCsrfProtection(
 
     next();
   } catch (error: any) {
-    logger.error('[CSRF-Simple] Validation error', {
+    // Always fail closed - no more complex fail-open logic
+    logger.error('[CSRF-Simple] Validation error - failing closed', {
       error: error.message,
       stack: error.stack,
       method: req.method,
       path: req.path,
     });
 
-    if (FAIL_CLOSED) {
-      logger.warn('[CSRF-Simple] Validation error - failing closed');
-      res.status(403).json({
-        success: false,
-        message: 'CSRF validation error',
-        code: 'EBADCSRFTOKEN',
-        error: { code: 'EBADCSRFTOKEN', message: 'Validator error' },
-      });
-      return;
-    }
-
-    logger.warn('[CSRF-Simple] Validation error - allowing request through (fail open)');
-    next();
+    res.status(403).json({
+      success: false,
+      message: 'CSRF validation error',
+      code: 'EBADCSRFTOKEN',
+      error: { code: 'EBADCSRFTOKEN', message: 'CSRF validation failed' },
+    });
   }
 }
 
