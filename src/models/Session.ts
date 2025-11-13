@@ -33,6 +33,9 @@ export class Session extends Model<InferAttributes<Session>, InferCreationAttrib
   declare socketConnected: boolean | null;
   declare socketId: string | null;
 
+  // CSRF token hash for DB fallback
+  declare csrfTokenHash: string | null;
+
   // Timestamps
   declare updatedAt: CreationOptional<Date>;
 }
@@ -104,6 +107,12 @@ Session.init(
       type: DataTypes.STRING(128),
       allowNull: true,
     },
+    csrfTokenHash: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
+      field: 'csrf_token_hash',
+      comment: 'CSRF token hash for DB fallback when Redis unavailable',
+    },
     updatedAt: {
       type: DataTypes.DATE,
       allowNull: false,
@@ -136,6 +145,11 @@ Session.init(
       },
       {
         fields: ['csrfTokenVersion'],
+        using: 'btree',
+      },
+      {
+        fields: ['csrf_token_hash'],
+        name: 'idx_sessions_csrf_token_hash',
         using: 'btree',
       },
     ],

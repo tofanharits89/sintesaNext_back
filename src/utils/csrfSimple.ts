@@ -84,7 +84,8 @@ export function getCsrfIdentifierFromRequest(req: Request): SimpleCsrfIdentifier
  * Simplified approach:
  * 1. Use session ID hash as cache key (no version suffix)
  * 2. Store token hash in cache with TTL based on session config
- * 3. No version tracking needed - atomic delete handles invalidation
+ * 3. Store token hash in database for Redis fallback
+ * 4. No version tracking needed - atomic delete handles invalidation
  */
 export async function createSessionCSRFToken(
   identifier: SimpleCsrfIdentifier
@@ -116,8 +117,25 @@ export async function createSessionCSRFToken(
     });
   }
 
+  // Store in Redis (primary storage)
   const cacheKey = buildCacheKey(identifier);
   await cache.set(cacheKey, tokenHash, { ttl: csrfTtlSeconds });
+
+  // Store in database for fallback (no behavior change)
+  try {
+    const { Session } = await import('../models/index.js');
+    await Session.update(
+      { csrfTokenHash: tokenHash },
+      { where: { sid: identifier.sessionSid } }
+    );
+    logger.debug('[CSRF-Simple] CSRF token stored in DB fallback');
+  } catch (error) {
+    logger.warn('[CSRF-Simple] Failed to store CSRF in DB fallback', {
+      error: (error as Error).message,
+      identifier: maskIdentifier(identifier),
+    });
+    // Don't fail - Redis storage is primary
+  }
 
   const expiresAt = Date.now() + (csrfTtlSeconds * 1000);
 
@@ -126,6 +144,7 @@ export async function createSessionCSRFToken(
     tokenHash: tokenHash.substring(0, 12) + '...',
     ttlSeconds: csrfTtlSeconds,
     expiresAt: new Date(expiresAt).toISOString(),
+    hasDbFallback: true,
   });
 
   return { token, expiresAt };
@@ -178,14 +197,53 @@ export async function validateCSRFToken(
   }
 
   const { header: headerName, value: token } = headerToken;
+  const tokenHash = hashTokenValue(token);
   const cacheKey = buildCacheKey(context);
-  const storedHash = await cache.get(cacheKey);
+
+  // Try Redis first (existing behavior)
+  let storedHash = await cache.get(cacheKey);
+  let fallbackUsed = false;
+
+  if (!storedHash) {
+    // Fallback to database (no API change)
+    try {
+      const { Session } = await import('../models/index.js');
+      const session = await Session.findOne({
+        where: { sid: context.sessionSid },
+        attributes: ['csrfTokenHash']
+      });
+
+      if (session?.csrfTokenHash) {
+        storedHash = session.csrfTokenHash;
+        fallbackUsed = true;
+
+        // Cache back to Redis for future requests (optional optimization)
+        try {
+          const cfg = getSessionConfig('user', false); // Default config
+          const ttlSeconds = Math.floor(cfg.absoluteTimeout / 1000) + 300;
+          await cache.set(cacheKey, storedHash, { ttl: ttlSeconds });
+          logger.debug('[CSRF-Simple] CSRF token cached back to Redis from DB');
+        } catch (cacheError) {
+          // Ignore cache write errors
+          logger.debug('[CSRF-Simple] Failed to cache CSRF token back to Redis', {
+            error: (cacheError as Error).message,
+          });
+        }
+      }
+    } catch (dbError) {
+      logger.warn('[CSRF-Simple] DB fallback query failed', {
+        error: (dbError as Error).message,
+        identifier: maskIdentifier(context),
+      });
+    }
+  }
 
   if (!storedHash) {
     logger.warn('[CSRF-Simple] Validation failed - cache miss', {
       identifier: maskIdentifier(context),
       cacheKeySuffix: cacheKey.slice(-12),
       headerName,
+      usedDbFallback: fallbackUsed,
     });
     return {
       valid: false,
@@ -193,11 +251,11 @@ export async function validateCSRFToken(
       detail: {
         reason: 'CACHE_MISS',
         identifier: maskIdentifier(context),
+        usedDbFallback: fallbackUsed,
       },
     };
   }
 
-  const tokenHash = hashTokenValue(token);
   const isValid = tokenHash === storedHash;
 
   if (!isValid) {
@@ -213,6 +271,7 @@ export async function validateCSRFToken(
       tokenPreview: maskedToken,
       tokenLength: token.length,
       headerName,
+      usedDbFallback: fallbackUsed,
     });
 
     return {
@@ -222,6 +281,7 @@ export async function validateCSRFToken(
         reason: 'TOKEN_MISMATCH',
         headerName,
         tokenLength: token.length,
+        usedDbFallback: fallbackUsed,
       },
     };
   }
@@ -229,12 +289,14 @@ export async function validateCSRFToken(
   logger.debug('[CSRF-Simple] Validation successful', {
     identifier: maskIdentifier(context),
     headerName,
+    usedDbFallback: fallbackUsed,
   });
 
   return {
     valid: true,
     detail: {
       headerName,
+      usedDbFallback: fallbackUsed,
     },
   };
 }
@@ -242,12 +304,30 @@ export async function validateCSRFToken(
 /**
  * Invalidate all CSRF tokens for a session
  *
- * Atomic operation: simply delete the cache key
+ * Atomic operation: delete from both Redis and database
  * No version tracking needed - this is enough for security events
  */
 export async function invalidateSessionCSRF(identifier: SimpleCsrfIdentifier): Promise<void> {
   const cacheKey = buildCacheKey(identifier);
+
+  // Remove from Redis (primary storage)
   await cache.del(cacheKey);
+
+  // Remove from database fallback (no behavior change)
+  try {
+    const { Session } = await import('../models/index.js');
+    await Session.update(
+      { csrfTokenHash: null },
+      { where: { sid: identifier.sessionSid } }
+    );
+    logger.debug('[CSRF-Simple] CSRF token cleared from DB fallback');
+  } catch (error) {
+    logger.warn('[CSRF-Simple] Failed to clear CSRF from DB fallback', {
+      error: (error as Error).message,
+      identifier: maskIdentifier(identifier),
+    });
+    // Don't fail - Redis deletion is primary
+  }
 
   logger.info('[CSRF-Simple] CSRF tokens invalidated for session', {
     identifier: maskIdentifier(identifier),
