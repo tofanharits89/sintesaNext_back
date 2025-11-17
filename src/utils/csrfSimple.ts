@@ -107,6 +107,7 @@ export async function createSessionCSRFToken(
       logger.debug('[CSRF-Simple] Calculated TTL from session config', {
         role: session.role,
         rememberMe: session.rememberMe,
+        csrfVersion: session.csrfTokenVersion,
         sessionTimeout: cfg.absoluteTimeout / (60 * 60),
         csrfTtlHours: csrfTtlSeconds / (60 * 60),
       });

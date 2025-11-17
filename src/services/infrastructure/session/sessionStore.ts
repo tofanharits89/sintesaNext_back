@@ -69,60 +69,74 @@ export async function createSession(userId: string, role: string, rememberMe = f
   const cfg = getSessionConfig(role, rememberMe);
   const absoluteMs = nowMs() + cfg.absoluteTimeout;
 
-  // Get the current session's CSRF version to increment it (prevents race conditions)
-  let csrfTokenVersion = 1;
+  // Use atomic database transaction to prevent race condition
+  const transaction = await sequelize.transaction();
+
   try {
+    // Get current CSRF version and destroy old session in single transaction
+    let csrfTokenVersion = 1;
     const existingSession = await Session.findOne({
       where: { userId },
       attributes: ['csrfTokenVersion'],
       order: [['createdAt', 'DESC']],
+      transaction,
+      lock: transaction.LOCK.UPDATE, // Acquire row lock
     });
+
     if (existingSession) {
       csrfTokenVersion = (existingSession.csrfTokenVersion || 0) + 1;
-      logger.debug(`[SessionStore] Incremented CSRF token version for user ${userId}: ${existingSession.csrfTokenVersion} -> ${csrfTokenVersion}`);
     }
+
+    // Destroy old session within same transaction
+    await Session.destroy({ where: { userId }, transaction });
+
+    const sid = generateSid();
+    const record: SessionRecord = {
+      sid,
+      userId,
+      role,
+      createdAt: nowMs(),
+      lastActivity: nowMs(),
+      absoluteExpiresAt: absoluteMs,
+      rememberMe,
+      csrfTokenVersion,
+    };
+
+    // Create new session within transaction
+    await Session.create(recordToSessionAttributes(record), { transaction });
+    await transaction.commit();
+
+    logger.debug(`[SessionStore] Created session: ${sid} (CSRF v${csrfTokenVersion})`);
+
+    // Verify no newer session was created (race detection)
+    const check = await Session.findOne({
+      where: { userId },
+      order: [['createdAt', 'DESC']],
+      attributes: ['sid', 'createdAt']
+    });
+
+    // If a newer session exists, don't cache this one
+    if (check && check.sid !== sid) {
+      logger.warn(`[SessionStore] Race detected, newer session exists for user ${userId}`);
+      return sessionToRecord(check);
+    }
+
+    // Safe to cache now
+    const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
+    try {
+      await cache.set(key.sid(sid), record, { ttl: redisTTLSeconds });
+      await cache.set(key.user(userId), sid, { ttl: redisTTLSeconds });
+      logger.debug(`[SessionStore] Cached session: ${sid}`);
+    } catch (error: any) {
+      logger.warn(`[SessionStore] Cache write failed: ${error.message}`);
+    }
+
+    return record;
   } catch (error: any) {
-    logger.warn(`[SessionStore] Failed to get current CSRF version for user ${userId}, using default: ${error.message}`);
-    csrfTokenVersion = 1;
-  }
-
-  const sid = generateSid();
-  const record: SessionRecord = {
-    sid,
-    userId,
-    role,
-    createdAt: nowMs(),
-    lastActivity: nowMs(),
-    absoluteExpiresAt: absoluteMs,
-    rememberMe,
-    csrfTokenVersion,
-  };
-
-  const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
-
-  // First, destroy any existing session for this user (enforce single session)
-  await destroyUserSession(userId);
-
-  // Write to database (source of truth)
-  try {
-    await Session.create(recordToSessionAttributes(record));
-    logger.debug(`[SessionStore] Created session in DB: ${sid}`);
-  } catch (error: any) {
-    logger.error(`[SessionStore] Failed to create session in DB: ${error.message}`);
+    await transaction.rollback();
+    logger.error(`[SessionStore] Failed to create session: ${error.message}`);
     throw error;
   }
-
-  // Write to Redis cache for performance
-  try {
-    await cache.set(key.sid(sid), record, { ttl: redisTTLSeconds });
-    await cache.set(key.user(userId), sid, { ttl: redisTTLSeconds });
-    logger.debug(`[SessionStore] Cached session in Redis: ${sid}`);
-  } catch (error: any) {
-    logger.warn(`[SessionStore] Failed to cache session in Redis: ${error.message}`);
-    // Don't fail if Redis write fails - database has the session
-  }
-
-  return record;
 }
 
 export async function getSessionBySid(sid: string): Promise<SessionRecord | null> {

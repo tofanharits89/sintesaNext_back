@@ -207,33 +207,49 @@ export const validateSession = async (req: Request, res: Response) => {
 
 /**
  * Logout endpoint
- * Clears HTTP-only cookies and invalidates session
+ * FIX #5: Unified logout handler - consolidate all logout paths
+ * Ensures complete cleanup: session, CSRF, cookies, cache
  */
 export const logout = async (req: Request, res: Response) => {
   try {
     const sid = req.cookies?.[COOKIE_NAMES.SID];
+    const userId = (req as any).user?.id;
+
     if (sid) {
       try {
+        // Destroy session from database (source of truth)
         await destroySessionBySid(String(sid));
+        logger.debug(`[LOGOUT] Session destroyed: ${sid}`);
+
+        // Invalidate CSRF tokens for this session
         const rawSid = String(sid);
         await invalidateCSRFBySessionId(rawSid);
+        logger.debug(`[LOGOUT] CSRF tokens invalidated: ${sid}`);
       } catch (e) {
-        logger.warn(`Logout cleanup failed: ${(e as Error).message}`);
+        logger.warn(`[LOGOUT] Cleanup error: ${(e as Error).message}`);
+        // Continue with cookie clearing even if cleanup fails
       }
     }
 
+    // Clear all auth cookies (HTTP-only session, CSRF token, etc.)
     CookieManager.clearAuthCookies(res);
 
+    // Set cache control headers to prevent browser caching of authenticated content
     (res as any).set({
       "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
       Pragma: "no-cache",
       Expires: "0",
     });
 
-    logger.info(`Logout successful`);
+    logger.info(`[LOGOUT] Logout successful`, {
+      userId,
+      sid: sid ? `${String(sid).substring(0, 8)}...` : 'none',
+    });
+
     return sendSuccess(res, {}, "Logout successful");
   } catch (error: any) {
-    logger.error("Logout failed:", error);
+    logger.error("[LOGOUT] Logout failed:", error);
+    // Always clear cookies even if error occurs
     CookieManager.clearAuthCookies(res);
     return sendSuccess(res, {}, "Logout completed");
   }

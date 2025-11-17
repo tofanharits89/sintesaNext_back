@@ -49,31 +49,29 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // Use standardized user context
     req.user = createUserContext(user);
 
-    // sliding window (only after passing inactivity check)
-    try {
-      await touchSession(sid, user.role);
-      logger.debug(`[AUTH] Session activity updated successfully: ${sid}`);
-    } catch (error: any) {
-      // Log but don't fail - session is still valid
-      logger.error("[AUTH] Failed to update session activity", {
-        sid,
-        userId: user.id,
-        error: error?.message,
-      });
+    // Throttle session touches: only update if > 1 minute since last activity
+    const lastActivity = new Date(session.lastActivity).getTime();
+    const now = Date.now();
+    const THROTTLE = 60 * 1000; // 1 minute
+
+    if (now - lastActivity > THROTTLE) {
+      try {
+        await touchSession(sid, user.role);
+        logger.debug(`[AUTH] Session touched: ${sid}`);
+      } catch (error: any) {
+        logger.error("[AUTH] Touch failed:", { sid, error: error?.message });
+      }
     }
 
-    // CRITICAL: Set cookie Max-Age to match absolute timeout
-    // This prevents phantom sessions where cookie outlives server session
+    // Set cookie Max-Age to match absolute timeout
     try {
       const cfg = getSessionConfig(user.role, Boolean(session.rememberMe));
-      // Use helper function to get cookie max-age based on ABSOLUTE timeout
       const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
       CookieManager.setSessionCookie(res, sid, cookieMaxAgeSeconds);
 
-      logger.debug(`[AUTH] Session cookie refreshed with absolute timeout`, {
+      logger.debug(`[AUTH] Session cookie refreshed`, {
         sid,
         cookieMaxAgeHours: cookieMaxAgeSeconds / 3600,
-        absoluteTimeoutHours: cfg.absoluteTimeout / 3600000,
       });
     } catch (e) {
       logger.warn("[AUTH] Failed to set session cookie", { error: (e as any)?.message });

@@ -195,8 +195,26 @@ const initializeApp = async () => {
     // Initialize test users
     await initializeTestUsers();
 
-    // Session cleanup is handled automatically by Redis TTL
-    logger.info("Redis TTL session cleanup active");
+    // Session cleanup job - runs every hour to remove expired sessions from DB
+    setInterval(async () => {
+      try {
+        const { Session } = await import('./models/index.js');
+        const { Op } = await import('sequelize');
+        const now = Date.now();
+        const deleted = await Session.destroy({
+          where: {
+            absoluteExpiresAt: { [Op.lt]: now }
+          }
+        });
+        if (deleted > 0) {
+          logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
+        }
+      } catch (error: any) {
+        logger.error('[Cleanup] Session cleanup failed:', error?.message);
+      }
+    }, 60 * 60 * 1000); // Every hour
+
+    logger.info("Session cleanup job started (runs hourly)");
 
     // Initialize security services (token versioning)
     try {

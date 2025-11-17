@@ -92,15 +92,17 @@ export const login = async (req: Request, res: Response) => {
     // Enforce single session per user
     await destroyUserSession(user.id);
 
-    // Disconnect any existing socket connections from this user
-    // This ensures Device A gets notified before being logged out
+    // Disconnect socket after 3 seconds (gives time to read notification)
     try {
-      await SocketManager.disconnectUserSockets(
-        user.id,
-        "LOGGED_IN_ELSEWHERE"
-      );
+      setTimeout(async () => {
+        try {
+          await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE");
+        } catch (e) {
+          logger.warn(`[LOGIN] Socket disconnect failed: ${(e as any)?.message}`);
+        }
+      }, 3000);
     } catch (e) {
-      logger.warn(`[LOGIN] Socket disconnect failed for user ${user.id}:`, (e as any)?.message);
+      logger.warn(`[LOGIN] Socket disconnect scheduling failed: ${(e as any)?.message}`);
     }
 
     const remember = Boolean(rememberMe);
