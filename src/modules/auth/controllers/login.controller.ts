@@ -92,11 +92,15 @@ export const login = async (req: Request, res: Response) => {
     // Enforce single session per user
     await destroyUserSession(user.id);
 
-    // Disconnect socket after 3 seconds (gives time to read notification)
+    const remember = Boolean(rememberMe);
+    const { session, csrfToken } = await createSession(user.id, user.role, remember);
+
+    // Disconnect old sockets AFTER new session is created
+    // Pass current session ID to exclude it from disconnect
     try {
       setTimeout(async () => {
         try {
-          await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE");
+          await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE", session.sid);
         } catch (e) {
           logger.warn(`[LOGIN] Socket disconnect failed: ${(e as any)?.message}`);
         }
@@ -105,30 +109,14 @@ export const login = async (req: Request, res: Response) => {
       logger.warn(`[LOGIN] Socket disconnect scheduling failed: ${(e as any)?.message}`);
     }
 
-    const remember = Boolean(rememberMe);
-    const session = await createSession(user.id, user.role, remember);
-
     // Set cookie Max-Age to ABSOLUTE timeout to prevent phantom sessions
     const cfg = getSessionConfig(user.role, remember);
     const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
     CookieManager.setSessionCookie(res, session.sid, cookieMaxAgeSeconds);
 
-    // Generate CSRF token bound to sid (hash sid for identifier privacy)
-    let csrfTokenString = null;
-    try {
-      const sidHash = crypto.createHash('sha256').update(session.sid).digest('hex');
-      const { token: csrfToken } = await createSessionCSRFToken({
-        key: `sid:${sidHash}`,
-        type: 'sid',
-        value: sidHash,
-        sessionSid: session.sid,
-      });
-      csrfTokenString = csrfToken;
-      CookieManager.setCSRFToken(res, csrfToken);
-      CookieManager.clearCSRFSession(res);
-    } catch (e) {
-      logger.warn(`[LOGIN] CSRF init failed: ${(e as Error).message}`);
-    }
+    // Set CSRF token cookie (created atomically with session)
+    CookieManager.setCSRFToken(res, csrfToken);
+    CookieManager.clearCSRFSession(res);
 
     // Fire-and-forge analytics: record login event (non-blocking)
     try {
@@ -140,11 +128,9 @@ export const login = async (req: Request, res: Response) => {
     const userResponse = createUserResponse(user);
 
     // Return CSRF token in both header and response body for backward compatibility
-    if (csrfTokenString) {
-      res.set('X-CSRF-Token', csrfTokenString);
-    }
+    res.set('X-CSRF-Token', csrfToken);
 
-    return sendSuccess(res, { user: userResponse, csrfToken: csrfTokenString }, "Login successful");
+    return sendSuccess(res, { user: userResponse, csrfToken }, "Login successful");
   } catch (error: any) {
     if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;

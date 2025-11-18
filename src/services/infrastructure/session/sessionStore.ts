@@ -65,11 +65,35 @@ function recordToSessionAttributes(record: SessionRecord) {
   };
 }
 
-export async function createSession(userId: string, role: string, rememberMe = false): Promise<SessionRecord> {
+export async function createSession(userId: string, role: string, rememberMe = false): Promise<{ session: SessionRecord; csrfToken: string }> {
   const cfg = getSessionConfig(role, rememberMe);
   const absoluteMs = nowMs() + cfg.absoluteTimeout;
 
-  // Use atomic database transaction to prevent race condition
+  // Simple Redis lock to prevent concurrent session creation
+  const lockKey = `lock:session:${userId}`;
+  const lockValue = generateSid(); // Random value for this lock
+  const lockTTL = 5; // 5 seconds max lock time
+
+  // Try to acquire lock (SET NX EX)
+  let lockAcquired = false;
+  try {
+    lockAcquired = await cache.set(lockKey, lockValue, { ttl: lockTTL, nx: true });
+  } catch (error: any) {
+    logger.warn(`[SessionStore] Lock acquisition failed: ${error.message}`);
+  }
+
+  if (!lockAcquired) {
+    // Wait briefly and retry once
+    await new Promise(resolve => setTimeout(resolve, 100));
+    try {
+      lockAcquired = await cache.set(lockKey, lockValue, { ttl: lockTTL, nx: true });
+    } catch {}
+  }
+
+  if (!lockAcquired) {
+    throw new Error('Failed to acquire session lock - concurrent login detected');
+  }
+
   const transaction = await sequelize.transaction();
 
   try {
@@ -80,7 +104,6 @@ export async function createSession(userId: string, role: string, rememberMe = f
       attributes: ['csrfTokenVersion'],
       order: [['createdAt', 'DESC']],
       transaction,
-      lock: transaction.LOCK.UPDATE, // Acquire row lock
     });
 
     if (existingSession) {
@@ -102,40 +125,48 @@ export async function createSession(userId: string, role: string, rememberMe = f
       csrfTokenVersion,
     };
 
-    // Create new session within transaction
-    await Session.create(recordToSessionAttributes(record), { transaction });
+    // Generate CSRF token atomically
+    const sidHash = crypto.createHash('sha256').update(sid).digest('hex');
+    const csrfToken = crypto.randomBytes(32).toString('hex');
+    const csrfTokenHash = crypto.createHash('sha256').update(csrfToken).digest('hex');
+
+    // Create new session with CSRF hash within transaction
+    const sessionAttrs = recordToSessionAttributes(record);
+    sessionAttrs.csrfTokenHash = csrfTokenHash;
+    await Session.create(sessionAttrs, { transaction });
+    
     await transaction.commit();
 
     logger.debug(`[SessionStore] Created session: ${sid} (CSRF v${csrfTokenVersion})`);
 
-    // Verify no newer session was created (race detection)
-    const check = await Session.findOne({
-      where: { userId },
-      order: [['createdAt', 'DESC']],
-      attributes: ['sid', 'createdAt']
-    });
-
-    // If a newer session exists, don't cache this one
-    if (check && check.sid !== sid) {
-      logger.warn(`[SessionStore] Race detected, newer session exists for user ${userId}`);
-      return sessionToRecord(check);
-    }
-
-    // Safe to cache now
+    // Cache both session and CSRF token
     const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
     try {
-      await cache.set(key.sid(sid), record, { ttl: redisTTLSeconds });
-      await cache.set(key.user(userId), sid, { ttl: redisTTLSeconds });
-      logger.debug(`[SessionStore] Cached session: ${sid}`);
+      await Promise.all([
+        cache.set(key.sid(sid), record, { ttl: redisTTLSeconds }),
+        cache.set(key.user(userId), sid, { ttl: redisTTLSeconds }),
+        cache.set(`csrf:sid:${sidHash}`, { tokenHash: csrfTokenHash, expiresAt: absoluteMs }, { ttl: redisTTLSeconds }),
+      ]);
+      logger.debug(`[SessionStore] Cached session and CSRF: ${sid}`);
     } catch (error: any) {
       logger.warn(`[SessionStore] Cache write failed: ${error.message}`);
     }
 
-    return record;
+    return { session: record, csrfToken };
   } catch (error: any) {
     await transaction.rollback();
     logger.error(`[SessionStore] Failed to create session: ${error.message}`);
     throw error;
+  } finally {
+    // Always release lock
+    try {
+      const currentValue = await cache.get(lockKey);
+      if (currentValue === lockValue) {
+        await cache.del(lockKey);
+      }
+    } catch (error: any) {
+      logger.warn(`[SessionStore] Lock release failed: ${error.message}`);
+    }
   }
 }
 
