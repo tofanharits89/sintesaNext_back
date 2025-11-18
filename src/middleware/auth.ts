@@ -49,12 +49,26 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // Use standardized user context
     req.user = createUserContext(user);
 
-    // Throttle session touches: only update if > 1 minute since last activity
+    // Dynamic session touch throttling based on time until expiry
     const lastActivity = new Date(session.lastActivity).getTime();
     const now = Date.now();
-    const THROTTLE = 60 * 1000; // 1 minute
+    const cfg = getSessionConfig(user.role, Boolean(session.rememberMe));
+    
+    // Calculate time until inactivity timeout
+    const timeUntilExpiry = cfg.sessionTimeout - (now - lastActivity);
+    const expiryPercent = (timeUntilExpiry / cfg.sessionTimeout) * 100;
+    
+    // Dynamic throttle: touch more frequently as expiry approaches
+    let throttle: number;
+    if (expiryPercent < 25) {
+      throttle = 30 * 1000; // 30 seconds when < 25% remaining
+    } else if (expiryPercent < 50) {
+      throttle = 60 * 1000; // 1 minute when < 50% remaining
+    } else {
+      throttle = 120 * 1000; // 2 minutes when > 50% remaining
+    }
 
-    if (now - lastActivity > THROTTLE) {
+    if (now - lastActivity > throttle) {
       try {
         await touchSession(sid, user.role);
         logger.debug(`[AUTH] Session touched: ${sid}`);
@@ -65,7 +79,6 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
 
     // Set cookie Max-Age to match absolute timeout
     try {
-      const cfg = getSessionConfig(user.role, Boolean(session.rememberMe));
       const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
       CookieManager.setSessionCookie(res, sid, cookieMaxAgeSeconds);
 
