@@ -11,6 +11,7 @@ import logger from "../../../config/logger.js";
 
 export interface CacheOptions {
   ttl?: number;
+  nx?: boolean; // SET if Not eXists (for locking)
 }
 
 export interface CachedResponse {
@@ -230,7 +231,7 @@ class RedisCache {
     }
   }
 
-  async set(key: string, value: any, options: CacheOptions = {}): Promise<void> {
+  async set(key: string, value: any, options: CacheOptions = {}): Promise<boolean> {
     const startTime = Date.now();
 
     try {
@@ -241,7 +242,15 @@ class RedisCache {
       if (!this.isConnected) {
         logger.debug(`Cache SET skipped (Redis disconnected) for key: ${key}`);
         this.updateResponseTime(startTime);
-        return;
+        return false;
+      }
+
+      // Support NX option for locking
+      if (options.nx) {
+        const result = await this.redis.set(key, stringValue, 'EX', ttl, 'NX');
+        this.updateResponseTime(startTime);
+        await this.updateKeyCount();
+        return result === 'OK';
       }
 
       await this.redis.setex(key, ttl, stringValue);
@@ -249,11 +258,13 @@ class RedisCache {
 
       // Update key count
       await this.updateKeyCount();
+      return true;
     } catch (error) {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
       logger.error(`Cache SET error for key ${key}:`, (error as Error).message);
+      return false;
     }
   }
 

@@ -20,22 +20,20 @@ type AuthenticatedRequest = any & {
 /**
  * Helper function to apply middleware only during handshake
  * Follows Socket.IO documentation pattern
- * Handles async middleware properly to prevent unhandled promise rejections
+ * Properly blocks handshake until auth completes
  */
-function onlyForHandshake(middleware: (req: any, res: any, next: any) => void | Promise<void>) {
+function onlyForHandshake(middleware: (req: any, res: any, next: any) => Promise<void>) {
   return (req: any, res: any, next: any) => {
     const isHandshake = req._query.sid === undefined;
     if (isHandshake) {
-      // Handle async middleware properly
-      Promise.resolve()
-        .then(() => middleware(req, res, next))
-        .catch((error: any) => {
-          logger.error("[Socket Auth] Unhandled error in middleware:", error);
-          // Always use next() for errors in Engine.IO middleware
-          if (typeof next === "function") {
-            next(error);
-          }
-        });
+      // Properly await async middleware to block handshake
+      middleware(req, res, next).catch((error: any) => {
+        logger.error("[Socket Auth] Authentication failed:", error);
+        // Pass error to reject handshake
+        const err = new Error("Authentication required");
+        (err as any).data = { code: "AUTH_REQUIRED", reason: error?.message };
+        next(err);
+      });
     } else {
       next();
     }
