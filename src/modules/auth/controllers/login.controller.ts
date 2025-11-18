@@ -38,20 +38,35 @@ export const login = async (req: Request, res: Response) => {
     // Server-side captcha validation tied to CSRF session
     {
       const ident = getCsrfIdentifierFromRequest(req);
-      // Use same key format as captcha endpoint
-      const key = ident ? `captcha:${ident.key}` : `captcha:default:${clientIp}`;
-      const expected = await cache.get(key);
+      const sessionKey = ident ? `captcha:${ident.key}` : null;
+      const ipKey = `captcha:default:${clientIp}`;
+      
+      // Try session-based key first, then IP-based fallback
+      let expected = sessionKey ? await cache.get(sessionKey) : null;
+      let usedKey = sessionKey;
+      
+      if (!expected) {
+        expected = await cache.get(ipKey);
+        usedKey = ipKey;
+      }
+      
       if (!captcha || !expected || String(captcha) !== String(expected)) {
         logger.warn('[LOGIN] Captcha validation failed', {
           hasIdentifier: !!ident,
           hasCaptcha: !!captcha,
           hasExpected: !!expected,
-          key,
+          triedSessionKey: !!sessionKey,
+          triedIpKey: true,
           clientIp,
         });
         throw new ValidationError("Captcha validation failed");
       }
-      try { await cache.del(key); } catch {}
+      
+      // Delete both keys to prevent reuse
+      try { 
+        if (sessionKey) await cache.del(sessionKey);
+        await cache.del(ipKey);
+      } catch {}
     }
 
     const user = await User.findOne({ where: { username, status: "active" } });
