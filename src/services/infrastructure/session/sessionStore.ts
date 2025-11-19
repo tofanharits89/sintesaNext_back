@@ -21,6 +21,19 @@ export type SessionRecord = {
   csrfTokenVersion: number;
 };
 
+export type SessionAttributes = {
+  sid: string;
+  userId: string;
+  role: string;
+  createdAt: Date;
+  lastActivity: Date;
+  expiresAt: Date;
+  absoluteExpiresAt: number;
+  rememberMe: boolean;
+  csrfTokenVersion: number;
+  csrfTokenHash?: string;
+};
+
 const key = {
   sid: (sid: string) => `session:sid:${sid}`,
   user: (userId: string) => `session:user:${userId}`,
@@ -51,7 +64,7 @@ function sessionToRecord(session: any): SessionRecord {
 /**
  * Convert SessionRecord to Sequelize attributes
  */
-function recordToSessionAttributes(record: SessionRecord) {
+function recordToSessionAttributes(record: SessionRecord): SessionAttributes {
   return {
     sid: record.sid,
     userId: record.userId,
@@ -131,8 +144,10 @@ export async function createSession(userId: string, role: string, rememberMe = f
     const csrfTokenHash = crypto.createHash('sha256').update(csrfToken).digest('hex');
 
     // Create new session with CSRF hash within transaction
-    const sessionAttrs = recordToSessionAttributes(record);
-    sessionAttrs.csrfTokenHash = csrfTokenHash;
+    const sessionAttrs: SessionAttributes = {
+      ...recordToSessionAttributes(record),
+      csrfTokenHash,
+    };
     await Session.create(sessionAttrs, { transaction });
     
     await transaction.commit();
