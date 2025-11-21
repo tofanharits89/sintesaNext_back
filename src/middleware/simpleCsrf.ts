@@ -12,6 +12,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import logger from '../config/logger.js';
+import { COOKIE_NAMES } from '../config/cookies.js';
 import {
   getCsrfIdentifierFromRequest,
   validateCSRFToken,
@@ -42,10 +43,10 @@ export async function simpleCsrfProtection(
   const _candidates = [pathStr, `${baseUrlStr}${pathStr}`, originalUrlStr].filter(Boolean) as string[];
   const isLogoutPath = _candidates.some((c) => typeof c === 'string' && c.endsWith('/auth/logout'));
 
-  // Only validate for authenticated routes by default, but ALWAYS validate
-  // for the logout endpoint to prevent CSRF logout.
-  if (!(req as any)._authPassed && !isLogoutPath) {
-    logger.debug('[CSRF-Simple] Skipping validation - authentication not checked', {
+  // Validate whenever we have a session cookie OR the request is logout.
+  const hasSession = typeof req.cookies?.[COOKIE_NAMES.SID] === 'string';
+  if (!hasSession && !isLogoutPath) {
+    logger.debug('[CSRF-Simple] Skipping validation - no session cookie', {
       method: req.method,
       path: req.path,
     });

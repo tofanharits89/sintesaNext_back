@@ -47,7 +47,7 @@ router.get("/validate", validateSession);
 /**
  * GET /api/v1/auth/csrf
  * Get CSRF token for forms
- * No authentication required (used before login)
+ * Requires authenticated session (sid cookie)
  */
 router.get("/csrf", getCSRFToken);
 
