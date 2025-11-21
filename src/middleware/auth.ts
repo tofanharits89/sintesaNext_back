@@ -5,7 +5,7 @@ import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
 import { getSessionBySid, touchSession, getSessionTTLs } from "../services/infrastructure/session/sessionStore.js";
 import { User } from "../models/index.js";
 import { SessionTimeoutManager, getSessionConfig, getSessionCookieMaxAge } from "../config/sessionConfig.js";
-import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap } from "../config/roles.js";
+import { hasPermission, getRoleDisplayName, type Role, type ModuleName, type PermissionMap } from "../shared/rbac.js";
 import { createUserContext } from "../utils/userContext.js";
 
 /**

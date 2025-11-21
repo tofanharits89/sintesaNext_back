@@ -59,8 +59,12 @@ router.get('/messaging/user/:userId/metrics', authenticate, async (req: any, res
   try {
     const userId = req.params.userId;
     
-    // Users can only view their own metrics (unless admin)
-    if (userId !== req.user.id && req.user.role !== 'admin') {
+    // Users can only view their own metrics (unless elevated admin role)
+    if (
+      userId !== req.user.id &&
+      req.user.role !== 'super_admin' &&
+      req.user.role !== 'co_admin'
+    ) {
       return res.status(403).json({ success: false, error: 'Access denied' });
     }
     
