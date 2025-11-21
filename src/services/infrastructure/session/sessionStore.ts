@@ -160,7 +160,8 @@ export async function createSession(userId: string, role: string, rememberMe = f
       await Promise.all([
         cache.set(key.sid(sid), record, { ttl: redisTTLSeconds }),
         cache.set(key.user(userId), sid, { ttl: redisTTLSeconds }),
-        cache.set(`csrf:sid:${sidHash}`, { tokenHash: csrfTokenHash, expiresAt: absoluteMs }, { ttl: redisTTLSeconds }),
+        // Store plain hash to match validator expectations
+        cache.set(`csrf:sid:${sidHash}`, csrfTokenHash, { ttl: redisTTLSeconds }),
       ]);
       logger.debug(`[SessionStore] Cached session and CSRF: ${sid}`);
     } catch (error: any) {

@@ -203,6 +203,10 @@ export async function validateCSRFToken(
 
   // Try Redis first (existing behavior)
   let storedHash = await cache.get(cacheKey);
+  // Backward compatibility: older cache entries stored an object
+  if (storedHash && typeof storedHash === 'object' && (storedHash as any).tokenHash) {
+    storedHash = (storedHash as any).tokenHash;
+  }
   let fallbackUsed = false;
 
   if (!storedHash) {
