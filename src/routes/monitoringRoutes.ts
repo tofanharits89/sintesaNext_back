@@ -224,7 +224,7 @@ router.get(
     try {
       // Check if user has admin privileges
       const user = (req as any).user;
-      if (!user || (user.role !== "admin" && user.role !== "super_admin")) {
+      if (!user || (user.role !== "super_admin" && user.role !== "co_admin")) {
         return res.status(403).json({
           success: false,
           error: "Admin access required",
@@ -390,7 +390,7 @@ router.delete(
     try {
       // Check if user has admin privileges
       const user = (req as any).user;
-      if (!user || (user.role !== "admin" && user.role !== "super_admin")) {
+      if (!user || (user.role !== "super_admin" && user.role !== "co_admin")) {
         return res.status(403).json({
           success: false,
           error: "Admin access required",

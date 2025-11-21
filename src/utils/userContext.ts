@@ -12,6 +12,8 @@
  * This conversion happens automatically in createUserContext().
  */
 
+import { normalizeRole } from "../shared/rbac.js";
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -34,12 +36,13 @@ export interface AuthUser {
  * @returns Standardized user object with camelCase properties
  */
 export function createUserContext(user: any): AuthUser {
+  const normalizedRole = normalizeRole(user.role) || user.role;
   return {
     id: user.id,
     username: user.username,
     name: user.name,
     email: user.email,
-    role: user.role,
+    role: normalizedRole,
     status: user.status,
     kdkanwil: user.kd_kanwil,      // db: kd_kanwil → context: kdkanwil
     kdkppn: user.kd_kppn,          // db: kd_kppn → context: kdkppn

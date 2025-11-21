@@ -73,7 +73,7 @@ export function buildLastMessageFromRow(row: any) {
 
 /** Role helper to keep admin detection consistent. */
 export function isAdmin(role?: string | null): boolean {
-  return role === "admin" || role === "super_admin" || role === "co_admin";
+  return role === "super_admin" || role === "co_admin";
 }
 
 /** Messaging policy helper. */
