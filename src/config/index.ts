@@ -1,13 +1,7 @@
-import dotenv from 'dotenv';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { loadEnv } from './env.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-// Load environment variables based on NODE_ENV
-const envFile = process.env.NODE_ENV === 'production' ? '.env.production' : '.env.local';
-dotenv.config({ path: join(__dirname, '../../', envFile) });
+// Ensure environment variables are loaded once for any entry point
+loadEnv();
 
 export const config = {
   app: {
@@ -21,7 +15,14 @@ export const config = {
     name: process.env.DB_NAME,
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    dialect: process.env.DB_DIALECT as 'postgres' | 'sqlite',
+    dialect: (() => {
+      const value = process.env.DB_DIALECT || 'postgres';
+      const allowed = ['postgres', 'sqlite'] as const;
+      if (!allowed.includes(value as any)) {
+        throw new Error(`Invalid DB_DIALECT "${value}". Allowed: ${allowed.join(', ')}`);
+      }
+      return value as (typeof allowed)[number];
+    })(),
     pool: {
       min: parseInt(process.env.DB_POOL_MIN || '2'),
       max: parseInt(process.env.DB_POOL_MAX || '10'),
