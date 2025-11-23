@@ -185,12 +185,9 @@ const initializeApp = async () => {
       logger.warn("⚠️  Monev2025 database connection failed - dashboard features may not work");
     }
 
-    // Sync database models (create tables if they don't exist)
-    // Skip if database is read-only (e.g., during testing or with restricted access)
-    const syncResult = await syncDatabase(false); // Set to true to drop and recreate tables
-    if (!syncResult) {
-      logger.info("Database sync skipped (likely read-only or already synced). Continuing...");
-    }
+    // Database schema is managed via migrations - no auto-sync on startup
+    // const syncResult = await syncDatabase(false);
+    logger.info("Database schema sync skipped (managed via migrations).");
 
     // Initialize test users
     await initializeTestUsers();
