@@ -21,19 +21,19 @@ export class RbacQueryService {
       
       // Kanwil restriction
       if (role === "kanwil_djpb") {
-        const kd = user.kd_kanwil || user.kdkanwil || user.kdKanwil;
+        const kd = user.kdkanwil;
         if (!kd) {
-          return { error: "Missing kd_kanwil for kanwil user" };
+          return { error: "Missing kdkanwil for kanwil user" };
         }
         const safeVal = String(kd).replace(/'/g, "''");
         return { clause: `main.kdkanwil = '${safeVal}'` };
       }
-      
+
       // KPPN restriction
       if (role === "kppn") {
-        const kd = user.kd_kppn || user.kdkppn || user.kdKppn;
+        const kd = user.kdkppn;
         if (!kd) {
-          return { error: "Missing kd_kppn for kppn user" };
+          return { error: "Missing kdkppn for kppn user" };
         }
         const safeVal = String(kd).replace(/'/g, "''");
         return { clause: `main.kdkppn = '${safeVal}'` };

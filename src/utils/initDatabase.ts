@@ -8,8 +8,8 @@ export const initializeTestUsers = async (): Promise<boolean> => {
       { username: "superadmin", password: "admin123", name: "Super Administrator", email: "superadmin@kemenkeu.go.id", role: "super_admin" },
       { username: "coadmin", password: "admin123", name: "Budi Santoso", email: "coadmin@kemenkeu.go.id", role: "co_admin" },
       { username: "kantorpusat", password: "user123", name: "Siti Nurhaliza", email: "kantorpusat@kemenkeu.go.id", role: "kantor_pusat", limit_kode_ba: "015" },
-      { username: "kanwil", password: "user123", name: "Ahmad Fauzi", email: "kanwil@kemenkeu.go.id", role: "kanwil_djpb", kd_kanwil: "31", nm_kanwil: "Kanwil DJPb Provinsi DKI Jakarta", limit_kode_ba: "015,042" },
-      { username: "kppn", password: "user123", name: "Dewi Lestari", email: "kppn@kemenkeu.go.id", role: "kppn", kd_kanwil: "31", nm_kanwil: "Kanwil DJPb Provinsi DKI Jakarta", kd_kppn: "001", nm_kppn: "KPPN Jakarta I", limit_kode_ba: "015" },
+      { username: "kanwil", password: "user123", name: "Ahmad Fauzi", email: "kanwil@kemenkeu.go.id", role: "kanwil_djpb", kdkanwil: "31", nmkanwil: "Kanwil DJPb Provinsi DKI Jakarta", limit_kode_ba: "015,042" },
+      { username: "kppn", password: "user123", name: "Dewi Lestari", email: "kppn@kemenkeu.go.id", role: "kppn", kdkanwil: "31", nmkanwil: "Kanwil DJPb Provinsi DKI Jakarta", kdkppn: "001", nmkppn: "KPPN Jakarta I", limit_kode_ba: "015" },
       { username: "user", password: "user123", name: "Andi Wijaya", email: "user@kemenkeu.go.id", role: "lainnya" },
     ];
 

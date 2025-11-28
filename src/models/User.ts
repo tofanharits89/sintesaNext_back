@@ -20,10 +20,10 @@ interface UserModel extends Model<InferAttributes<UserModel>, InferCreationAttri
 
   // Optional fields
   limit_kode_ba?: string | null;
-  kd_kanwil?: string | null;
-  nm_kanwil?: string | null;
-  kd_kppn?: string | null;
-  nm_kppn?: string | null;
+  kdkanwil?: string | null;
+  nmkanwil?: string | null;
+  kdkppn?: string | null;
+  nmkppn?: string | null;
   last_login?: Date | null;
   locked_until?: Date | null;
 
@@ -77,19 +77,19 @@ const User = sequelize.define<UserModel>(
       type: DataTypes.STRING(100),
       allowNull: true,
     },
-    kd_kanwil: {
+    kdkanwil: {
       type: DataTypes.STRING(10),
       allowNull: true,
     },
-    nm_kanwil: {
+    nmkanwil: {
       type: DataTypes.STRING(100),
       allowNull: true,
     },
-    kd_kppn: {
+    kdkppn: {
       type: DataTypes.STRING(10),
       allowNull: true,
     },
-    nm_kppn: {
+    nmkppn: {
       type: DataTypes.STRING(100),
       allowNull: true,
     },
