@@ -1,0 +1,100 @@
+import fetch from "node-fetch";
+import logger from "../../../config/logger.js";
+
+export interface RagChatRequest {
+  userId: string | number | null;
+  sessionId: string;
+  message: string;
+}
+
+export interface RagChatSource {
+  id?: string;
+  title?: string;
+  url?: string;
+  score?: number;
+}
+
+export interface RagChatResponse {
+  answer: string;
+  sources?: RagChatSource[];
+  traceId?: string;
+}
+
+// Allow more time for local LM Studio + RAG service to respond.
+// Local models may need >15s for first request or long answers.
+const DEFAULT_TIMEOUT_MS = 60000;
+
+/**
+ * Call the external Python RAG microservice.
+ *
+ * This is a thin wrapper so the rest of the backend does not need
+ * to know about URLs or timeouts. The real implementation can be
+ * adjusted once the Python service is available.
+ */
+export async function callRagService(payload: RagChatRequest): Promise<RagChatResponse> {
+  const baseUrl = (process.env.RAG_SERVICE_URL || "http://localhost:8005").replace(/\/$/, "");
+  const url = `${baseUrl}/v1/chat`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(url as any, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      } as any,
+      body: JSON.stringify({
+        user_id: payload.userId,
+        session_id: payload.sessionId,
+        message: payload.message,
+      }),
+      // node-fetch v3 uses the standard AbortController
+      signal: controller.signal as any,
+    } as any);
+
+    const text = await (res as any).text();
+    let json: any = {};
+
+    if (text) {
+      try {
+        json = JSON.parse(text);
+      } catch (e) {
+        logger.error("RAG service returned non-JSON response", {
+          text: text.slice(0, 500),
+        });
+        throw new Error("Invalid response from RAG service");
+      }
+    }
+
+    if (!res.ok) {
+      logger.error("RAG service returned non-OK status", {
+        status: res.status,
+        body: json,
+      });
+      throw new Error(json?.message || `RAG service error (${res.status})`);
+    }
+
+    const response: RagChatResponse = {
+      answer: json.answer || "",
+      sources: Array.isArray(json.sources) ? json.sources : [],
+      traceId: json.trace_id || json.traceId,
+    };
+
+    return response;
+  } catch (error: any) {
+    if (error?.name === "AbortError") {
+      logger.warn("RAG service request timed out", {
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      });
+      throw new Error("RAG service timeout");
+    }
+
+    logger.error("RAG service request failed", {
+      error: error?.message || String(error),
+    });
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
