@@ -21,6 +21,7 @@ import whatsappRoutes from "../routes/whatsappRoutes.js";
 import monitoringRoutes from "../routes/monitoringRoutes.js";
 import settingsRoutes from "../routes/settingsRoutes.js";
 import epaRekapRoutes from "../modules/epa/routes/epa-rekap.routes.js";
+import ragRoutes from "../routes/ragRoutes.js";
 
 import { authenticate, requireAdmin } from "../middleware/auth.js";
 import { authSecurityHeaders } from "../middleware/securityHeaders.js";
@@ -78,6 +79,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/settings`, settingsRoutes);
     app.use(`${apiPrefix}/notifications`, notificationRoutes);
     app.use(`${apiPrefix}/messaging`, messagingRoutes);
+    app.use(`${apiPrefix}/rag`, ragRoutes);
     app.use(`${apiPrefix}/analytics`, analyticsRoutes);
     app.use(`${apiPrefix}/supplier-analytics`, supplierAnalyticsRoutes);
     app.use(`${apiPrefix}/dashboard`, dashboardRoutes);
