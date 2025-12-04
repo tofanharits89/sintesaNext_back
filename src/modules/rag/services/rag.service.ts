@@ -18,6 +18,8 @@ export interface RagChatResponse {
   answer: string;
   sources?: RagChatSource[];
   traceId?: string;
+  nearingLimit?: boolean;
+  approxPromptTokens?: number;
 }
 
 // Allow more time for local LM Studio + RAG service to respond.
@@ -79,6 +81,14 @@ export async function callRagService(payload: RagChatRequest): Promise<RagChatRe
       answer: json.answer || "",
       sources: Array.isArray(json.sources) ? json.sources : [],
       traceId: json.trace_id || json.traceId,
+      nearingLimit:
+        typeof json.nearing_limit === "boolean"
+          ? json.nearing_limit
+          : json.nearingLimit,
+      approxPromptTokens:
+        typeof json.approx_prompt_tokens === "number"
+          ? json.approx_prompt_tokens
+          : json.approxPromptTokens,
     };
 
     return response;
