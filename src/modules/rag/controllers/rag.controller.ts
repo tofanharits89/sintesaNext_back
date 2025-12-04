@@ -51,9 +51,10 @@ export async function chatWithRag(
       answer: ragResponse.answer,
       sources: ragResponse.sources ?? [],
       traceId: ragResponse.traceId,
+      nearingLimit: ragResponse.nearingLimit ?? false,
+      approxPromptTokens: ragResponse.approxPromptTokens,
     });
   } catch (error) {
     return next(error);
   }
 }
-
