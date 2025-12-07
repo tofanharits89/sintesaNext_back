@@ -24,7 +24,8 @@ export interface RagChatResponse {
 
 // Allow more time for local LM Studio + RAG service to respond.
 // Local models may need >15s for first request or long answers.
-const DEFAULT_TIMEOUT_MS = 60000;
+// Default aligns with the Python service timeout (180s) unless overridden via env.
+const DEFAULT_TIMEOUT_MS = Number(process.env.RAG_SERVICE_TIMEOUT_MS || 180_000);
 
 /**
  * Call the external Python RAG microservice.
@@ -39,6 +40,14 @@ export async function callRagService(payload: RagChatRequest): Promise<RagChatRe
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+
+  // Debug: log outgoing request start + timeout budget
+  console.log("[RAG] call start", {
+    url,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+    sessionId: payload.sessionId,
+    messageLength: payload.message?.length ?? 0,
+  });
 
   try {
     const res = await fetch(url as any, {
@@ -91,8 +100,18 @@ export async function callRagService(payload: RagChatRequest): Promise<RagChatRe
           : json.approxPromptTokens,
     };
 
+    console.log("[RAG] call success", {
+      status: res.status,
+      traceId: response.traceId,
+      answerPreview: response.answer.slice(0, 80),
+    });
+
     return response;
   } catch (error: any) {
+    console.error("[RAG] call error", {
+      error: error?.message || String(error),
+      timeoutMs: DEFAULT_TIMEOUT_MS,
+    });
     if (error?.name === "AbortError") {
       logger.warn("RAG service request timed out", {
         timeoutMs: DEFAULT_TIMEOUT_MS,
