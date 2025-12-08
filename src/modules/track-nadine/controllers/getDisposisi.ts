@@ -16,64 +16,180 @@ export async function getDispo(io?: SocketIOServer): Promise<void> {
     }
 
     const { username, password, otpkey } = settings;
-    browser = await puppeteer.launch({ headless: false });
+    console.log("🔐 Starting Nadine login with username:", username);
+
+    // Launch browser dengan options lengkap untuk Windows
+    const launchOptions: any = {
+      headless: false,
+      defaultViewport: null,
+      devtools: false,
+      args: [
+        "--start-maximized",
+        "--disable-blink-features=AutomationControlled",
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-web-security",
+        "--disable-features=IsolateOrigins,site-per-process",
+      ],
+    };
+
+    // Gunakan Chrome yang terinstall di Windows
+    const chromePaths = [
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+      process.env.PUPPETEER_EXECUTABLE_PATH,
+    ].filter(Boolean);
+
+    for (const chromePath of chromePaths) {
+      try {
+        const fs = await import("fs");
+        if (chromePath && fs.existsSync(chromePath)) {
+          launchOptions.executablePath = chromePath;
+          console.log("✅ Using Chrome at:", chromePath);
+          break;
+        }
+      } catch (e) {
+        // continue to next path
+      }
+    }
+
+    console.log("🚀 Launching browser with options:", launchOptions);
+    browser = await puppeteer.launch(launchOptions);
     const page = await browser.newPage();
 
     let authzData: string | null = null;
+    const capturedTokens: string[] = [];
+
+    // Intercept ALL responses to find token
+    page.on("response", async (resp: HTTPResponse) => {
+      try {
+        const headers = resp.headers();
+        if (headers.authorization && headers.authorization.startsWith("Bearer ")) {
+          const token = headers.authorization.replace("Bearer ", "");
+          console.log("📦 Token found in response headers:", token.substring(0, 30) + "...");
+          if (!capturedTokens.includes(token)) {
+            capturedTokens.push(token);
+          }
+        }
+      } catch (e) {
+        // Ignore errors parsing responses
+      }
+    });
+
     await page.setRequestInterception(true);
     page.on("request", (request: HTTPRequest) => {
       const headers = request.headers();
       if (headers.authorization && headers.authorization.startsWith("Bearer ")) {
-        authzData = headers.authorization.replace("Bearer ", "");
+        const token = headers.authorization.replace("Bearer ", "");
+        authzData = token;
+        console.log("🔑 Token found in request headers:", token.substring(0, 30) + "...");
       }
       request.continue();
     });
 
-    await page.goto("https://satu.kemenkeu.go.id", { waitUntil: "networkidle0" });
+    console.log("🌐 Navigating to Nadine login...");
+    await page.goto("https://satu.kemenkeu.go.id", {
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
+
+    console.log("⏳ Waiting for login button...");
     await page.waitForFunction(
       () => {
         const divs = Array.from(document.querySelectorAll("div"));
         return divs.find((div) => div.textContent?.trim() === "Log In");
       },
-      { timeout: 10000 },
+      { timeout: 20000 },
     );
+
     await page.evaluate(() => {
       const divs = Array.from(document.querySelectorAll("div"));
       const loginBtn = divs.find((div) => div.textContent?.trim() === "Log In");
       if (loginBtn) (loginBtn as HTMLElement).click();
     });
-    await page.waitForNavigation({ waitUntil: "networkidle0" });
 
-    await page.waitForSelector("#username", { timeout: 10000 });
-    await page.type("#username", username);
-    await page.type("#password", password);
+    await page.waitForNavigation({
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
+
+    console.log("📝 Entering credentials...");
+    await page.waitForSelector("#username", { timeout: 20000 });
+    await page.type("#username", username, { delay: 100 });
+    await page.type("#password", password, { delay: 100 });
+
     const loginButton = await page.$("[value='login']");
     if (!loginButton) throw new Error("Login button not found.");
     await loginButton.click();
-    await page.waitForNavigation({ waitUntil: "networkidle0" });
 
-    await page.waitForSelector("#code", { timeout: 5000 });
-    const otp = generateOTP(otpkey);
-    await page.type("#code", otp);
+    await page.waitForNavigation({
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
+
+    console.log("🔐 Entering OTP...");
+    await page.waitForSelector("#code", { timeout: 20000 });
+    const otp = await generateOTP(otpkey);
+    console.log("🔢 Generated OTP:", otp);
+    await page.type("#code", otp, { delay: 100 });
+
     const otpButton = await page.$("[value='login']");
     if (!otpButton) throw new Error("OTP button not found.");
     await otpButton.click();
-    await page.waitForNavigation({ waitUntil: "domcontentloaded" });
 
-    await page.goto("https://satu.kemenkeu.go.id/nadine/mejaku", { waitUntil: "domcontentloaded" });
+    await page.waitForNavigation({
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
+
+    console.log("✅ Login successful, navigating to Nadine...");
+    await page.goto("https://satu.kemenkeu.go.id/nadine/mejaku", {
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
+
+    console.log("⏳ Waiting for API response...");
     await page.waitForResponse(
       (resp: HTTPResponse) => resp.url().includes("nadine-nanas/mejaku/mejaku/amplop"),
-      { timeout: 30000 },
+      { timeout: 60000 },
     );
 
-    if (!authzData) throw new Error("authzData tidak ditemukan dari network request.");
+    // Try multiple sources for token
+    if (!authzData && capturedTokens.length > 0) {
+      authzData = capturedTokens[capturedTokens.length - 1];
+      console.log(
+        "📌 Using token from response headers (captured",
+        capturedTokens.length,
+        "tokens total)",
+      );
+    }
 
+    if (!authzData) {
+      // Last resort: check localStorage
+      const localStorageToken = await page.evaluate(() => {
+        return localStorage.getItem("token") || localStorage.getItem("bearerToken") || null;
+      });
+      if (localStorageToken) {
+        authzData = localStorageToken;
+        console.log("💾 Token found in localStorage");
+      }
+    }
+
+    if (!authzData)
+      throw new Error("Token tidak ditemukan dari network request atau localStorage.");
+
+    console.log(
+      "💾 Saving token to database... Token preview:",
+      authzData.substring(0, 30) + "...",
+    );
     const tokenExpiry = new Date();
     tokenExpiry.setHours(tokenExpiry.getHours() + 1);
     await saveToken(authzData, tokenExpiry);
+
     if (io) io.emit("syncStatus", { message: "Token disimpan" });
+    console.log("✅ Token saved successfully");
   } catch (error: any) {
-    console.error("Error during browser process:", error?.message || error);
+    console.error("❌ Error during browser process:", error?.message || error);
     if (io)
       io.emit("syncStatus", {
         message: `Error during browser process: ${error?.message || error}`,

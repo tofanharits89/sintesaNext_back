@@ -1,5 +1,5 @@
 import axios from "axios";
-import sequelize from "../../../config/sequelize.js";
+import { sequelizeNadine } from "../../../config/sequelize.js";
 import { QueryTypes } from "sequelize";
 import moment from "moment";
 import type { Server as SocketIOServer } from "socket.io";
@@ -12,12 +12,17 @@ const API_URL = `https://service.kemenkeu.go.id/nadine-web/gateway/grid/laporan/
 const API_URL_KONSEP = `https://service.kemenkeu.go.id/nadine-web/gateway/grid/mejaku/arsip/konsep`;
 
 async function getToken(): Promise<string> {
-  const sql = `SELECT token, expiry FROM data_nadine.tokens WHERE expiry > NOW() LIMIT 1`;
-  const rows: any[] = (await sequelize.query(sql, { type: QueryTypes.SELECT })) as any[];
+  const sql = `SELECT token, expiry FROM tokens WHERE expiry > NOW() LIMIT 1`;
+  const rows: any[] = (await sequelizeNadine.query(sql, { type: QueryTypes.SELECT })) as any[];
   let token = rows?.[0]?.token;
   if (!token) {
+    console.log("Token tidak ditemukan, melakukan login ulang...");
     await getDispo();
-    const rows2: any[] = (await sequelize.query(sql, { type: QueryTypes.SELECT })) as any[];
+    const rows2: any[] = (await sequelizeNadine.query(sql, { type: QueryTypes.SELECT })) as any[];
+    console.log("Setelah getDispo, hasil query:", {
+      rowCount: rows2?.length,
+      firstRow: rows2?.[0] ? { token: rows2[0].token?.substring(0, 20) + "..." } : null,
+    });
     token = rows2?.[0]?.token;
     if (!token) throw new Error("Token baru tidak ditemukan setelah login ulang.");
   }
