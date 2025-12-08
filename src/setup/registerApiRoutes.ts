@@ -14,6 +14,7 @@ import cacheDebugRoutes from "../routes/cache-debug.routes.js";
 import carisatkerRoutes from "../routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "../routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "../routes/savedQueryRoutes.js";
+import trackNadineRoutes from "../routes/trackNadineRoutes";
 import dashboardRoutes from "../routes/dashboardRoutes.js";
 import supplierAnalyticsRoutes from "../routes/supplierAnalyticsRoutes.js";
 import transferDaerahRoutes from "../routes/transferDaerahRoutes.js";
@@ -97,6 +98,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
 
     app.use(`${apiPrefix}/inquiry-data`, inquiryDataRoutes);
     app.use(`${apiPrefix}/saved-queries`, savedQueryRoutes);
+    app.use(`${apiPrefix}/track-nadine`, trackNadineRoutes);
     app.use(`${apiPrefix}/whatsapp`, whatsappRoutes);
     app.use(`${apiPrefix}/cache`, cacheRoutes);
     app.use(`${apiPrefix}/debug/cache`, cacheDebugRoutes);
