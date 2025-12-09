@@ -8,37 +8,28 @@ export async function getValidToken(): Promise<string | null> {
 }
 
 export async function saveToken(token: string, expiry: Date): Promise<void> {
-  const transaction: Transaction = await sequelizeNadine.transaction();
   try {
     console.log("🗑️ Deleting old tokens...");
-    await sequelizeNadine.query("DELETE FROM tokens", { transaction });
+    await sequelizeNadine.query("DELETE FROM tokens");
 
     console.log("💾 Inserting new token with expiry:", expiry);
-    await sequelizeNadine.query("INSERT INTO tokens (token, expiry) VALUES (:token, :expiry)", {
-      replacements: { token, expiry },
-      transaction,
-    });
+    // Use raw SQL insert - let the database handle auto-increment
+    const [result] = await sequelizeNadine.query(
+      "INSERT INTO tokens (token, expiry, created_at) VALUES ($1, $2, NOW()) RETURNING id, token, expiry, created_at",
+      {
+        bind: [token, expiry],
+        type: QueryTypes.INSERT,
+      },
+    );
 
-    await transaction.commit();
     console.log("✅ Token saved successfully. Verifying...");
-
-    // Verify token was actually saved
-    const verification: any[] = (await sequelizeNadine.query(
-      "SELECT token, expiry FROM tokens WHERE token = :token",
-      { replacements: { token }, type: QueryTypes.SELECT },
-    )) as any[];
-
-    if (verification && verification.length > 0) {
-      console.log("✅ Verification successful - Token exists in database");
-      console.log({
-        tokenPreview: token.substring(0, 30) + "...",
-        expiry: verification[0].expiry,
-      });
-    } else {
-      console.error("⚠️ WARNING: Token verification failed - token not found after save!");
-    }
+    const insertedRow = (result as any)?.[0];
+    console.log({
+      id: insertedRow?.id,
+      tokenPreview: token.substring(0, 30) + "...",
+      expiry: insertedRow?.expiry,
+    });
   } catch (error: any) {
-    await transaction.rollback();
     console.error("❌ Error saving token to database:", error.message);
     console.error("Error details:", error);
     throw error;

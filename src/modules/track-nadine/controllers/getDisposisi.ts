@@ -131,7 +131,22 @@ export async function getDispo(io?: SocketIOServer): Promise<void> {
     await page.waitForSelector("#code", { timeout: 20000 });
     const otp = await generateOTP(otpkey);
     console.log("🔢 Generated OTP:", otp);
-    await page.type("#code", otp, { delay: 100 });
+
+    // Set OTP value directly in DOM and dispatch events to ensure it's registered
+    await page.evaluate((otpValue) => {
+      const codeInput = document.querySelector("#code") as HTMLInputElement;
+      if (codeInput) {
+        codeInput.focus();
+        codeInput.value = otpValue;
+        codeInput.dispatchEvent(new Event("input", { bubbles: true }));
+        codeInput.dispatchEvent(new Event("change", { bubbles: true }));
+        codeInput.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+      }
+    }, otp);
+
+    // Verify what was set
+    const fieldValue = await page.$eval("#code", (el: any) => el.value);
+    console.log("🔍 OTP field value after set:", fieldValue, "len:", fieldValue.length);
 
     const otpButton = await page.$("[value='login']");
     if (!otpButton) throw new Error("OTP button not found.");

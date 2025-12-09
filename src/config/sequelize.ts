@@ -157,20 +157,9 @@ export const syncNadineDatabase = async (force = false): Promise<boolean> => {
     const { default: TokenNadine } = await import("../models/Token-nadine.js");
     const { default: SettingNadine } = await import("../models/Setting-nadine.js");
 
-    // When force is true, recreate tables; otherwise prefer safe schema alteration in non-production
-    if (force) {
-      await sequelizeNadine.sync({ force: true });
-    } else if (process.env.NODE_ENV !== "production") {
-      // In dev, attempt safe 'alter' to update schema without dropping data
-      await sequelizeNadine.sync({ alter: true });
-    } else {
-      await sequelizeNadine.sync();
-    }
-    logger.info(
-      force
-        ? "🔄 Nadine Database synced (tables recreated)"
-        : "✅ Nadine Database synced successfully",
-    );
+    // Skip sync for Nadine DB - tables already exist in production and may have data incompatible with model constraints
+    logger.info("ℹ️ Nadine Database sync skipped (using existing schema)");
+
     // Debug schema: list columns in tokens table
     try {
       const cols: any[] = (await sequelizeNadine.query(
@@ -183,7 +172,7 @@ export const syncNadineDatabase = async (force = false): Promise<boolean> => {
     }
     return true;
   } catch (error: any) {
-    logger.error(`❌ Failed to sync Nadine database: ${error.message}`);
+    logger.error(`❌ Failed to check Nadine database: ${error.message}`);
     return false;
   }
 };
