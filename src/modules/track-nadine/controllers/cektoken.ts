@@ -13,11 +13,17 @@ export async function saveToken(token: string, expiry: Date): Promise<void> {
     await sequelizeNadine.query("DELETE FROM tokens");
 
     console.log("💾 Inserting new token with expiry:", expiry);
-    // Use raw SQL insert - let the database handle auto-increment
+    // Get max id first, then insert with explicit id
+    const [maxIdResult] = await sequelizeNadine.query(
+      "SELECT COALESCE(MAX(id), 0) + 1 as next_id FROM tokens",
+      { type: QueryTypes.SELECT },
+    );
+    const nextId = (maxIdResult as any).next_id;
+
     const [result] = await sequelizeNadine.query(
-      "INSERT INTO tokens (token, expiry, created_at) VALUES ($1, $2, NOW()) RETURNING id, token, expiry, created_at",
+      "INSERT INTO tokens (id, token, expiry, created_at) VALUES ($1, $2, $3, NOW()) RETURNING id, token, expiry, created_at",
       {
-        bind: [token, expiry],
+        bind: [nextId, token, expiry],
         type: QueryTypes.INSERT,
       },
     );
@@ -32,6 +38,7 @@ export async function saveToken(token: string, expiry: Date): Promise<void> {
   } catch (error: any) {
     console.error("❌ Error saving token to database:", error.message);
     console.error("Error details:", error);
+    throw error;
     throw error;
   }
 }
