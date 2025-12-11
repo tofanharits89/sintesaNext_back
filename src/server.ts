@@ -20,6 +20,7 @@ import { config } from "./config/index.js";
 import { createApp } from "./app.js";
 import sequelize, { testMainConnection, syncDatabase } from "./config/sequelize.js";
 import { testConnectionMonev2025 } from "./config/sequelizeMonev.js";
+import { testNadineConnection, syncNadineDatabase } from "./config/sequelize.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
@@ -191,11 +192,23 @@ const initializeApp = async () => {
       logger.warn("⚠️  Monev2025 database connection failed - dashboard features may not work");
     }
 
+    // Test Nadine database connection
+    const isNadineConnected = await testNadineConnection();
+    if (!isNadineConnected) {
+      logger.warn("⚠️  Nadine database connection failed - Nadine features may not work");
+    }
+
     // Sync database models (create tables if they don't exist)
     // Skip if database is read-only (e.g., during testing or with restricted access)
     const syncResult = await syncDatabase(false); // Set to true to drop and recreate tables
     if (!syncResult) {
       logger.info("Database sync skipped (likely read-only or already synced). Continuing...");
+    }
+
+    // Sync Nadine database
+    const syncNadineResult = await syncNadineDatabase(false);
+    if (!syncNadineResult) {
+      logger.info("Nadine Database sync skipped. Continuing...");
     }
 
     // Initialize test users
