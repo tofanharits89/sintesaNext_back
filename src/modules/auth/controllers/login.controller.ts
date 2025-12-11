@@ -9,10 +9,11 @@ import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { CookieManager, COOKIE_NAMES } from "../../../config/cookies.js";
 import { User } from "../../../models/index.js";
 import { comparePassword } from "../../../utils/password.js";
-import { createSession, destroyUserSession, getSessionTTLs } from "../../../services/sessionStore.js";
+import { createSession, destroyUserSession } from "../../../services/infrastructure/session/sessionStore.js";
+import { getSessionConfig, getSessionCookieMaxAge } from "../../../config/sessionConfig.js";
 import { SocketManager } from "../services/session/socketManager.js";
 import { createSessionCSRFToken, getCsrfIdentifierFromRequest } from "../../../utils/csrfSimple.js";
-import { cache } from "../../../services/cache.js";
+import { cache } from "../../../services/infrastructure/cache/cache.js";
 import crypto from "crypto";
 import { LoginHistoryService } from "../services/login-history.service.js";
 import { LOCKOUT_START_ATTEMPTS, LOCKOUT_BASE_MINUTES, LOCKOUT_MULTIPLIER, LOCKOUT_MAX_MINUTES } from "../../../config/auth.js";
@@ -37,20 +38,35 @@ export const login = async (req: Request, res: Response) => {
     // Server-side captcha validation tied to CSRF session
     {
       const ident = getCsrfIdentifierFromRequest(req);
-      // Use same key format as captcha endpoint
-      const key = ident ? `captcha:${ident.key}` : `captcha:default:${clientIp}`;
-      const expected = await cache.get(key);
+      const sessionKey = ident ? `captcha:${ident.key}` : null;
+      const ipKey = `captcha:default:${clientIp}`;
+      
+      // Try session-based key first, then IP-based fallback
+      let expected = sessionKey ? await cache.get(sessionKey) : null;
+      let usedKey = sessionKey;
+      
+      if (!expected) {
+        expected = await cache.get(ipKey);
+        usedKey = ipKey;
+      }
+      
       if (!captcha || !expected || String(captcha) !== String(expected)) {
         logger.warn('[LOGIN] Captcha validation failed', {
           hasIdentifier: !!ident,
           hasCaptcha: !!captcha,
           hasExpected: !!expected,
-          key,
+          triedSessionKey: !!sessionKey,
+          triedIpKey: true,
           clientIp,
         });
         throw new ValidationError("Captcha validation failed");
       }
-      try { await cache.del(key); } catch {}
+      
+      // Delete both keys to prevent reuse
+      try { 
+        if (sessionKey) await cache.del(sessionKey);
+        await cache.del(ipKey);
+      } catch {}
     }
 
     const user = await User.findOne({ where: { username, status: "active" } });
@@ -91,39 +107,31 @@ export const login = async (req: Request, res: Response) => {
     // Enforce single session per user
     await destroyUserSession(user.id);
 
-    // Disconnect any existing socket connections from this user
-    // This ensures Device A gets notified before being logged out
-    try {
-      await SocketManager.disconnectUserSockets(
-        user.id,
-        "LOGGED_IN_ELSEWHERE"
-      );
-    } catch (e) {
-      logger.warn(`[LOGIN] Socket disconnect failed for user ${user.id}:`, (e as any)?.message);
-    }
-
     const remember = Boolean(rememberMe);
-    const session = await createSession(user.id, user.role, remember);
+    const { session, csrfToken } = await createSession(user.id, user.role, remember);
 
-    const { sessionTimeoutMs } = getSessionTTLs(user.role, remember);
-    CookieManager.setSessionCookie(res, session.sid, Math.floor(sessionTimeoutMs / 1000));
-
-    // Generate CSRF token bound to sid (hash sid for identifier privacy)
-    let csrfTokenString = null;
+    // Disconnect old sockets AFTER new session is created
+    // Pass current session ID to exclude it from disconnect
     try {
-      const sidHash = crypto.createHash('sha256').update(session.sid).digest('hex');
-      const { token: csrfToken } = await createSessionCSRFToken({
-        key: `sid:${sidHash}`,
-        type: 'sid',
-        value: sidHash,
-        sessionSid: session.sid,
-      });
-      csrfTokenString = csrfToken;
-      CookieManager.setCSRFToken(res, csrfToken);
-      CookieManager.clearCSRFSession(res);
+      setTimeout(async () => {
+        try {
+          await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE", session.sid);
+        } catch (e) {
+          logger.warn(`[LOGIN] Socket disconnect failed: ${(e as any)?.message}`);
+        }
+      }, 3000);
     } catch (e) {
-      logger.warn(`[LOGIN] CSRF init failed: ${(e as Error).message}`);
+      logger.warn(`[LOGIN] Socket disconnect scheduling failed: ${(e as any)?.message}`);
     }
+
+    // Set cookie Max-Age to ABSOLUTE timeout to prevent phantom sessions
+    const cfg = getSessionConfig(user.role, remember);
+    const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
+    CookieManager.setSessionCookie(res, session.sid, cookieMaxAgeSeconds);
+
+    // Set CSRF token cookie (created atomically with session)
+    CookieManager.setCSRFToken(res, csrfToken);
+    CookieManager.clearCSRFSession(res);
 
     // Fire-and-forge analytics: record login event (non-blocking)
     try {
@@ -135,11 +143,9 @@ export const login = async (req: Request, res: Response) => {
     const userResponse = createUserResponse(user);
 
     // Return CSRF token in both header and response body for backward compatibility
-    if (csrfTokenString) {
-      res.set('X-CSRF-Token', csrfTokenString);
-    }
+    res.set('X-CSRF-Token', csrfToken);
 
-    return sendSuccess(res, { user: userResponse, csrfToken: csrfTokenString }, "Login successful");
+    return sendSuccess(res, { user: userResponse, csrfToken }, "Login successful");
   } catch (error: any) {
     if (error instanceof ValidationError || error instanceof AuthenticationError) {
       throw error;

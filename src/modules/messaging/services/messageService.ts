@@ -77,7 +77,7 @@ export class MessageService {
             id: uuidv4(),
             conversation_id: conv.id,
             user_id: senderId,
-            user_type: ["super_admin", "co_admin", "admin"].includes(senderRole) ? "admin" : "user",
+            user_type: ["super_admin", "co_admin"].includes(senderRole) ? "admin" : "user",
           },
           {
             id: uuidv4(),
@@ -138,7 +138,7 @@ export class MessageService {
           conversation_id: actualConversationId,
           sender_id: senderId,
           recipient_id: actualRecipientId,
-          sender_type: ["super_admin", "co_admin", "admin"].includes(senderRole) ? "admin" : "user",
+          sender_type: ["super_admin", "co_admin"].includes(senderRole) ? "admin" : "user",
           content: content.trim(),
           sequence,
           message_hash: finalHash,

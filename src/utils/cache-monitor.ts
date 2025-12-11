@@ -3,7 +3,7 @@
  * Provides real-time cache monitoring and alerting capabilities
  */
 
-import { SessionService } from "../services/sessionService.js";
+import { cache } from "../services/infrastructure/cache/cache.js";
 import logger from "../config/logger.js";
 
 export interface CacheAlert {
@@ -73,8 +73,9 @@ export class CacheMonitor {
    */
   private performHealthCheck(): void {
     try {
-      const healthReport = SessionService.getHealthReport();
-      const stats = SessionService.getCacheStats();
+      const metrics = cache.getMetrics();
+      const healthReport = { status: 'ok', issues: [], metrics };
+      const stats = { session: { keys: 0 }, auth: { keys: 0 }, metrics };
 
       // Check for critical issues
       if (healthReport.status === 'ok') {

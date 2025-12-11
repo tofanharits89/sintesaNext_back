@@ -5,7 +5,7 @@
  */
 
 import RedlockModule from "redlock";
-import { cache } from "../services/cache.js";
+import { cache } from "../services/infrastructure/cache/cache.js";
 import logger from "../config/logger.js";
 
 // Extract Lock class from Redlock module

@@ -1,50 +1,33 @@
 /**
  * Unified Session Configuration - Simplified
  *
- * Simplifies the previous implementation by:
- * - Clear timeout hierarchy (inactivity < absolute < redis)
- * - Cookie TTL always matches absolute timeout (prevents phantom sessions)
- * - Single source of truth for all timeout calculations
- * - Startup validation to prevent configuration errors
- *
  * Timeout Hierarchy:
  * 1. sessionTimeout: inactivity window (sliding)
  * 2. absoluteTimeout: maximum session lifetime (hard limit)
- * 3. cookieMaxAge: browser cookie expiration (MUST match absoluteTimeout)
+ * 3. cookieMaxAge: browser cookie expiration (matches absoluteTimeout)
  * 4. redisTTL: server-side cache (absoluteTimeout + buffer)
- * 5. csrfTTL: CSRF token expiration (sessionTimeout + small buffer)
  */
 
 import logger from "./logger.js";
 
 export interface SessionConfig {
-  // Active session timeout (sliding window) - when inactive users are logged out
-  sessionTimeout: number;
-  // Absolute maximum - user must login again after this duration regardless of activity
-  absoluteTimeout: number;
-  // Redis TTL - server-side cache expiration (> absoluteTimeout)
-  redisTTL: number;
+  sessionTimeout: number;    // 2 hours inactivity
+  absoluteTimeout: number;   // 8 hours max
+  redisTTL: number;         // 8.5 hours Redis
 }
 
-/**
- * Base session configuration
- * All timeouts in milliseconds
- */
 const BASE_CONFIG: SessionConfig = {
-  sessionTimeout: 2 * 60 * 60 * 1000, // 2 hours inactivity (sliding window)
-  absoluteTimeout: 8 * 60 * 60 * 1000, // 8 hours max session lifetime
-  redisTTL: 8.5 * 60 * 60 * 1000, // 8.5 hours Redis (absolute + 30 min buffer)
+  sessionTimeout: 2 * 60 * 60 * 1000,      // 2 hours
+  absoluteTimeout: 8 * 60 * 60 * 1000,     // 8 hours
+  redisTTL: 8.5 * 60 * 60 * 1000,          // 8.5 hours
 };
 
-/**
- * Unified session configuration for all users
- * Simplifies complexity while maintaining security
- */
 export const sessionConfig: SessionConfig = { ...BASE_CONFIG };
+
+
 
 /**
  * Validate session configuration at startup
- * Ensures all timeouts are properly aligned to prevent security issues
  */
 export function validateSessionConfig(): void {
   const errors: string[] = [];
@@ -89,7 +72,7 @@ export function validateSessionConfig(): void {
  * This ensures:
  * - Active users stay logged in (sliding window)
  * - Sessions expire after max lifetime (absolute)
- * - Cookie expiration matches absolute timeout (prevents phantom sessions)
+ * - Cookie expiration matches absolute timeout
  */
 export function getSessionConfig(userRole: string, rememberMe = false): SessionConfig {
   const config: SessionConfig = { ...BASE_CONFIG };
@@ -125,21 +108,10 @@ export function getSessionConfig(userRole: string, rememberMe = false): SessionC
 
 /**
  * Get cookie max-age for session cookie
- * CRITICAL: Must match absolute timeout to prevent phantom sessions
+ * Cookie expires when session expires (absolute timeout)
  */
 export function getSessionCookieMaxAge(config: SessionConfig): number {
-  // Cookie max-age = absolute timeout (user must re-login after this)
   return Math.floor(config.absoluteTimeout / 1000);
-}
-
-/**
- * Get CSRF token TTL based on session config
- * Simplified: CSRF expires with session (absolute timeout + small buffer)
- */
-export function getCsrfTokenTTL(config: SessionConfig): number {
-  // CSRF should expire when session expires
-  // Use absolute timeout + 5 min buffer for clock skew
-  return Math.floor(config.absoluteTimeout / 1000) + 300;
 }
 
 /**

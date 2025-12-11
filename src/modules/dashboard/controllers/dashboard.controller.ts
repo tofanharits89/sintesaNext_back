@@ -3,7 +3,7 @@ import logger from "../../../config/logger.js";
 import sequelize from "../../../config/sequelize.js";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
-import { cache } from "../../../services/cache.js";
+import { cache } from "../../../services/infrastructure/cache/cache.js";
 import {
   withCache,
   secondsUntilNextJakartaRollover,

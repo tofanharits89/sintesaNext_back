@@ -9,7 +9,7 @@ import { AuthenticationError } from "../../../utils/standardErrors.js";
 import { sendSuccess } from "../../../utils/responseHelpers.js";
 import { User } from "../../../models/index.js";
 import { COOKIE_NAMES } from "../../../config/cookies.js";
-import { getSessionBySid } from "../../../services/sessionStore.js";
+import { getSessionBySid } from "../../../services/infrastructure/session/sessionStore.js";
 
 /**
  * Get current user info

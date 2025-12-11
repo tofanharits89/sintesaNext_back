@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import express from "express";
 
 import { staticCache, noCache } from "../middleware/cacheMiddleware.js";
-import { cache } from "../services/cache.js";
+import { cache } from "../services/infrastructure/cache/cache.js";
 import logger from "../config/logger.js";
 
 interface HealthEndpointOptions {

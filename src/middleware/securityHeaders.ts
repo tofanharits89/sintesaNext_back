@@ -22,7 +22,6 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   // Additional security headers for API responses
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
   
   // Permissions Policy - Restrict browser features
   res.setHeader('Permissions-Policy', [

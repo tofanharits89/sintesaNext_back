@@ -5,9 +5,9 @@ import {
   getWhatsAppStatus,
   getLastQr,
   sendBufferAsMedia,
-} from "../services/whatsappService.js";
+} from "../services/business/external/whatsappService.js";
 import sequelize from "../config/sequelize.js";
-import { SecureQueryService } from "../services/SecureQueryService.js";
+import { SecureQueryService } from "../services/security/SecureQueryService.js";
 import XLSX from "xlsx";
 import { ValidationError, NotFoundError, StandardError } from "../utils/standardErrors.js";
 
