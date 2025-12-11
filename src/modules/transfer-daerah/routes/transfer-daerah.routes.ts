@@ -4,7 +4,33 @@ import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
 import { authenticate } from '../../../middleware/auth.js';
-import { DauTransaksiController } from '../../../domains/transfer-daerah/controllers/DauTransaksiController.js';
+// Keep old imports for gradual migration
+import {
+  getRefJenisOptions,
+  getRefKriteriaByJenis,
+  getRefDasarPemotonganByKriteria,
+  getRefKodeAkunOptions,
+  getKmkDauList,
+  deleteKmkDau,
+  createKmkDau,
+  // Penundaan/Pencabutan flows (restored from backup)
+  getKmkPenundaanList,
+  createKmkCabut,
+  getDasarPenundaanOptions,
+  getDasarPencabutanOptions,
+  getKmkPencabutanByNoKmk,
+  getKppnByNoKmk,
+  getKabKotaByNoKmk,
+  getKmkPotonganList,
+  getKmkPemotonganList,
+  deleteKmkPenundaan,
+  getDauPenundaanCabutByPemda,
+  // Domain migrated endpoints
+  getDauTransaksi,
+  createDauDetailTransaksi,
+  getDauRekapBulanan,
+  getDauRekapByPemda,
+} from '../controllers/transfer-daerah.controller.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,7 +57,7 @@ const storage = multer.diskStorage({
   }
 });
 
-const upload = multer({ 
+const upload = multer({
   storage: storage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
   fileFilter: (req, file, cb) => {
@@ -44,31 +70,7 @@ const upload = multer({
   }
 });
 
-// Keep old imports for gradual migration
-import {
-  getRefJenisOptions,
-  getRefKriteriaByJenis,
-  getRefDasarPemotonganByKriteria,
-  getRefKodeAkunOptions,
-  getKmkDauList,
-  deleteKmkDau,
-  createKmkDau,
-  // Penundaan/Pencabutan flows (restored from backup)
-  getKmkPenundaanList,
-  createKmkCabut,
-  getDasarPenundaanOptions,
-  getDasarPencabutanOptions,
-  getKmkPencabutanByNoKmk,
-  getKppnByNoKmk,
-  getKabKotaByNoKmk,
-  getKmkPotonganList,
-  getKmkPemotonganList,
-  deleteKmkPenundaan,
-  getDauPenundaanCabutByPemda,
-} from '../controllers/transfer-daerah.controller.js';
-
 const router = express.Router();
-const dauController = new DauTransaksiController();
 
 router.use(authenticate);
 
@@ -84,12 +86,12 @@ router.get("/dau/kmk/file/:filename", (req, res) => {
   }
 });
 
-// NEW: Migrated endpoints
-router.get("/dau/transaksi", dauController.getDauTransaksi);
-router.post("/dau/transaksi", dauController.createDauDetailTransaksi);
-router.get("/dau/rekap/bulanan", dauController.getDauRekapBulanan);
+// Migrated endpoints (now using module controller functions)
+router.get("/dau/transaksi", getDauTransaksi);
+router.post("/dau/transaksi", createDauDetailTransaksi);
+router.get("/dau/rekap/bulanan", getDauRekapBulanan);
 router.get("/dau/penundaan-cabut", getDauPenundaanCabutByPemda);
-router.get("/dau/rekap", dauController.getDauRekapByPemda);
+router.get("/dau/rekap", getDauRekapByPemda);
 
 // OLD: Keep existing endpoints during migration
 router.get("/dau/ref/jenis", getRefJenisOptions);

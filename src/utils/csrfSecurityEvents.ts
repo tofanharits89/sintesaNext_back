@@ -14,7 +14,7 @@
 
 import logger from '../config/logger.js';
 import { invalidateCSRFBySessionId } from './csrfSimple.js';
-import { destroySessionBySid } from '../services/sessionStore.js';
+import { destroySessionBySid } from '../services/infrastructure/session/sessionStore.js';
 
 /**
  * Invalidate all CSRF tokens for a session

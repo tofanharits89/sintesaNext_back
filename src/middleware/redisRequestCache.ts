@@ -5,7 +5,7 @@
 
 import crypto from "crypto";
 import type { Request, Response, NextFunction } from "express";
-import { cache } from "../services/cache.js";
+import { cache } from "../services/infrastructure/cache/cache.js";
 import logger from "../config/logger.js";
 import { DEFAULT_TTLS } from "../config/cache.js";
 

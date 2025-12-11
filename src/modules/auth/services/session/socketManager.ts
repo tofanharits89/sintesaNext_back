@@ -13,6 +13,7 @@ export class SocketManager {
   static async disconnectUserSockets(
     userId: string,
     reason: string = "SESSION_REVOKED",
+    excludeSessionId?: string, // Exclude current session from disconnect
   ): Promise<boolean> {
     try {
       const io = getSocketInstance?.();
@@ -22,7 +23,20 @@ export class SocketManager {
       }
 
       const allSockets = Array.from(io.sockets.sockets.values());
-      const userSockets = allSockets.filter((s: any) => s?.user?.id === userId);
+      const userSockets = allSockets.filter((s: any) => {
+        // Exclude current session if provided
+        if (excludeSessionId && s?.handshake?.headers?.cookie) {
+          const cookies = s.handshake.headers.cookie.split(';').map((c: string) => c.trim());
+          const sidCookie = cookies.find((c: string) => c.startsWith('sid='));
+          if (sidCookie) {
+            const sid = sidCookie.split('=')[1];
+            if (sid === excludeSessionId) {
+              return false; // Skip this socket
+            }
+          }
+        }
+        return s?.user?.id === userId;
+      });
 
       if (userSockets.length === 0) {
         logger.debug(`No active sockets to disconnect for user ${userId}`);

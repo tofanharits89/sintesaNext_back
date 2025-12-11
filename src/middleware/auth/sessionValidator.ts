@@ -1,1 +1,0 @@
-// Removed unused stub middleware. Session is validated via sid cookie in middleware/auth.ts

@@ -7,7 +7,7 @@ import express, { Request, Response } from "express";
 import { cacheInvalidation, cacheCleanup } from "../middleware/cacheMiddleware.js";
 import { authenticate } from "../middleware/auth.js";
 import logger from "../config/logger.js";
-import { cache } from "../services/cache.js";
+import { cache } from "../services/infrastructure/cache/cache.js";
 
 // Extend Request interface to include user property
 interface AuthenticatedRequest extends Request {
@@ -140,8 +140,12 @@ router.post(
         return res.status(401).json({ success: false, message: "Unauthorized" });
       }
 
-      // Only allow users to invalidate their own cache, or admins to invalidate any
-      if (req.user.id !== userId && req.user.role !== "admin") {
+      // Only allow users to invalidate their own cache, or super/co admins to invalidate any
+      if (
+        req.user.id !== userId &&
+        req.user.role !== "super_admin" &&
+        req.user.role !== "co_admin"
+      ) {
         return res.status(403).json({
           success: false,
           message: "Insufficient permissions",
@@ -338,8 +342,8 @@ router.post("/cleanup", authenticate, (req: AuthenticatedRequest, res: Response)
  */
 router.post("/reset-stats", authenticate, (req: AuthenticatedRequest, res: Response) => {
   try {
-    // Only allow admins to reset stats
-    if (!req.user || req.user.role !== "admin") {
+    // Only allow super/co admins to reset stats
+    if (!req.user || (req.user.role !== "super_admin" && req.user.role !== "co_admin")) {
       return res.status(403).json({
         success: false,
         message: "Insufficient permissions",

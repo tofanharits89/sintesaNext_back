@@ -2,8 +2,8 @@
 // Services that are used across multiple modules
 
 // Re-export shared services
-export * from '../../services/rateLimitService.js';
-export * from '../../services/whatsappService.js';
+export * from '../../services/rate-limiting/rateLimitService.js';
+export * from '../../services/business/external/whatsappService.js';
 
 // Re-export init services
-export * from '../../services/initServices.js';
+export * from '../../services/core/initServices.js';

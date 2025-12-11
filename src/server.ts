@@ -23,13 +23,13 @@ import { testConnectionMonev2025 } from "./config/sequelizeMonev.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
-import { initSessionCleanup } from "./services/sessionService.js";
+// Session cleanup is handled automatically by Redis TTL - no cleanup needed
 import { validateSidTTLAtStartup } from "./utils/ttlValidator.js";
 import { sessionConfig } from "./config/sessionConfig.js";
 import { CACHE_TTL_CONFIG } from "./config/cacheConfig.js";
 
 // Import cache (single import to avoid multiple instances)
-import { cache } from "./services/cache.js";
+import { cache } from "./services/infrastructure/cache/cache.js";
 
 // Import middleware
 import { healthCache, staticCache } from "./middleware/cacheMiddleware.js";
@@ -201,13 +201,30 @@ const initializeApp = async () => {
     // Initialize test users
     await initializeTestUsers();
 
-    // Initialize session cleanup scheduler
-    initSessionCleanup();
-    logger.info("Session cleanup scheduler initialized");
+    // Session cleanup job - runs every hour to remove expired sessions from DB
+    setInterval(async () => {
+      try {
+        const { Session } = await import('./models/index.js');
+        const { Op } = await import('sequelize');
+        const now = Date.now();
+        const deleted = await Session.destroy({
+          where: {
+            absoluteExpiresAt: { [Op.lt]: now }
+          }
+        });
+        if (deleted > 0) {
+          logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
+        }
+      } catch (error: any) {
+        logger.error('[Cleanup] Session cleanup failed:', error?.message);
+      }
+    }, 60 * 60 * 1000); // Every hour
+
+    logger.info("Session cleanup job started (runs hourly)");
 
     // Initialize security services (token versioning)
     try {
-      const { initializeServices } = await import("./services/initServices.js");
+      const { initializeServices } = await import("./services/core/initServices.js");
       await initializeServices(cache.getClient());
       logger.info("✅ Security services initialized (token versioning)");
     } catch (securityError: any) {
