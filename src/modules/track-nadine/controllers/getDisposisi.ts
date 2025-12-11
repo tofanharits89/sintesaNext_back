@@ -20,7 +20,7 @@ export async function getDispo(io?: SocketIOServer): Promise<void> {
 
     // Launch browser dengan options lengkap untuk Windows
     const launchOptions: any = {
-      headless: false,
+      headless: true,
       defaultViewport: null,
       devtools: false,
       args: [
