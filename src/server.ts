@@ -192,7 +192,6 @@ const initializeApp = async () => {
       logger.warn("⚠️  Monev2025 database connection failed - dashboard features may not work");
     }
 
-<<<<<<< HEAD
     // Test Nadine database connection
     const isNadineConnected = await testNadineConnection();
     if (!isNadineConnected) {
@@ -205,11 +204,6 @@ const initializeApp = async () => {
     if (!syncResult) {
       logger.info("Database sync skipped (likely read-only or already synced). Continuing...");
     }
-=======
-    // Database schema is managed via migrations - no auto-sync on startup
-    // const syncResult = await syncDatabase(false);
-    logger.info("Database schema sync skipped (managed via migrations).");
->>>>>>> 0f517424f9f4d936789853c80950c1d14ac1c74c
 
     // Sync Nadine database
     const syncNadineResult = await syncNadineDatabase(false);
@@ -221,23 +215,26 @@ const initializeApp = async () => {
     await initializeTestUsers();
 
     // Session cleanup job - runs every hour to remove expired sessions from DB
-    setInterval(async () => {
-      try {
-        const { Session } = await import('./models/index.js');
-        const { Op } = await import('sequelize');
-        const now = Date.now();
-        const deleted = await Session.destroy({
-          where: {
-            absoluteExpiresAt: { [Op.lt]: now }
+    setInterval(
+      async () => {
+        try {
+          const { Session } = await import("./models/index.js");
+          const { Op } = await import("sequelize");
+          const now = Date.now();
+          const deleted = await Session.destroy({
+            where: {
+              absoluteExpiresAt: { [Op.lt]: now },
+            },
+          });
+          if (deleted > 0) {
+            logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
           }
-        });
-        if (deleted > 0) {
-          logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
+        } catch (error: any) {
+          logger.error("[Cleanup] Session cleanup failed:", error?.message);
         }
-      } catch (error: any) {
-        logger.error('[Cleanup] Session cleanup failed:', error?.message);
-      }
-    }, 60 * 60 * 1000); // Every hour
+      },
+      60 * 60 * 1000,
+    ); // Every hour
 
     logger.info("Session cleanup job started (runs hourly)");
 
