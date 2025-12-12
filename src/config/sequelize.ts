@@ -84,18 +84,7 @@ if (process.env.NODE_ENV === "test") {
       tcp_keepalives_interval: 30,
       tcp_keepalives_count: 3,
       // SSL configuration (check DB_SSL env var or default to production setting)
-<<<<<<< HEAD
-      ssl:
-        process.env.DB_SSL === "true"
-          ? { rejectUnauthorized: false }
-          : process.env.DB_SSL === "false"
-            ? false
-            : process.env.NODE_ENV === "production"
-              ? { rejectUnauthorized: false }
-              : false,
-=======
       ssl: buildDbSslOptions(),
->>>>>>> 0f517424f9f4d936789853c80950c1d14ac1c74c
     },
   };
 
