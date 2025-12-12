@@ -4,13 +4,13 @@
  * Standardizes user response format across all auth endpoints
  * Ensures consistent data structure for frontend consumption
  *
- * IMPORTANT: Database Schema Uses snake_case (kd_kanwil, nm_kanwil, etc.)
+ * IMPORTANT: Database Schema Uses camelCase (kdkanwil, nmkanwil, etc.)
  * This helper returns camelCase properties for frontend compatibility:
- * - kd_kanwil (db) → kdkanwil (response)
- * - nm_kanwil (db) → nmkanwil (response)
- * - kd_kppn (db) → kdkppn (response)
- * - nm_kppn (db) → nmkppn (response)
- * - limit_kode_ba (db) → limitKodeBA (response)
+ * - kdkanwil (db) → kdkanwil (response) [no conversion needed]
+ * - nmkanwil (db) → nmkanwil (response) [no conversion needed]
+ * - kdkppn (db) → kdkppn (response) [no conversion needed]
+ * - nmkppn (db) → nmkppn (response) [no conversion needed]
+ * - limit_kode_ba (db) → limitKodeBA (response) [conversion needed]
  */
 
 import { User } from '../models/index.js';
@@ -22,10 +22,10 @@ export interface UserResponse {
   email: string;
   role: string;
   limitKodeBA?: number;  // camelCase: from db limit_kode_ba
-  kdkanwil?: string;     // camelCase: from db kd_kanwil
-  kdkppn?: string;       // camelCase: from db kd_kppn
-  nmkanwil?: string;     // camelCase: from db nm_kanwil
-  nmkppn?: string;       // camelCase: from db nm_kppn
+  kdkanwil?: string;     // Direct from db kdkanwil
+  kdkppn?: string;       // Direct from db kdkppn
+  nmkanwil?: string;     // Direct from db nmkanwil
+  nmkppn?: string;       // Direct from db nmkppn
   status: string;
   createdAt: Date | string;
 }
@@ -33,7 +33,7 @@ export interface UserResponse {
 /**
  * Create standardized user response object
  * Handles both Sequelize model instances and plain objects
- * Converts database snake_case to camelCase for frontend
+ * Direct mapping from database (camelCase fields) to response
  *
  * @param user - User model instance or plain object with db field names
  * @returns Standardized response with camelCase properties
@@ -48,11 +48,11 @@ export function createUserResponse(user: any): UserResponse {
     name: isModel ? (user.name || user.username) : (user.name || user.username),
     email: isModel ? (user.email || `${user.username}@example.com`) : (user.email || `${user.username}@example.com`),
     role: isModel ? user.role : user.role,
-    limitKodeBA: isModel ? user.limit_kode_ba : user.limit_kode_ba,       // db → camelCase
-    kdkanwil: isModel ? user.kd_kanwil : user.kd_kanwil,                  // db → camelCase
-    kdkppn: isModel ? user.kd_kppn : user.kd_kppn,                        // db → camelCase
-    nmkanwil: isModel ? user.nm_kanwil : user.nm_kanwil,                  // db → camelCase
-    nmkppn: isModel ? user.nm_kppn : user.nm_kppn,                        // db → camelCase
+    limitKodeBA: isModel ? user.limit_kode_ba : user.limit_kode_ba,   // db → camelCase (limit_kode_ba → limitKodeBA)
+    kdkanwil: isModel ? user.kdkanwil : user.kdkanwil,                // Direct from db kdkanwil
+    kdkppn: isModel ? user.kdkppn : user.kdkppn,                      // Direct from db kdkppn
+    nmkanwil: isModel ? user.nmkanwil : user.nmkanwil,                // Direct from db nmkanwil
+    nmkppn: isModel ? user.nmkppn : user.nmkppn,                      // Direct from db nmkppn
     status: isModel ? user.status : user.status,
     createdAt: isModel ? (user.createdAt || user.created_at) : (user.createdAt || user.created_at),
   };

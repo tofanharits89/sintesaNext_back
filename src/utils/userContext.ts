@@ -2,14 +2,14 @@
  * User Context Utility
  * Standardized user object creation across all middleware
  *
- * IMPORTANT: Database Schema Uses snake_case (kd_kanwil, nm_kanwil, kd_kppn, nm_kppn)
- * This utility converts them to camelCase for frontend compatibility.
+ * IMPORTANT: Database Schema Uses camelCase (kdkanwil, nmkanwil, kdkppn, nmkppn)
+ * No conversion needed - fields match between DB and context.
  *
  * Naming Convention:
- * - Database fields: kd_kanwil, nm_kanwil, kd_kppn, nm_kppn, limit_kode_ba
+ * - Database fields: kdkanwil, nmkanwil, kdkppn, nmkppn, limit_kode_ba
  * - User context: kdkanwil, nmkanwil, kdkppn, nmkppn, limitKodeBA
  *
- * This conversion happens automatically in createUserContext().
+ * Only limit_kode_ba is converted to limitKodeBA for camelCase consistency.
  */
 
 import { normalizeRole } from "../shared/rbac.js";
@@ -21,16 +21,16 @@ export interface AuthUser {
   email: string;
   role: string;
   status: string;
-  kdkanwil: string | null;    // camelCase: from db kd_kanwil
-  kdkppn: string | null;      // camelCase: from db kd_kppn
-  nmkanwil: string | null;    // camelCase: from db nm_kanwil
-  nmkppn: string | null;      // camelCase: from db nm_kppn
+  kdkanwil: string | null;    // Direct from db kdkanwil
+  kdkppn: string | null;      // Direct from db kdkppn
+  nmkanwil: string | null;    // Direct from db nmkanwil
+  nmkppn: string | null;      // Direct from db nmkppn
   limitKodeBA: string | null; // camelCase: from db limit_kode_ba
 }
 
 /**
  * Create standardized user context object
- * Converts database snake_case fields to camelCase for frontend compatibility
+ * Fields already in camelCase from database - no conversion needed
  *
  * @param user - User model instance or plain object with db field names
  * @returns Standardized user object with camelCase properties
@@ -44,10 +44,10 @@ export function createUserContext(user: any): AuthUser {
     email: user.email,
     role: normalizedRole,
     status: user.status,
-    kdkanwil: user.kd_kanwil,      // db: kd_kanwil → context: kdkanwil
-    kdkppn: user.kd_kppn,          // db: kd_kppn → context: kdkppn
-    nmkanwil: user.nm_kanwil,      // db: nm_kanwil → context: nmkanwil
-    nmkppn: user.nm_kppn,          // db: nm_kppn → context: nmkppn
-    limitKodeBA: user.limit_kode_ba, // db: limit_kode_ba → context: limitKodeBA
+    kdkanwil: user.kdkanwil,           // Direct from db kdkanwil
+    kdkppn: user.kdkppn,               // Direct from db kdkppn
+    nmkanwil: user.nmkanwil,           // Direct from db nmkanwil
+    nmkppn: user.nmkppn,               // Direct from db nmkppn
+    limitKodeBA: user.limit_kode_ba,   // Only conversion: limit_kode_ba → limitKodeBA
   };
 }

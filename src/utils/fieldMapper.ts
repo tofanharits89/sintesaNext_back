@@ -8,11 +8,8 @@ export type FieldMappings = Record<string, string>;
 export type MappableObject = Record<string, any> | null | undefined;
 
 // Standard field mappings from snake_case to camelCase
+// Note: kdkanwil, nmkanwil, kdkppn, nmkppn now use camelCase in DB - no conversion needed
 export const STANDARD_USER_FIELD_MAPPINGS: FieldMappings = {
-  kd_kanwil: 'kdkanwil',
-  nm_kanwil: 'nmkanwil', 
-  kd_kppn: 'kdkppn',
-  nm_kppn: 'nmkppn',
   limit_kode_ba: 'limitKodeBA',
   last_login: 'lastLogin',
   login_attempts: 'loginAttempts',
@@ -22,11 +19,8 @@ export const STANDARD_USER_FIELD_MAPPINGS: FieldMappings = {
 };
 
 // Reverse mappings from camelCase to snake_case
+// Note: kdkanwil, nmkanwil, kdkppn, nmkppn now use camelCase in DB - no conversion needed
 export const REVERSE_USER_FIELD_MAPPINGS: FieldMappings = {
-  kdkanwil: 'kd_kanwil',
-  nmkanwil: 'nm_kanwil',
-  kdkppn: 'kd_kppn', 
-  nmkppn: 'nm_kppn',
   limitKodeBA: 'limit_kode_ba',
   lastLogin: 'last_login',
   loginAttempts: 'login_attempts',

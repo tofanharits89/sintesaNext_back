@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import logger from "../config/logger.js";
-import { AuthenticationError } from "../utils/standardErrors.js";
+import { AuthenticationError, StandardError } from "../utils/standardErrors.js";
 import { COOKIE_NAMES, CookieManager } from "../config/cookies.js";
 import { getSessionBySid, touchSession, getSessionTTLs } from "../services/infrastructure/session/sessionStore.js";
 import { User } from "../models/index.js";
@@ -96,7 +96,21 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     next();
   } catch (err: any) {
     logger.error("[AUTH] Authentication failed:", err?.message || err);
-    return next(new AuthenticationError(err?.message || "Authentication failed"));
+
+    // If it's our own AuthenticationError, pass through as-is
+    if (err instanceof AuthenticationError) {
+      return next(err);
+    }
+
+    // For infrastructure/DB/Redis issues, surface a 503 so clients don't log the user out
+    const infraError = new StandardError(
+      "Authentication service temporarily unavailable",
+      "AUTH_BACKEND_UNAVAILABLE",
+      "internal",
+      503,
+      { cause: err?.message || err }
+    );
+    return next(infraError);
   }
 };
 

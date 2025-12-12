@@ -105,18 +105,23 @@ export const getSession = async (req: Request, res: Response) => {
       rememberMe: Boolean(session.rememberMe),
     };
 
-    // CRITICAL FIX: Update lastActivity to prevent inactivity timeout
-    // Note: touchSession() updates both DB and Redis cache
-    try {
-      await touchSession(String(sid), userData.role);
-      logger.debug(`[SESSION] Activity updated successfully: ${sid}`);
-    } catch (error: any) {
-      // Log but don't fail - session is still valid in DB
-      logger.error("[SESSION] Failed to update session activity", {
-        sid,
-        userId: userData.id,
-        error: error?.message,
-      });
+    // Light-touch slide: only write when idle >5 minutes to reduce churn from polling
+    const shouldSlide =
+      typeof session.lastActivity === "number"
+        ? Date.now() - session.lastActivity >= 5 * 60 * 1000
+        : Date.now() - new Date(session.lastActivity as any).getTime() >= 5 * 60 * 1000;
+    if (shouldSlide) {
+      try {
+        await touchSession(String(sid), userData.role);
+        logger.debug(`[SESSION] Activity updated successfully: ${sid}`);
+      } catch (error: any) {
+        // Log but don't fail - session is still valid in DB
+        logger.error("[SESSION] Failed to update session activity", {
+          sid,
+          userId: userData.id,
+          error: error?.message,
+        });
+      }
     }
 
     // CRITICAL FIX: Set cookie Max-Age to match ABSOLUTE timeout
@@ -182,9 +187,13 @@ export const validateSession = async (req: Request, res: Response) => {
       return sendSuccess(res, { valid: false, reason: "Session inactive timeout exceeded" });
     }
 
-    // CRITICAL FIX: Update lastActivity
+    // CRITICAL FIX: Update lastActivity with throttle to reduce churn
     const user = await User.findByPk(session.userId);
-    if (user) {
+    const shouldSlide =
+      typeof session.lastActivity === "number"
+        ? Date.now() - session.lastActivity >= 5 * 60 * 1000
+        : Date.now() - new Date(session.lastActivity as any).getTime() >= 5 * 60 * 1000;
+    if (user && shouldSlide) {
       try {
         await touchSession(String(sid), user.role);
         logger.debug(`[SESSION] Session validated and activity updated: ${sid}`);

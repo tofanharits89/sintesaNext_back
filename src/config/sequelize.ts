@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "fs";
+import { dirname, join, isAbsolute } from "path";
+import { fileURLToPath } from "url";
 import { Sequelize } from "sequelize";
 import logger from "./logger.js";
 import { config } from "./index.js";
@@ -9,6 +12,48 @@ import {
   parsePort,
 } from "./databaseConnections.js";
 import { QueryTypes } from "sequelize";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const DEFAULT_CA_FILES = [
+  "root_sintesa_kemenkeu_go_id.crt",
+  "intermediate_sintesa_kemenkeu_go_id.crt",
+];
+
+const resolveCaFiles = (): Buffer[] => {
+  const envCaFiles = (process.env.DB_SSL_CA || "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => (isAbsolute(p) ? p : join(process.cwd(), p)));
+
+  const defaultCaFiles = DEFAULT_CA_FILES.map((file) => join(__dirname, "..", "..", "ssl", file));
+
+  return [...envCaFiles, ...defaultCaFiles]
+    .filter((p, idx, arr) => arr.indexOf(p) === idx) // dedupe
+    .filter((p) => existsSync(p))
+    .map((p) => readFileSync(p));
+};
+
+const buildDbSslOptions = () => {
+  const shouldUseSSL =
+    process.env.DB_SSL === "true" ||
+    (process.env.DB_SSL !== "false" && process.env.NODE_ENV === "production");
+
+  if (!shouldUseSSL) return false;
+
+  const ca = resolveCaFiles();
+  const sslConfig: any = { rejectUnauthorized: true };
+
+  if (ca.length > 0) {
+    sslConfig.ca = ca;
+  } else {
+    logger.warn("DB_SSL enabled but no CA bundle found; relying on system trust store");
+  }
+
+  return sslConfig;
+};
 
 // Create Sequelize instance
 let sequelize: Sequelize;
@@ -39,6 +84,7 @@ if (process.env.NODE_ENV === "test") {
       tcp_keepalives_interval: 30,
       tcp_keepalives_count: 3,
       // SSL configuration (check DB_SSL env var or default to production setting)
+<<<<<<< HEAD
       ssl:
         process.env.DB_SSL === "true"
           ? { rejectUnauthorized: false }
@@ -47,6 +93,9 @@ if (process.env.NODE_ENV === "test") {
             : process.env.NODE_ENV === "production"
               ? { rejectUnauthorized: false }
               : false,
+=======
+      ssl: buildDbSslOptions(),
+>>>>>>> 0f517424f9f4d936789853c80950c1d14ac1c74c
     },
   };
 
