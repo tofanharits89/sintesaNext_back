@@ -147,12 +147,12 @@ function joinUserRooms(socket: AuthenticatedSocket, user: any) {
   socket.join(`user:${user.id}`);
   socket.join(`role:${user.role}`);
 
-  if (user.kd_kanwil) {
-    socket.join(`kanwil:${user.kanwil}`);
+  if (user.kdkanwil) {
+    socket.join(`kanwil:${user.kdkanwil}`);
   }
 
-  if (user.kd_kppn) {
-    socket.join(`kppn:${user.kppn}`);
+  if (user.kdkppn) {
+    socket.join(`kppn:${user.kdkppn}`);
   }
 }
 

@@ -26,13 +26,13 @@ export const getAllUsers = async (req: Request, res: Response) => {
     let where: any = {};
 
     // If user is kanwil_djpb, only show users from same kanwil
-    if ((req as any).user.role === "kanwil_djpb" && (req as any).user.kd_kanwil) {
-      where.kd_kanwil = (req as any).user.kd_kanwil;
+    if ((req as any).user.role === "kanwil_djpb" && (req as any).user.kdkanwil) {
+      where.kdkanwil = (req as any).user.kdkanwil;
     }
 
     // If user is kppn, only show users from same kppn
-    if ((req as any).user.role === "kppn" && (req as any).user.kd_kppn) {
-      where.kd_kppn = (req as any).user.kd_kppn;
+    if ((req as any).user.role === "kppn" && (req as any).user.kdkppn) {
+      where.kdkppn = (req as any).user.kdkppn;
     }
 
     const users = await (User as any).findAll({
@@ -167,12 +167,12 @@ export const createUser = async (req: Request, res: Response) => {
       status,
     };
 
-    // Add optional fields if provided (using snake_case for database)
+    // Add optional fields if provided (using camelCase for database)
     if (limitKodeBA) userData.limit_kode_ba = limitKodeBA;
-    if (kdkanwil) userData.kd_kanwil = kdkanwil;
-    if (nmkanwil) userData.nm_kanwil = nmkanwil;
-    if (kdkppn) userData.kd_kppn = kdkppn;
-    if (nmkppn) userData.nm_kppn = nmkppn;
+    if (kdkanwil) userData.kdkanwil = kdkanwil;
+    if (nmkanwil) userData.nmkanwil = nmkanwil;
+    if (kdkppn) userData.kdkppn = kdkppn;
+    if (nmkppn) userData.nmkppn = nmkppn;
 
     // Create user
     const newUser = await (User as any).create(userData);

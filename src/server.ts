@@ -192,6 +192,7 @@ const initializeApp = async () => {
       logger.warn("⚠️  Monev2025 database connection failed - dashboard features may not work");
     }
 
+<<<<<<< HEAD
     // Test Nadine database connection
     const isNadineConnected = await testNadineConnection();
     if (!isNadineConnected) {
@@ -204,6 +205,11 @@ const initializeApp = async () => {
     if (!syncResult) {
       logger.info("Database sync skipped (likely read-only or already synced). Continuing...");
     }
+=======
+    // Database schema is managed via migrations - no auto-sync on startup
+    // const syncResult = await syncDatabase(false);
+    logger.info("Database schema sync skipped (managed via migrations).");
+>>>>>>> 0f517424f9f4d936789853c80950c1d14ac1c74c
 
     // Sync Nadine database
     const syncNadineResult = await syncNadineDatabase(false);

@@ -34,12 +34,8 @@ export interface QueryResult {
 export interface User {
   id: string;
   role: string;
-  kd_kanwil?: string;
   kdkanwil?: string;
-  kdKanwil?: string;
-  kd_kppn?: string;
   kdkppn?: string;
-  kdKppn?: string;
 }
 
 export interface ConversionInfo {
