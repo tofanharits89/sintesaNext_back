@@ -15,7 +15,7 @@ const router = express.Router();
 
 // Ensure WhatsApp client starts (async initialization with error handling)
 initWhatsAppClient().catch((err) => {
-  console.error('[WhatsApp Routes] Failed to initialize WhatsApp client:', err);
+  console.error("[WhatsApp Routes] Failed to initialize WhatsApp client:", err);
 });
 
 // Protect all WhatsApp routes
@@ -52,15 +52,15 @@ async function executeSecureQuery(rawSql: string, maxRows = 50000, userId?: stri
   try {
     return await SecureQueryService.executeSecureQuery(sequelize, rawSql, {
       limit: maxRows,
-      timeout: 30000 // 30 seconds
+      timeout: 30000, // 30 seconds
     });
   } catch (error) {
     // Log security-relevant errors
-    console.error('Secure query execution failed:', {
-      query: rawSql.substring(0, 100) + '...', // Log only first 100 chars
-      error: error instanceof Error ? error.message : 'Unknown error',
+    console.error("Secure query execution failed:", {
+      query: rawSql.substring(0, 100) + "...", // Log only first 100 chars
+      error: error instanceof Error ? error.message : "Unknown error",
       userId,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
     throw error;
   }
@@ -71,7 +71,7 @@ router.post("/send", async (req: any, res: any) => {
   try {
     const { encryptedQuery, fileType = "csv", phone, reportParams, caption } = req.body || {};
 
-// Input validation
+    // Input validation
     if (!encryptedQuery) {
       throw new ValidationError("encryptedQuery is required", "encryptedQuery");
     }
@@ -84,7 +84,7 @@ router.post("/send", async (req: any, res: any) => {
     try {
       const decoded = Buffer.from(String(encryptedQuery), "base64").toString("utf8");
       rawSql = decodeURIComponent(decoded);
-} catch {
+    } catch {
       throw new ValidationError("Invalid encryptedQuery format", "encryptedQuery");
     }
 
@@ -93,23 +93,33 @@ router.post("/send", async (req: any, res: any) => {
       throw new ValidationError("Query cannot be empty", "rawSql");
     }
 
-    if (rawSql.length > 10000) { // Reasonable limit for query length
+    if (rawSql.length > 10000) {
+      // Reasonable limit for query length
       throw new ValidationError("Query too long", "rawSql");
     }
 
     // Execute query with secure validation
-    const { data, columns, rowCount } = await executeSecureQuery(rawSql, 50000, (req as any).user?.id);
+    const { data, columns, rowCount } = await executeSecureQuery(
+      rawSql,
+      50000,
+      (req as any).user?.id,
+    );
 
     // Validate results
     if (!data || !Array.isArray(data)) {
-      throw new StandardError("Invalid query result format", "INVALID_RESULT_FORMAT", "internal", 500);
+      throw new StandardError(
+        "Invalid query result format",
+        "INVALID_RESULT_FORMAT",
+        "internal",
+        500,
+      );
     }
 
     // Build buffer based on fileType
     let buffer: Buffer, mime: string, filename: string;
     if (fileType === "csv") {
       const csv = toCsv(data, columns);
-if (csv.length === 0) {
+      if (csv.length === 0) {
         throw new ValidationError("No data to export", "data");
       }
       buffer = Buffer.from(csv, "utf8");
@@ -124,24 +134,27 @@ if (csv.length === 0) {
       buffer = Buffer.from(xlsxBuffer);
       mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       filename = `inquiry_${reportParams?.tipeLaporan || "data"}_${reportParams?.tahun || ""}_${Date.now()}.xlsx`;
-} else {
+    } else {
       throw new ValidationError("Unsupported fileType. Use 'csv' or 'excel'", "fileType");
     }
 
     // Validate buffer size
-if (buffer.length > 50 * 1024 * 1024) { // 50MB limit
+    if (buffer.length > 50 * 1024 * 1024) {
+      // 50MB limit
       throw new ValidationError("Result too large to send via WhatsApp", "data");
     }
 
-    const capText = caption || `Inquiry Data Belanja (${reportParams?.tahun || ""} • ${reportParams?.tipeLaporan || ""})`;
+    const capText =
+      caption ||
+      `Inquiry Data Belanja (${reportParams?.tahun || ""} • ${reportParams?.tipeLaporan || ""})`;
 
     // Log the operation for audit
-    console.log('WhatsApp query export initiated:', {
+    console.log("WhatsApp query export initiated:", {
       userId: (req as any).user?.id,
-      phone: phone.replace(/[\s-]/g, '').slice(-4), // Log last 4 digits only
+      phone: phone.replace(/[\s-]/g, "").slice(-4), // Log last 4 digits only
       rowCount,
       fileType,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
 
     const sendResult = await sendBufferAsMedia({
@@ -158,20 +171,19 @@ if (buffer.length > 50 * 1024 * 1024) { // 50MB limit
         ...sendResult,
         rowCount,
         columns: columns.length,
-        filename
-      }
+        filename,
+      },
     });
-
   } catch (err: any) {
     // Log error with security context
-    console.error('WhatsApp send failed:', {
+    console.error("WhatsApp send failed:", {
       error: err.message,
       userId: (req as any).user?.id,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
 
-// Don't expose internal error details to client
-    if (err.message.includes('validation failed') || err.message.includes('not allowed')) {
+    // Don't expose internal error details to client
+    if (err.message.includes("validation failed") || err.message.includes("not allowed")) {
       throw new ValidationError("Invalid query");
     }
 
@@ -184,7 +196,7 @@ router.post("/validate", async (req: any, res: any) => {
   try {
     const { encryptedQuery } = req.body || {};
 
-if (!encryptedQuery) {
+    if (!encryptedQuery) {
       throw new ValidationError("encryptedQuery is required", "encryptedQuery");
     }
 
@@ -205,10 +217,9 @@ if (!encryptedQuery) {
       data: {
         isValid: validation.isValid,
         error: validation.error,
-        warnings: validation.warnings || []
-      }
+        warnings: validation.warnings || [],
+      },
     });
-
   } catch (err: any) {
     throw new StandardError("Validation failed", "VALIDATION_ERROR", "validation", 500);
   }

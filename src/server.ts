@@ -20,6 +20,7 @@ import { config } from "./config/index.js";
 import { createApp } from "./app.js";
 import sequelize, { testMainConnection, syncDatabase } from "./config/sequelize.js";
 import { testConnectionMonev2025 } from "./config/sequelizeMonev.js";
+import { testNadineConnection, syncNadineDatabase } from "./config/sequelize.js";
 
 // Import utilities
 import { initializeTestUsers } from "./utils/initDatabase.js";
@@ -48,7 +49,12 @@ const app = createApp(
     if (trustProxyValue) {
       if (trustProxyValue === "true") {
         // In production, use subnet-based trust for better security
-        app.set("trust proxy", process.env.NODE_ENV === "production" ? "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1" : true);
+        app.set(
+          "trust proxy",
+          process.env.NODE_ENV === "production"
+            ? "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1"
+            : true,
+        );
       } else {
         // Use numeric value to trust specific number of proxies
         app.set("trust proxy", parseInt(trustProxyValue, 10) || 1);
@@ -70,7 +76,8 @@ const app = createApp(
         data: {
           id: 1,
           name: "Static Test Item",
-          description: "This endpoint always returns the same data to test ETag-based conditional requests",
+          description:
+            "This endpoint always returns the same data to test ETag-based conditional requests",
           version: "1.0.0",
           created: "2025-01-08T10:00:00.000Z",
         },
@@ -113,14 +120,14 @@ const baseOrigins = [
 
 // Allow private network access if enabled (for office/internal deployments)
 const allowPrivateNetwork = process.env.CORS_ALLOW_PRIVATE_NETWORK === "true";
-const allowedOrigins = allowPrivateNetwork 
+const allowedOrigins = allowPrivateNetwork
   ? (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
       // Allow requests with no origin
       if (!origin) return callback(null, true);
-      
+
       // Allow all origins from baseOrigins
       if (baseOrigins.includes(origin)) return callback(null, true);
-      
+
       // Allow private network IPs (10.x.x.x, 172.16-31.x.x, 192.168.x.x)
       try {
         const url = new URL(origin);
@@ -130,7 +137,7 @@ const allowedOrigins = allowPrivateNetwork
           /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/,
           /^192\.168\.\d{1,3}\.\d{1,3}$/,
         ];
-        const isPrivate = privateRanges.some(range => range.test(hostname));
+        const isPrivate = privateRanges.some((range) => range.test(hostname));
         callback(null, isPrivate);
       } catch {
         callback(null, false);
@@ -185,9 +192,21 @@ const initializeApp = async () => {
       logger.warn("⚠️  Monev2025 database connection failed - dashboard features may not work");
     }
 
+    // Test Nadine database connection
+    const isNadineConnected = await testNadineConnection();
+    if (!isNadineConnected) {
+      logger.warn("⚠️  Nadine database connection failed - Nadine features may not work");
+    }
+
     // Database schema is managed via migrations - no auto-sync on startup
     // const syncResult = await syncDatabase(false);
     logger.info("Database schema sync skipped (managed via migrations).");
+
+    // Sync Nadine database
+    const syncNadineResult = await syncNadineDatabase(false);
+    if (!syncNadineResult) {
+      logger.info("Nadine Database sync skipped. Continuing...");
+    }
 
     // Initialize test users
     await initializeTestUsers();
@@ -254,17 +273,17 @@ const initializeApp = async () => {
 
     // Start server with error handling
     // Bind to 0.0.0.0 to accept connections from outside the container
-    server.on('error', (error: any) => {
+    server.on("error", (error: any) => {
       logger.error(`Server error: ${error.message}`, { error: error.stack, code: error.code });
-      if (error.code === 'EADDRINUSE') {
+      if (error.code === "EADDRINUSE") {
         logger.error(`Port ${serverPort} is already in use`);
       }
       process.exit(1);
     });
-    
-    server.on('listening', () => {
+
+    server.on("listening", () => {
       // Condensed startup summary to avoid noisy logs/PII
-      logger.info('Server ready', {
+      logger.info("Server ready", {
         port: serverPort,
         apiPrefix: API_PREFIX,
         env: NODE_ENV,
@@ -276,13 +295,15 @@ const initializeApp = async () => {
       }
 
       // Optional: show test accounts only when explicitly enabled
-      if (NODE_ENV === 'development' && process.env.LOG_TEST_ACCOUNTS === 'true') {
-        logger.debug('Test accounts available: superadmin, coadmin, kantorpusat, kanwil, kppn, user');
+      if (NODE_ENV === "development" && process.env.LOG_TEST_ACCOUNTS === "true") {
+        logger.debug(
+          "Test accounts available: superadmin, coadmin, kantorpusat, kanwil, kppn, user",
+        );
       }
     });
-    
+
     // Start listening
-    server.listen(serverPort, '0.0.0.0');
+    server.listen(serverPort, "0.0.0.0");
     logger.info(`Attempting to bind server to 0.0.0.0:${serverPort}...`);
   } catch (error: any) {
     logger.error(`Failed to initialize application: ${error.message}`);
@@ -301,7 +322,9 @@ process.on("SIGTERM", () => {
   logger.info("SIGTERM signal received: closing HTTP server");
   server.close(async () => {
     await sequelize.close();
-    try { io?.close?.(); } catch {}
+    try {
+      io?.close?.();
+    } catch {}
     logger.info("HTTP server and database connection closed");
     process.exit(0);
   });
@@ -311,7 +334,9 @@ process.on("SIGINT", () => {
   logger.info("SIGINT signal received: closing HTTP server");
   server.close(async () => {
     await sequelize.close();
-    try { io?.close?.(); } catch {}
+    try {
+      io?.close?.();
+    } catch {}
     logger.info("HTTP server and database connection closed");
     process.exit(0);
   });

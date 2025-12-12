@@ -1,4 +1,10 @@
-import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from "sequelize";
+import {
+  DataTypes,
+  Model,
+  InferAttributes,
+  InferCreationAttributes,
+  CreationOptional,
+} from "sequelize";
 import sequelize from "../config/sequelize.js";
 import { hashPassword } from "../utils/password.js";
 
@@ -124,13 +130,22 @@ const User = sequelize.define<UserModel>(
     hooks: {
       beforeCreate: async (user: UserModel) => {
         // Only hash if password is not already hashed
-        if (user.password && !user.password.startsWith("$2a$") && !user.password.startsWith("$2b$")) {
+        if (
+          user.password &&
+          !user.password.startsWith("$2a$") &&
+          !user.password.startsWith("$2b$")
+        ) {
           user.password = await hashPassword(user.password);
         }
       },
       beforeUpdate: async (user: UserModel) => {
         // Only hash if password has changed and is not already hashed
-        if (user.changed("password") && user.password && !user.password.startsWith("$2a$") && !user.password.startsWith("$2b$")) {
+        if (
+          user.changed("password") &&
+          user.password &&
+          !user.password.startsWith("$2a$") &&
+          !user.password.startsWith("$2b$")
+        ) {
           user.password = await hashPassword(user.password);
         }
       },

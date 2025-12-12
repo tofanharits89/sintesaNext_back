@@ -11,6 +11,7 @@ import {
   DATABASE_PATTERNS,
   parsePort,
 } from "./databaseConnections.js";
+import { QueryTypes } from "sequelize";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -95,7 +96,7 @@ export const testMainConnection = async (): Promise<boolean> => {
   return await testConnection(
     sequelize,
     "PostgreSQL",
-    `${process.env.DB_NAME || config.database.name} at ${process.env.DB_HOST || config.database.host}:${process.env.DB_PORT || config.database.port}`
+    `${process.env.DB_NAME || config.database.name} at ${process.env.DB_HOST || config.database.host}:${process.env.DB_PORT || config.database.port}`,
   );
 };
 
@@ -128,5 +129,92 @@ export const syncDatabase = async (force = false): Promise<boolean> => {
 
 // Export connection health check for use in routes/middleware
 export { mainDbHealthCheck };
+
+// ============================================================================
+// NADINE DATABASE CONNECTION (Separate instance)
+// ============================================================================
+
+let sequelizeNadine: Sequelize;
+
+if (process.env.NODE_ENV === "test") {
+  sequelizeNadine = new Sequelize({
+    dialect: "sqlite",
+    storage: ":memory:",
+    logging: false,
+    define: DATABASE_PATTERNS.DEFINE_OPTIONS,
+  });
+} else {
+  const nadineDbConfig = {
+    name: process.env.NADINE_DB_NAME || "data_nadine",
+    username: process.env.NADINE_DB_USER || config.database.username!,
+    password: process.env.NADINE_DB_PASSWORD || config.database.password!,
+    host: process.env.NADINE_DB_HOST || config.database.host,
+    port: parsePort(process.env.NADINE_DB_PORT, config.database.port),
+    dialect: "postgres",
+    pool: DATABASE_PATTERNS.DEFAULT_POOL,
+    dialectOptions: {
+      connectTimeout: DATABASE_PATTERNS.CONNECTION_TIMEOUT,
+      tcp_keepalives_idle: 600,
+      tcp_keepalives_interval: 30,
+      tcp_keepalives_count: 3,
+      ssl:
+        process.env.DB_SSL === "true"
+          ? { rejectUnauthorized: false }
+          : process.env.DB_SSL === "false"
+            ? false
+            : process.env.NODE_ENV === "production"
+              ? { rejectUnauthorized: false }
+              : false,
+    },
+  };
+
+  sequelizeNadine = createSequelizeConnection(nadineDbConfig);
+}
+
+// Test Nadine database connection
+export const testNadineConnection = async (): Promise<boolean> => {
+  return await testConnection(
+    sequelizeNadine,
+    "PostgreSQL (Nadine)",
+    `${process.env.NADINE_DB_NAME || "data_nadine"} at ${process.env.NADINE_DB_HOST || config.database.host}:${process.env.NADINE_DB_PORT || config.database.port}`,
+  );
+};
+
+// Create health check instance for Nadine database
+const nadineDbHealthCheck = createHealthCheck(sequelizeNadine, "Nadine");
+
+// Sync Nadine database
+export const syncNadineDatabase = async (force = false): Promise<boolean> => {
+  try {
+    const isHealthy = await nadineDbHealthCheck.ensureHealthy();
+    if (!isHealthy) {
+      return false;
+    }
+
+    // Import Nadine models to ensure they are registered with sequelizeNadine
+    const { default: TokenNadine } = await import("../models/Token-nadine.js");
+    const { default: SettingNadine } = await import("../models/Setting-nadine.js");
+
+    // Skip sync for Nadine DB - tables already exist in production and may have data incompatible with model constraints
+    logger.info("ℹ️ Nadine Database sync skipped (using existing schema)");
+
+    // Debug schema: list columns in tokens table
+    try {
+      const cols: any[] = (await sequelizeNadine.query(
+        `SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tokens' ORDER BY ordinal_position`,
+        { type: QueryTypes.SELECT },
+      )) as any[];
+      logger.debug("Nadine tokens table columns:", cols);
+    } catch (e) {
+      logger.debug("Failed to list Nadine tokens table columns:", { error: (e as Error).message });
+    }
+    return true;
+  } catch (error: any) {
+    logger.error(`❌ Failed to check Nadine database: ${error.message}`);
+    return false;
+  }
+};
+
+export { nadineDbHealthCheck, sequelizeNadine };
 
 export default sequelize;

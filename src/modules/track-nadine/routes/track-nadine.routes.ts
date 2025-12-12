@@ -1,0 +1,84 @@
+import express from "express";
+import type { Request, Response } from "express";
+import { authenticate } from "../../../middleware/auth.js";
+import { getApi, getApiKonsep } from "../controllers/getApi.js";
+import { notaDetail } from "../controllers/notaDetail.js";
+import { updateToken } from "../controllers/cektoken.js";
+
+const router = express.Router();
+
+/**
+ * GET /api/disposisi
+ * Query params: limit, offset, search
+ */
+router.get("/disposisi", authenticate, async (req: Request, res: Response) => {
+  try {
+    const { limit, offset = 0, search } = req.query as any;
+    const payload = {
+      limit: limit ? parseInt(String(limit)) : undefined,
+      offset: offset ? parseInt(String(offset)) : 0,
+      keyword: search ? String(search) : undefined,
+    };
+    const io = req.app.get("io");
+    const data = await getApi(payload, io);
+    return res.json({ success: true, data });
+  } catch (error: any) {
+    return res
+      .status(500)
+      .json({ success: false, message: error?.message || "Failed to fetch disposisi" });
+  }
+});
+
+/**
+ * GET /api/disposisi/detail/:id/:token
+ */
+router.get("/disposisi/detail/:id/:token", authenticate, async (req: Request, res: Response) => {
+  try {
+    const { id, token } = req.params;
+    const io = req.app.get("io");
+    const data = await notaDetail(id, io, token);
+    return res.json({ success: true, id, data });
+  } catch (error: any) {
+    return res
+      .status(500)
+      .json({ success: false, message: error?.message || "Failed to fetch detail" });
+  }
+});
+
+/**
+ * GET /update/token
+ */
+router.get("/update/token", authenticate, async (req: Request, res: Response) => {
+  try {
+    const data = await updateToken();
+    return res.json({ statustoken: true, data });
+  } catch (error: any) {
+    return res
+      .status(500)
+      .json({ success: false, message: error?.message || "Failed to update token" });
+  }
+});
+
+/**
+ * GET /api/keluar
+ * Query params: limit, offset, general
+ */
+router.get("/keluar", authenticate, async (req: Request, res: Response) => {
+  try {
+    const { limit, offset = 0, general } = req.query as any;
+    const payload = {
+      limit: limit ? parseInt(String(limit)) : undefined,
+      offset: offset ? parseInt(String(offset)) : 0,
+      general: general ? String(general) : undefined,
+    };
+    const io = req.app.get("io");
+    const data = await getApiKonsep(payload, io);
+    return res.json({ success: true, data });
+  } catch (error: any) {
+    return res
+      .status(500)
+      .json({ success: false, message: error?.message || "Failed to fetch konsep" });
+  }
+});
+
+export default router;
