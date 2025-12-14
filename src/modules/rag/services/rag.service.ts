@@ -36,7 +36,7 @@ const DEFAULT_TIMEOUT_MS = Number(process.env.RAG_SERVICE_TIMEOUT_MS || 180_000)
  */
 export async function callRagService(payload: RagChatRequest): Promise<RagChatResponse> {
   const baseUrl = (process.env.RAG_SERVICE_URL || "http://localhost:8005").replace(/\/$/, "");
-  const url = `${baseUrl}/v1/chat`;
+  const url = `${baseUrl}/v1/agent/chat`;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
