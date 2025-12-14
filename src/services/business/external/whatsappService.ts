@@ -61,8 +61,35 @@ let initTimeoutTimer: NodeJS.Timeout | null = null;
  * Validate Puppeteer can launch a browser
  * @returns Promise<boolean> True if Puppeteer can launch browser
  */
+function resolveChromeExecutable(): string | undefined {
+  const envPath = process.env.PUPPETEER_EXECUTABLE_PATH;
+  if (envPath && fs.existsSync(envPath)) {
+    return envPath;
+  }
+
+  const candidates = [
+    path.join(process.env["PROGRAMFILES"] || "", "Google", "Chrome", "Application", "chrome.exe"),
+    path.join(
+      process.env["PROGRAMFILES(X86)"] || "",
+      "Google",
+      "Chrome",
+      "Application",
+      "chrome.exe",
+    ),
+  ];
+
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+}
+
 async function validatePuppeteer(): Promise<boolean> {
   try {
+    const executablePath = resolveChromeExecutable();
     const browser = await puppeteer.launch({
       headless: true,
       args: [
@@ -83,8 +110,7 @@ async function validatePuppeteer(): Promise<boolean> {
       ],
       timeout: 60000,
       ignoreDefaultArgs: ["--disable-extensions"],
-      // Use system Chrome installation
-      executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      ...(executablePath ? { executablePath } : {}),
     });
 
     await browser.close();
@@ -182,6 +208,7 @@ function buildClient(): any {
     ],
   };
 
+  const executablePath = resolveChromeExecutable();
   const c = new Client({
     authStrategy: new LocalAuth({
       dataPath: config.dataPath,
@@ -193,8 +220,7 @@ function buildClient(): any {
       timeout: 60000,
       ignoreDefaultArgs: ["--disable-extensions"], // Fix for Windows
       slowMo: 100,
-      // Use system Chrome installation
-      executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      ...(executablePath ? { executablePath } : {}),
     },
   });
 
@@ -308,6 +334,7 @@ export async function initWhatsAppClient(): Promise<any> {
       initTimeoutTimer = null;
     }
 
+    await cleanupPuppeteerProfiles();
     throw new Error(`WhatsApp client initialization failed: ${err?.message || "Unknown error"}`);
   }
 }
@@ -368,6 +395,26 @@ async function waitUntilReady(
     await new Promise((r) => setTimeout(r, intervalMs));
   }
   return ready;
+}
+
+async function cleanupPuppeteerProfiles(): Promise<void> {
+  try {
+    const tmpDir = os.tmpdir();
+    const entries = await fs.promises.readdir(tmpDir, { withFileTypes: true });
+    const prefix = "puppeteer_dev_chrome_profile-";
+
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+        .map((entry) =>
+          fs.promises.rm(path.join(tmpDir, entry.name), { recursive: true, force: true }),
+        ),
+    );
+  } catch (error: any) {
+    logger.debug("[WhatsApp] Failed to cleanup Puppeteer temp profiles", {
+      error: error?.message || error?.toString(),
+    });
+  }
 }
 
 /**
