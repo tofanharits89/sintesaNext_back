@@ -1,0 +1,940 @@
+import { Request, Response } from "express";
+import sequelize from "../../../config/sequelize.js";
+import { QueryTypes } from "sequelize";
+import Dispensasi from "../../../models/Dispensasi.js";
+import Kontrak from "../../../models/Kontrak.js";
+import Tup from "../../../models/Tup.js";
+import Lampiran from "../../../models/Lampiran.js";
+import LampiranKontrak from "../../../models/Lampiran-kontrak.js";
+import LampiranTup from "../../../models/Lampiran-tup.js";
+import Satker from "../../../models/Carisatker.js";
+import Satker2 from "../../../models/Carisatker.js";
+import moment from "moment-timezone";
+import multer from "multer";
+import fs from "fs";
+import path from "path";
+import type { Server as SocketIOServer } from "socket.io";
+
+// Helper to decode encrypted/base64 query from frontend
+function decodeQueryParam(q = ""): string {
+  try {
+    const decodedUri = decodeURIComponent(q);
+    const maybeBase64 = decodedUri.replace(/\s+/g, "");
+    return Buffer.from(maybeBase64, "base64").toString("utf8");
+  } catch (e) {
+    return q;
+  }
+}
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const jenis = (req.body as any).jenis;
+    if (jenis === "01") cb(null, "./public/Setuju_dispen/SPM/BIASA");
+    else if (jenis === "03") cb(null, "./public/Setuju_dispen/SPM/RPATA");
+    else if (jenis === "02") cb(null, "./public/Setuju_dispen/Kontrak");
+    else if (jenis === "04") cb(null, "./public/Setuju_dispen/TUP");
+    else cb(new Error("Jenis file tidak valid"), "");
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    cb(null, `${file.fieldname}-${Date.now()}${ext}`);
+  },
+});
+
+const upload = multer({ storage });
+
+export const tayangDispensasi = async (req: Request, res: Response) => {
+  const queryParams = req.query.queryParams as string;
+  const limit = parseInt((req.query.limit as string) || "50", 10);
+  const page = parseInt((req.query.page as string) || "0", 10);
+  const offset = page * limit;
+  const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
+
+  try {
+    const resultsQuery = `${decryptedData}  LIMIT ${limit} OFFSET ${offset}`;
+    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+
+    const [results, totalCountResult] = await Promise.all([
+      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
+      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+    ]);
+
+    const totalCount =
+      (totalCountResult as any)[0]?.totalcount || (totalCountResult as any)[0]?.totalCount || 0;
+
+    res.json({
+      result: results,
+      page,
+      limit,
+      totalPages: Math.ceil(totalCount / limit),
+      totalRows: totalCount,
+    });
+
+    const clientIP =
+      (req.headers["x-forwarded-for"] as string) || req.ip || req.connection?.remoteAddress || "";
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit(
+      "running_querys",
+      `dispensasi, IP: ${clientIP} username: ${req.query.user} data : ${JSON.stringify(results).slice(0, 150)}`,
+    );
+  } catch (error: any) {
+    console.error(error);
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("error_querys", `tayang dispensasi ${error}`);
+    return res.status(500).json({ error: error?.message || "Server error" });
+  }
+};
+
+export const tayangKontrak = async (req: Request, res: Response) => {
+  const queryParams = req.query.queryParams as string;
+  const limit = parseInt((req.query.limit as string) || "50", 10);
+  const page = parseInt((req.query.page as string) || "0", 10);
+  const offset = page * limit;
+  const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
+
+  try {
+    const resultsQuery = `${decryptedData}  LIMIT ${limit} OFFSET ${offset}`;
+    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+
+    const [results, totalCountResult] = await Promise.all([
+      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
+      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+    ]);
+
+    const totalCount =
+      (totalCountResult as any)[0]?.totalcount || (totalCountResult as any)[0]?.totalCount || 0;
+
+    res.json({
+      result: results,
+      page,
+      limit,
+      totalPages: Math.ceil(totalCount / limit),
+      totalRows: totalCount,
+    });
+
+    const clientIP =
+      (req.headers["x-forwarded-for"] as string) || req.ip || req.connection?.remoteAddress || "";
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit(
+      "running_querys",
+      `kontrak, IP: ${clientIP} username: ${req.query.user} data : ${JSON.stringify(results).slice(0, 150)}`,
+    );
+  } catch (error: any) {
+    console.error(error);
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("error_querys", `tayang dispensasi_kontrak ${error}`);
+    return res.status(500).json({ error: error?.message || "Server error" });
+  }
+};
+
+export const tayangTup = async (req: Request, res: Response) => {
+  const queryParams = req.query.queryParams as string;
+  const limit = parseInt((req.query.limit as string) || "50", 10);
+  const page = parseInt((req.query.page as string) || "0", 10);
+  const offset = page * limit;
+  const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
+
+  try {
+    const resultsQuery = `${decryptedData}  LIMIT ${limit} OFFSET ${offset}`;
+    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+
+    const [results, totalCountResult] = await Promise.all([
+      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
+      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+    ]);
+
+    const totalCount =
+      (totalCountResult as any)[0]?.totalcount || (totalCountResult as any)[0]?.totalCount || 0;
+
+    res.json({
+      result: results,
+      page,
+      limit,
+      totalPages: Math.ceil(totalCount / limit),
+      totalRows: totalCount,
+    });
+
+    const clientIP =
+      (req.headers["x-forwarded-for"] as string) || req.ip || req.connection?.remoteAddress || "";
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit(
+      "running_querys",
+      `tup, IP: ${clientIP} username: ${req.query.user} data : ${JSON.stringify(results).slice(0, 150)}`,
+    );
+  } catch (error: any) {
+    console.error(error);
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("error_querys", `tayang dispensasi_tup ${error}`);
+    return res.status(500).json({ error: error?.message || "Server error" });
+  }
+};
+
+export const SimpanDispensasi = (req: Request, res: Response) => {
+  upload.single("file")(req as any, res as any, async (err: any) => {
+    if (err) return res.status(422).json({ msg: "Invalid File" });
+    if (!req.file) return res.status(400).json({ msg: "No File Uploaded" });
+
+    try {
+      const {
+        tahun,
+        tanggalPermohonan,
+        nomorPermohonan,
+        dispen,
+        satker,
+        alasan,
+        alasan2,
+        tanggalPersetujuan,
+        nomorPersetujuan,
+        jenis,
+      } = req.body as any;
+
+      const file = req.file as Express.Multer.File;
+      const fileSize = file.size;
+      const ext = path.extname(file.originalname);
+      const fileName = file.filename;
+      const allowedType = [".pdf"];
+
+      if (!allowedType.includes(ext.toLowerCase()))
+        return res.status(422).json({ error: "Invalid File" });
+      if (fileSize > 2 * 1024 * 1024)
+        return res.status(422).json({ error: "Ukuran file melebihi 2MB" });
+
+      const dataDispen = await Dispensasi.findOne({
+        attributes: ["nopermohonan", "tgpermohonan"],
+        where: { nopermohonan: nomorPermohonan, kdsatker: satker },
+      });
+      if (dataDispen) return res.status(400).json({ error: "Nomor Permohonan Sudah Ada" });
+
+      const dataSatker = await Satker.findOne({
+        attributes: ["kddept", "kdunit", "kdlokasi", "kdkppn"],
+        where: { kdsatker: satker },
+      });
+      if (!dataSatker) return res.status(400).json({ error: "Data Satker tidak ditemukan" });
+
+      const dataSatker2 = await Satker2.findOne({
+        attributes: ["kdkanwil"],
+        where: { kdsatker: satker },
+      });
+
+      await Dispensasi.create({
+        rpata: jenis === "03" ? "TRUE" : "FL",
+        uraian: alasan2,
+        thang: tahun,
+        kddept: dataSatker.getDataValue("kddept"),
+        kdunit: dataSatker.getDataValue("kdunit"),
+        kdkppn: dataSatker.getDataValue("kdkppn"),
+        kdkanwil: dataSatker2?.getDataValue("kdkanwil"),
+        nopermohonan: nomorPermohonan,
+        nopersetujuan: nomorPersetujuan,
+        kd_dispensasi: dispen,
+        kdsatker: satker,
+        kdlokasi: dataSatker.getDataValue("kdlokasi"),
+        tgpersetujuan: tanggalPersetujuan
+          ? moment(tanggalPersetujuan).tz("Asia/Jakarta").toDate()
+          : null,
+        tgpermohonan: tanggalPermohonan
+          ? moment(tanggalPermohonan).tz("Asia/Jakarta").toDate()
+          : null,
+        file: fileName,
+      });
+
+      const io = req.app.get("io") as SocketIOServer | undefined;
+      io?.emit("running_querys", `simpan dispensasi, IP: ${req.ip} username: ${req.query.user}`);
+
+      return res.json({ message: "Data berhasil disimpan" });
+    } catch (error: any) {
+      console.error("Error Menyimpan Data Dispensasi :", error);
+      const io = req.app.get("io") as SocketIOServer | undefined;
+      io?.emit("error_querys", `simpan dispensasi ${error}`);
+      return res.status(500).json({ error: "Error Menyimpan Data Dispensasi" + error });
+    }
+  });
+};
+
+export const SimpanSPM = async (req: Request, res: Response) => {
+  try {
+    const { formRows, id, tahun } = req.body as any;
+    const dataId = await Dispensasi.findOne({ where: { id: id, thang: tahun } });
+    if (!dataId) return res.status(400).json({ error: "Data with the given ID not found" });
+
+    for (let i = 0; i < formRows.length; i++) {
+      const { nospm, tgspm, nilaispm, nobast, tglbast, status } = formRows[i];
+
+      await Lampiran.create({
+        thang: tahun,
+        id_dispensasi: id,
+        nospm,
+        cara_upload: "manual",
+        nilspm: nilaispm,
+        tgspm: tgspm ? moment(tgspm).tz("Asia/Jakarta").toDate() : null,
+        tgbast: tglbast ? moment(tglbast).tz("Asia/Jakarta").toDate() : null,
+        nobast,
+        status,
+        kdsatker: dataId.getDataValue("kdsatker"),
+        tgpermohonan: dataId.getDataValue("tgpermohonan")
+          ? moment(dataId.getDataValue("tgpermohonan")).tz("Asia/Jakarta").toDate()
+          : null,
+        nopermohonan: dataId.getDataValue("nopermohonan"),
+      });
+    }
+
+    const count = await Lampiran.count({ where: { id_dispensasi: id } });
+    await Dispensasi.update({ jmlspm: count }, { where: { id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "simpan spm [sukses]");
+    return res.json({ message: "Data saved successfully" });
+  } catch (error: any) {
+    console.error("Error saving Dispensasi data: ", error);
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("error_querys", `simpan dispensasi_spm ${error}`);
+    return res.status(500).json({ error: "Error saving Dispensasi data" });
+  }
+};
+
+export const hapusspm = async (req: Request, res: Response) => {
+  try {
+    const query = await Lampiran.findOne({ where: { id: req.params.id } });
+    if (!query) return res.status(404).json({ msg: "SPM Not Found" });
+
+    await Lampiran.destroy({ where: { id: req.params.id } });
+    const count = await Lampiran.count({ where: { id_dispensasi: req.params.id_dispensasi } });
+    await Dispensasi.update({ jmlspm: count }, { where: { id: req.params.id_dispensasi } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "hapus dispensasi spm [sukses]");
+    return res.status(200).json({ msg: "SPM Deleted Successfuly" });
+  } catch (error: any) {
+    console.error(error.message);
+    return res.status(500).json({ error: error.message });
+  }
+};
+
+export const dispspm = async (req: Request, res: Response) => {
+  try {
+    const query = await Dispensasi.findOne({ where: { id: req.params.id } });
+    if (!query) return res.status(404).json({ msg: "Dispensasi SPM Not Found" });
+
+    let baseDir = "./public/Setuju_dispen/SPM/BIASA";
+    if (query.getDataValue("rpata") === "TRUE") baseDir = "./public/Setuju_dispen/SPM/RPATA";
+
+    const filePath = path.join(baseDir, query.getDataValue("file") || "");
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+
+    await Dispensasi.destroy({ where: { id: req.params.id } });
+    await Lampiran.destroy({ where: { id_dispensasi: req.params.id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "hapus dispensasi SPM [status : Berhasil]");
+    return res.status(200).json({ msg: "Data dispensasi SPM Deleted Successfully" });
+  } catch (error: any) {
+    console.error("Error saat menghapus dispensasi:", error.message);
+    return res.status(500).json({ msg: "Terjadi kesalahan saat menghapus dispensasi" });
+  }
+};
+
+export const cariSatker = async (req: Request, res: Response) => {
+  const queryParams = req.query.queryParams as string;
+  const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
+
+  try {
+    const resultsQuery = `${decryptedData} `;
+    const [results] = await Promise.all([
+      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
+    ]);
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "cari satker ...");
+    return res.json({ result: results });
+  } catch (error: any) {
+    console.error(error);
+    return res.status(500).json({ error: error?.message || "Server error" });
+  }
+};
+
+export const SimpanDispensasiKontrak = (req: Request, res: Response) => {
+  upload.single("file")(req as any, res as any, async (err: any) => {
+    if (err) return res.status(422).json({ msg: "Invalid File" });
+    if (!req.file) return res.status(400).json({ msg: "No File Uploaded" });
+
+    try {
+      const {
+        tahun,
+        tanggalPermohonan,
+        nomorPermohonan,
+        dispen,
+        satker,
+        alasan2,
+        tanggalPersetujuan,
+        nomorPersetujuan,
+      } = req.body as any;
+
+      const file = req.file as Express.Multer.File;
+      const fileSize = file.size;
+      const ext = path.extname(file.originalname);
+      const fileName = file.filename;
+      const allowedType = [".pdf"];
+
+      if (!allowedType.includes(ext.toLowerCase()))
+        return res.status(422).json({ error: "Invalid File" });
+      if (fileSize > 2 * 1024 * 1024)
+        return res.status(422).json({ error: "Ukuran file melebihi 2MB" });
+
+      const dataDispen = await Kontrak.findOne({
+        attributes: ["nopermohonan", "tgpermohonan"],
+        where: { nopermohonan: nomorPermohonan, kdsatker: satker },
+      });
+      if (dataDispen) return res.status(400).json({ error: "Nomor Permohonan Sudah Ada" });
+
+      const dataSatker = await Satker.findOne({
+        attributes: ["kddept", "kdunit", "kdlokasi", "kdkppn"],
+        where: { kdsatker: satker },
+      });
+      if (!dataSatker) return res.status(400).json({ error: "Data Satker tidak ditemukan" });
+
+      const dataSatker2 = await Satker2.findOne({
+        attributes: ["kdkanwil"],
+        where: { kdsatker: satker },
+      });
+
+      await Kontrak.create({
+        thang: tahun,
+        kddept: dataSatker.getDataValue("kddept"),
+        kdunit: dataSatker.getDataValue("kdunit"),
+        kdkppn: dataSatker.getDataValue("kdkppn"),
+        kdkanwil: dataSatker2?.getDataValue("kdkanwil"),
+        nopermohonan: nomorPermohonan,
+        kd_dispensasi: dispen,
+        tgpersetujuan: tanggalPersetujuan
+          ? moment(tanggalPersetujuan).tz("Asia/Jakarta").toDate()
+          : null,
+        tgpermohonan: tanggalPermohonan
+          ? moment(tanggalPermohonan).tz("Asia/Jakarta").toDate()
+          : null,
+        nopersetujuan: nomorPersetujuan,
+        uraian: alasan2,
+        kdsatker: satker,
+        kdlokasi: dataSatker.getDataValue("kdlokasi"),
+        file: fileName,
+      });
+
+      const io = req.app.get("io") as SocketIOServer | undefined;
+      io?.emit("running_querys", `simpan dispensasi, IP: ${req.ip} username: ${req.query.user}`);
+      return res.json({ message: "Data berhasil disimpan" });
+    } catch (error: any) {
+      console.error("Error Menyimpan Data Dispensasi :", error);
+      const io = req.app.get("io") as SocketIOServer | undefined;
+      io?.emit("error_querys", `simpan dispensasi_kontrak ${error}`);
+      return res.status(500).json({ error: "Error Menyimpan Data Dispensasi" + error });
+    }
+  });
+};
+
+export const SimpanLampiranKontrak = async (req: Request, res: Response) => {
+  try {
+    const { formRows, id, tahun } = req.body as any;
+    const dataId = await Kontrak.findOne({ where: { id: id, thang: tahun } });
+    if (!dataId) return res.status(400).json({ error: "Data ID kontrak not found" });
+
+    for (let i = 0; i < formRows.length; i++) {
+      const { nokontrak, tgkontrak, nilaikontrak, status } = formRows[i];
+
+      await LampiranKontrak.create({
+        thang: tahun,
+        id_dispensasi: id,
+        nokontrak,
+        cara_upload: "manual",
+        tgkontrak: tgkontrak ? moment(tgkontrak).tz("Asia/Jakarta").toDate() : null,
+        nilkontrak: nilaikontrak,
+        status,
+        kdsatker: dataId.getDataValue("kdsatker"),
+        tgpermohonan: dataId.getDataValue("tgpermohonan")
+          ? moment(dataId.getDataValue("tgpermohonan")).tz("Asia/Jakarta").toDate()
+          : null,
+        nopermohonan: dataId.getDataValue("nopermohonan"),
+      });
+    }
+
+    const count = await LampiranKontrak.count({ where: { id_dispensasi: id } });
+    await Kontrak.update({ jmlkontrak: count }, { where: { id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "lampiran kontrak [status:berhasil]");
+    return res.json({ message: "Data Kontrak saved successfully" });
+  } catch (error: any) {
+    console.error("Error saving Dispensasi data: ", error);
+    return res.status(500).json({ error: "Error saving Dispensasi data" });
+  }
+};
+
+export const hapuskontrak = async (req: Request, res: Response) => {
+  try {
+    const q = await LampiranKontrak.findOne({ where: { id: req.params.id } });
+    if (!q) return res.status(404).json({ msg: "Kontrak Not Found" });
+
+    await LampiranKontrak.destroy({ where: { id: req.params.id } });
+    const count = await LampiranKontrak.count({
+      where: { id_dispensasi: req.params.id_dispensasi },
+    });
+    await Kontrak.update({ jmlkontrak: count }, { where: { id: req.params.id_dispensasi } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "hapus kontrak");
+    return res.status(200).json({ msg: "Kontrak Deleted Successfuly" });
+  } catch (error: any) {
+    console.error(error.message);
+    return res.status(500).json({ error: error.message });
+  }
+};
+
+export const dispkontrak = async (req: Request, res: Response) => {
+  try {
+    const query = await Kontrak.findOne({ where: { id: req.params.id } });
+    if (!query) return res.status(404).json({ msg: "Dispensasi Kontrak Not Found" });
+
+    const filePath = path.resolve(
+      "public",
+      "Setuju_dispen",
+      "Kontrak",
+      query.getDataValue("file") || "",
+    );
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+
+    await Kontrak.destroy({ where: { id: req.params.id } });
+    await LampiranKontrak.destroy({ where: { id_dispensasi: req.params.id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "hapus dispensasi Kontrak [status : Berhasil]");
+    return res.status(200).json({ msg: "Data dispensasi Kontrak Deleted Successfully" });
+  } catch (error: any) {
+    console.error("Error saat menghapus dispensasi:", error.message);
+    return res.status(500).json({ msg: "Terjadi kesalahan saat menghapus dispensasi" });
+  }
+};
+
+export const SimpanDispensasiTup = (req: Request, res: Response) => {
+  upload.single("file")(req as any, res as any, async (err: any) => {
+    if (err) return res.status(422).json({ msg: "Invalid File" });
+    if (!req.file) return res.status(400).json({ msg: "No File Uploaded" });
+
+    try {
+      const {
+        tahun,
+        tanggalPermohonan,
+        nomorPermohonan,
+        dispen,
+        satker,
+        alasan2,
+        tanggalPersetujuan,
+        nomorPersetujuan,
+        username,
+        kdkanwil,
+      } = req.body as any;
+
+      const file = req.file as Express.Multer.File;
+      const fileSize = file.size;
+      const ext = path.extname(file.originalname);
+      const fileName = file.filename;
+      const allowedType = [".pdf"];
+
+      if (!allowedType.includes(ext.toLowerCase()))
+        return res.status(422).json({ error: "Invalid File" });
+      if (fileSize > 2 * 1024 * 1024)
+        return res.status(422).json({ error: "Ukuran file melebihi 2MB" });
+
+      const dataDispen = await Tup.findOne({
+        attributes: ["nopermohonan", "tgpermohonan"],
+        where: { nopermohonan: nomorPermohonan, kdsatker: satker },
+      });
+      if (dataDispen) return res.status(400).json({ error: "Nomor Permohonan Sudah Ada" });
+
+      const dataSatker = await Satker.findOne({
+        attributes: ["kddept", "kdunit", "kdlokasi", "kdkppn"],
+        where: { kdsatker: satker },
+      });
+      if (!dataSatker) return res.status(400).json({ error: "Data Satker tidak ditemukan" });
+
+      const dataSatker2 = await Satker2.findOne({
+        attributes: ["kdkanwil"],
+        where: { kdsatker: satker },
+      });
+
+      await Tup.create({
+        thang: tahun,
+        kddept: dataSatker.getDataValue("kddept"),
+        kdunit: dataSatker.getDataValue("kdunit"),
+        kdkppn: dataSatker.getDataValue("kdkppn"),
+        kdkanwil: dataSatker2?.getDataValue("kdkanwil"),
+        nopermohonan: nomorPermohonan,
+        kd_dispensasi: dispen,
+        tgpersetujuan: tanggalPersetujuan
+          ? moment(tanggalPersetujuan).tz("Asia/Jakarta").toDate()
+          : null,
+        tgpermohonan: tanggalPermohonan
+          ? moment(tanggalPermohonan).tz("Asia/Jakarta").toDate()
+          : null,
+        nopersetujuan: nomorPersetujuan,
+        uraian: alasan2,
+        kdsatker: satker,
+        kdlokasi: dataSatker.getDataValue("kdlokasi"),
+        file: fileName,
+        username: username,
+        kdkanwil_upload: kdkanwil,
+      });
+
+      const io = req.app.get("io") as SocketIOServer | undefined;
+      io?.emit("running_querys", `simpan dispensasi, IP: ${req.ip} username: ${req.query.user}`);
+
+      return res.json({ message: "Data berhasil disimpan" });
+    } catch (error: any) {
+      console.error("Error Menyimpan Data Dispensasi :", error);
+      const io = req.app.get("io") as SocketIOServer | undefined;
+      io?.emit("error_querys", `simpan dispensasi_tup ${error}`);
+      return res.status(500).json({ error: "Error Menyimpan Data Dispensasi" + error });
+    }
+  });
+};
+
+export const SimpanLampiranTup = async (req: Request, res: Response) => {
+  try {
+    const { formRows, id, tahun } = req.body as any;
+    const dataId = await Tup.findOne({ where: { id: id, thang: tahun } });
+    if (!dataId) return res.status(400).json({ error: "Data ID TUP not found" });
+
+    for (let i = 0; i < formRows.length; i++) {
+      const { notup, tgtup, nilaitup, status } = formRows[i];
+
+      await LampiranTup.create({
+        thang: tahun,
+        id_dispensasi: id,
+        notup,
+        cara_upload: "manual",
+        tgtup: tgtup ? moment(tgtup).tz("Asia/Jakarta").toDate() : null,
+        niltup: nilaitup,
+        status,
+        kdsatker: dataId.getDataValue("kdsatker"),
+        tgpermohonan: dataId.getDataValue("tgpermohonan")
+          ? moment(dataId.getDataValue("tgpermohonan")).tz("Asia/Jakarta").toDate()
+          : null,
+        nopermohonan: dataId.getDataValue("nopermohonan"),
+      });
+    }
+
+    const count = await LampiranTup.count({ where: { id_dispensasi: id } });
+    await Tup.update({ jmltup: count }, { where: { id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "lampiran tup [status:berhasil]");
+    return res.json({ message: "Data TUP saved successfully" });
+  } catch (error: any) {
+    console.error("Error saving Dispensasi data: ", error);
+    return res.status(500).json({ error: "Error saving Dispensasi data" });
+  }
+};
+
+export const hapustup = async (req: Request, res: Response) => {
+  try {
+    const query = await LampiranTup.findOne({ where: { id: req.params.id } });
+    if (!query) return res.status(404).json({ msg: "TUP Not Found" });
+
+    await LampiranTup.destroy({ where: { id: req.params.id } });
+    const count = await LampiranTup.count({ where: { id_dispensasi: req.params.id_dispensasi } });
+    await Tup.update({ jmltup: count }, { where: { id: req.params.id_dispensasi } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "hapus tup");
+    return res.status(200).json({ msg: "TUP Deleted Successfuly" });
+  } catch (error: any) {
+    console.error(error.message);
+    return res.status(500).json({ error: error.message });
+  }
+};
+
+export const disptup = async (req: Request, res: Response) => {
+  try {
+    const query = await Tup.findOne({ where: { id: req.params.id } });
+    if (!query) return res.status(404).json({ msg: "Dispensasi TUP Not Found" });
+
+    const filePath = path.resolve(
+      "public",
+      "Setuju_dispen",
+      "TUP",
+      query.getDataValue("file") || "",
+    );
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+
+    await Tup.destroy({ where: { id: req.params.id } });
+    await LampiranTup.destroy({ where: { id_dispensasi: req.params.id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "hapus dispensasi TUP [status : Berhasil]");
+    return res.status(200).json({ msg: "Data dispensasi TUP Deleted Successfully" });
+  } catch (error: any) {
+    console.error("Error saat menghapus dispensasi:", error.message);
+    return res.status(500).json({ msg: "Terjadi kesalahan saat menghapus dispensasi" });
+  }
+};
+
+export const SimpanUploadSPM = async (req: Request, res: Response) => {
+  try {
+    const { data, ...formData } = req.body as any;
+    for (const item of data) {
+      await Lampiran.create({
+        thang: formData[0].thang,
+        kdsatker: formData[0].kdsatker,
+        tgpermohonan: formData[0].tgpermohonan,
+        nopermohonan: formData[0].nopermohonan,
+        id_dispensasi: formData[0].id,
+        tgspm: item.tgspm,
+        nospm: item.nospm,
+        nilspm: item.nilai_spm,
+        tgbast: item.tgbast,
+        nobast: item.nobast,
+        status: "Setuju",
+        cara_upload: "auto",
+      });
+    }
+
+    const count = await Lampiran.count({ where: { id_dispensasi: formData[0].id } });
+    await Dispensasi.update({ jmlspm: count }, { where: { id: formData[0].id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "lampiran kontrak [status:berhasil]");
+    return res.json({ message: "Data Kontrak saved successfully" });
+  } catch (error: any) {
+    console.error("Error saving Dispensasi data: ", error);
+    return res.status(500).json({ error: "Error saving Dispensasi data" });
+  }
+};
+
+export const SimpanUploadKontrak = async (req: Request, res: Response) => {
+  try {
+    const { data, ...formData } = req.body as any;
+    for (const item of data) {
+      await LampiranKontrak.create({
+        thang: formData[0].thang,
+        kdsatker: formData[0].kdsatker,
+        tgpermohonan: formData[0].tgpermohonan,
+        nopermohonan: formData[0].nopermohonan,
+        id_dispensasi: formData[0].id,
+        tgkontrak: item.tgkontrak,
+        nilkontrak: item.nilkontrak,
+        nokontrak: item.nokontrak,
+        status: "Setuju",
+        cara_upload: "auto",
+      });
+    }
+
+    const count = await LampiranKontrak.count({ where: { id_dispensasi: formData[0].id } });
+    await Kontrak.update({ jmlkontrak: count }, { where: { id: formData[0].id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "lampiran kontrak [status:berhasil]");
+    return res.json({ message: "Data Kontrak saved successfully" });
+  } catch (error: any) {
+    console.error("Error saving Dispensasi data: ", error);
+    return res.status(500).json({ error: "Error saving Dispensasi data" });
+  }
+};
+
+export const SimpanUploadTup = async (req: Request, res: Response) => {
+  try {
+    const { data, ...formData } = req.body as any;
+    for (const item of data) {
+      await LampiranTup.create({
+        thang: formData[0].thang,
+        kdsatker: formData[0].kdsatker,
+        tgpermohonan: formData[0].tgpermohonan,
+        nopermohonan: formData[0].nopermohonan,
+        id_dispensasi: formData[0].id,
+        tgtup: item.tgtup,
+        niltup: item.niltup,
+        notup: item.notup,
+        status: "Setuju",
+        cara_upload: "auto",
+      });
+    }
+
+    const count = await LampiranTup.count({ where: { id_dispensasi: formData[0].id } });
+    await Tup.update({ jmltup: count }, { where: { id: formData[0].id } });
+
+    const io = req.app.get("io") as SocketIOServer | undefined;
+    io?.emit("running_querys", "lampiran TUP [status:berhasil]");
+    return res.json({ message: "Data TUP saved successfully" });
+  } catch (error: any) {
+    console.error("Error saving Dispensasi data: ", error);
+    return res.status(500).json({ error: "Error saving Dispensasi data" });
+  }
+};
+
+export const downloadFileDispen = async (req: Request, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const dispenData = await Dispensasi.findByPk(id);
+    if (!dispenData) return res.status(404).json({ msg: "Data tidak ditemukan" });
+
+    const jenis = dispenData.getDataValue("rpata") === "TRUE" ? "03" : "01";
+    let basePath = "";
+    if (jenis === "01") basePath = path.join("public", "Setuju_dispen", "SPM", "BIASA");
+    else if (jenis === "03") basePath = path.join("public", "Setuju_dispen", "SPM", "RPATA");
+    else return res.status(400).json({ msg: "Jenis file tidak valid" });
+
+    const filePath = path.join(basePath, dispenData.getDataValue("file") || "");
+    if (!fs.existsSync(filePath)) return res.status(404).json({ msg: "File tidak ditemukan" });
+
+    const fileName = path.basename(filePath);
+    const data = fs.readFileSync(filePath);
+    let contentType = "application/pdf";
+    const fileExt = path.extname(fileName).toLowerCase();
+    if (fileExt === ".pdf") contentType = "application/pdf";
+
+    res.set({
+      "Content-Type": contentType,
+      "Content-Disposition": `attachment; filename="${fileName}"`,
+    });
+    res.send(data);
+  } catch (error: any) {
+    console.error("Error:", error.message);
+    return res.status(500).json({ msg: "Terjadi kesalahan" });
+  }
+};
+
+export const downloadFileDispenKontrak = async (req: Request, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const dispenKontrakData = await Kontrak.findByPk(id);
+    if (!dispenKontrakData) return res.status(404).json({ msg: "Data tidak ditemukan" });
+
+    const filePath = path.resolve(
+      "public",
+      "Setuju_dispen",
+      "Kontrak",
+      dispenKontrakData.getDataValue("file") || "",
+    );
+    if (!fs.existsSync(filePath)) return res.status(404).json({ msg: "File tidak ditemukan" });
+
+    const fileName = path.basename(filePath);
+    const data = fs.readFileSync(filePath);
+    let contentType = "application/pdf";
+    const fileExt = path.extname(fileName).toLowerCase();
+    if (fileExt === ".pdf") contentType = "application/pdf";
+
+    res.set({
+      "Content-Type": contentType,
+      "Content-Disposition": `attachment; filename="${fileName}"`,
+    });
+    res.send(data);
+  } catch (error: any) {
+    console.error("Error:", error.message);
+    return res.status(500).json({ msg: "Terjadi kesalahan" });
+  }
+};
+
+export const downloadFileDispenTup = async (req: Request, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const dispenTupData = await Tup.findByPk(id);
+    if (!dispenTupData) return res.status(404).json({ msg: "Data tidak ditemukan" });
+
+    const filePath = path.resolve(
+      "public",
+      "Setuju_dispen",
+      "TUP",
+      dispenTupData.getDataValue("file") || "",
+    );
+    if (!fs.existsSync(filePath)) return res.status(404).json({ msg: "File tidak ditemukan" });
+
+    const fileName = path.basename(filePath);
+    const data = fs.readFileSync(filePath);
+    let contentType = "application/pdf";
+    const fileExt = path.extname(fileName).toLowerCase();
+    if (fileExt === ".pdf") contentType = "application/pdf";
+
+    res.set({
+      "Content-Type": contentType,
+      "Content-Disposition": `attachment; filename="${fileName}"`,
+    });
+    res.send(data);
+  } catch (error: any) {
+    console.error("Error:", error.message);
+    return res.status(500).json({ msg: "Terjadi kesalahan" });
+  }
+};
+
+export const tayangMonitoring = async (req: Request, res: Response) => {
+  const queryParams = req.query.queryParams as string;
+  const limit = parseInt((req.query.limit as string) || "25", 10);
+  const page = parseInt((req.query.page as string) || "0", 10);
+  const offset = page * limit;
+  const decryptedData = decodeURIComponent(decodeQueryParam(queryParams || "").replace(/"/g, ""));
+
+  try {
+    const resultsQuery = `
+    SELECT a.kddept, c.nmdept, a.tgpersetujuan, 
+           COUNT(a.jmlspm) AS jumlah_spm, SUM(b.nilspm) AS nilai_spm
+    FROM laporan_2023.dispensasi_spm a
+    LEFT JOIN laporan_2023.dispensasi_spm_lampiran b ON a.id = b.id_dispensasi
+    LEFT JOIN dbref.t_dept_2024 c ON a.kddept = c.kddept
+    ${decryptedData ? `WHERE ${decryptedData}` : ""}
+    GROUP BY a.kddept, a.tgpersetujuan
+    ORDER BY a.kddept DESC
+    LIMIT :limit OFFSET :offset
+`;
+
+    const totalCountQuery = `
+    SELECT COUNT(*) AS totalCount, COUNT(a.jmlspm) AS totalSPM, SUM(b.nilspm) AS totalNilaiSPM
+    FROM laporan_2023.dispensasi_spm a
+    LEFT JOIN laporan_2023.dispensasi_spm_lampiran b ON a.id = b.id_dispensasi
+    ${decryptedData ? `WHERE ${decryptedData}` : ""}
+`;
+
+    const [results, totalCountResult] = await Promise.all([
+      sequelize.query(resultsQuery, { type: QueryTypes.SELECT, replacements: { limit, offset } }),
+      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+    ]);
+
+    const totalCount = (totalCountResult as any)[0]?.totalCount || 0;
+    const totalSPM = (totalCountResult as any)[0]?.totalSPM || 0;
+    const totalNilaiSPM = (totalCountResult as any)[0]?.totalNilaiSPM || 0;
+
+    res.json({
+      result: results,
+      page,
+      limit,
+      totalPages: Math.ceil(totalCount / limit),
+      totalRows: totalCount,
+      totalSPM,
+      totalNilaiSPM,
+    });
+  } catch (error: any) {
+    console.error(error);
+    return res
+      .status(500)
+      .json({ error: error?.message || "Terjadi kesalahan dalam pengambilan data." });
+  }
+};
+
+export default {
+  tayangDispensasi,
+  tayangKontrak,
+  tayangTup,
+  SimpanDispensasi,
+  SimpanSPM,
+  hapusspm,
+  dispspm,
+  cariSatker,
+  SimpanDispensasiKontrak,
+  SimpanLampiranKontrak,
+  hapuskontrak,
+  dispkontrak,
+  SimpanDispensasiTup,
+  SimpanLampiranTup,
+  hapustup,
+  disptup,
+  SimpanUploadSPM,
+  SimpanUploadKontrak,
+  SimpanUploadTup,
+  downloadFileDispen,
+  downloadFileDispenKontrak,
+  downloadFileDispenTup,
+  tayangMonitoring,
+};
