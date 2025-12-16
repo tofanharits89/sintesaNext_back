@@ -64,4 +64,58 @@ router.get("/download-tup/:id", (req, res) => downloadFileDispenTup(req, res));
 // === UTILITY ROUTES ===
 router.get("/cari-satker", (req, res) => cariSatker(req, res));
 
+// === DYNAMIC QUERY ROUTE (for base64-encoded SQL queries from frontend) ===
+// Catch-all route: /dispensasi/:query where query is base64 encoded SQL
+// Must be LAST after all other named routes
+router.get("/:query", async (req, res, next) => {
+  try {
+    const query = req.params.query as string;
+
+    // Skip if it looks like it might be a typo or special route
+    if (!query || query.length < 50) {
+      return next();
+    }
+
+    // Try to decode as base64
+    let decodedQuery: string;
+    try {
+      decodedQuery = Buffer.from(query, "base64").toString("utf8");
+    } catch (e) {
+      // Not valid base64, pass to next handler
+      return next();
+    }
+
+    // Verify it looks like a SQL query
+    if (!decodedQuery.toUpperCase().includes("SELECT")) {
+      return next();
+    }
+
+    // Get query parameters
+    const limit = parseInt((req.query.limit as string) || "15", 10);
+    const page = parseInt((req.query.page as string) || "0", 10);
+
+    console.log(`[Dispensasi Dynamic Query] Type: ${decodedQuery.substring(0, 50)}`);
+
+    // Call tayangDispensasi with decoded query
+    return tayangDispensasi(
+      {
+        ...req,
+        query: {
+          ...req.query,
+          queryParams: decodedQuery,
+          limit: limit.toString(),
+          page: page.toString(),
+        },
+      } as any,
+      res,
+    );
+  } catch (error) {
+    console.error("[Dispensasi Dynamic Query] Error:", error);
+    return res.status(400).json({
+      error: "Invalid query parameter",
+      details: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+});
+
 export default router;

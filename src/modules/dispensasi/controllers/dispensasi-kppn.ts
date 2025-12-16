@@ -44,23 +44,64 @@ const storage = multer.diskStorage({
 const upload = multer({ storage });
 
 export const tayangDispensasi = async (req: Request, res: Response) => {
-  const queryParams = req.query.queryParams as string;
-  const limit = parseInt((req.query.limit as string) || "50", 10);
-  const page = parseInt((req.query.page as string) || "0", 10);
-  const offset = page * limit;
-  const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
+  const requestStartTime = Date.now();
+  const queryTimeoutMs = 30000; // 30 second timeout
 
   try {
-    const resultsQuery = `${decryptedData}  LIMIT ${limit} OFFSET ${offset}`;
-    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+    const queryParams = req.query.queryParams as string;
+    const limit = parseInt((req.query.limit as string) || "15", 10);
+    const page = parseInt((req.query.page as string) || "0", 10);
+    const offset = page * limit;
+    const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
 
-    const [results, totalCountResult] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
-      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
-    ]);
+    if (!decryptedData || decryptedData.trim().length === 0) {
+      return res.status(400).json({ error: "Empty query" });
+    }
 
-    const totalCount =
-      (totalCountResult as any)[0]?.totalcount || (totalCountResult as any)[0]?.totalCount || 0;
+    // Add request metadata logging
+    console.log(
+      `[Dispensasi Query] Page: ${page}, Limit: ${limit}, Query length: ${decryptedData.length}`,
+    );
+
+    const resultsQuery = `${decryptedData} LIMIT ${limit} OFFSET ${offset}`;
+
+    // Run queries with timeout handling
+    let results: any[] = [];
+    let totalCount = 0;
+
+    try {
+      // Execute data query with timeout
+      const queryResult = (await Promise.race([
+        sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
+        new Promise<any[]>((_, reject) =>
+          setTimeout(() => reject(new Error("Query timeout (data)")), queryTimeoutMs),
+        ),
+      ])) as any[];
+      results = queryResult;
+    } catch (error: any) {
+      console.error(`[Dispensasi] Data query timeout/error: ${error.message}`);
+      // Return partial results instead of full error
+      results = [];
+    }
+
+    // Get total count separately (don't block on this)
+    try {
+      const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+      const totalCountResult = (await Promise.race([
+        sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+        new Promise<any[]>((_, reject) =>
+          setTimeout(() => reject(new Error("Query timeout (count)")), queryTimeoutMs),
+        ),
+      ])) as any[];
+      totalCount =
+        (totalCountResult as any)[0]?.totalcount || (totalCountResult as any)[0]?.totalCount || 0;
+    } catch (error: any) {
+      console.error(`[Dispensasi] Count query timeout/error: ${error.message}`);
+      totalCount = results.length; // Fallback
+    }
+
+    const duration = Date.now() - requestStartTime;
+    console.log(`[Dispensasi Query] Completed in ${duration}ms, returned ${results.length} rows`);
 
     res.json({
       result: results,
@@ -75,13 +116,18 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
     const io = req.app.get("io") as SocketIOServer | undefined;
     io?.emit(
       "running_querys",
-      `dispensasi, IP: ${clientIP} username: ${req.query.user} data : ${JSON.stringify(results).slice(0, 150)}`,
+      `dispensasi, IP: ${clientIP} username: ${req.query.user} duration: ${duration}ms rows: ${results.length}`,
     );
   } catch (error: any) {
-    console.error(error);
+    console.error("[Dispensasi] Controller error:", error);
     const io = req.app.get("io") as SocketIOServer | undefined;
-    io?.emit("error_querys", `tayang dispensasi ${error}`);
-    return res.status(500).json({ error: error?.message || "Server error" });
+    io?.emit("error_querys", `tayang dispensasi ${error.message}`);
+    return res
+      .status(500)
+      .json({
+        error: error?.message || "Server error",
+        timeout: error?.message?.includes("timeout"),
+      });
   }
 };
 
