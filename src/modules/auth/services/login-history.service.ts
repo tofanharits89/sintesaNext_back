@@ -2,6 +2,30 @@ import { Op, fn, col, literal, QueryTypes } from 'sequelize';
 import sequelize from '../../../config/sequelize.js';
 import { User, UserLoginHistory } from '../../../models/index.js';
 
+const JAKARTA_TZ = "Asia/Jakarta";
+
+function formatJakartaDateKey(date: Date): string {
+  // en-CA yields YYYY-MM-DD which matches our API date shape
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: JAKARTA_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function jakartaKeyShift(baseKey: string, deltaDays: number): string {
+  // Use a stable "noon WIB" anchor so day shifts are predictable.
+  const anchor = new Date(`${baseKey}T12:00:00+07:00`);
+  anchor.setUTCDate(anchor.getUTCDate() + deltaDays);
+  return formatJakartaDateKey(anchor);
+}
+
+function jakartaDayBoundaryUtc(key: string, endOfDay: boolean): Date {
+  // Parse Jakarta local time into an absolute UTC instant
+  return new Date(`${key}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+07:00`);
+}
+
 export class LoginHistoryService {
   static async recordLogin(userId: string, ip?: string | null, ua?: string | null, location?: string | null) {
     try {
@@ -20,16 +44,16 @@ export class LoginHistoryService {
   }
 
   static async getWeeklyStats(days: number = 7) {
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-    const start = new Date(end);
-    start.setDate(end.getDate() - (days - 1));
-    start.setHours(0, 0, 0, 0);
+    const safeDays = Number.isFinite(days) ? Math.max(1, Math.floor(days)) : 7;
 
+    // Define the requested window in Asia/Jakarta (WIB) and convert to UTC instants for querying.
+    const todayKey = formatJakartaDateKey(new Date());
+    const startKey = jakartaKeyShift(todayKey, -(safeDays - 1));
+    const start = jakartaDayBoundaryUtc(startKey, false);
+    const end = jakartaDayBoundaryUtc(todayKey, true);
 
-
-    // Use raw SQL for broad dialect compatibility
-    const dateExpr = 'DATE(login_timestamp)';
+    // Bucket by Jakarta date explicitly to avoid timezone drift.
+    const dateExpr = `(login_timestamp AT TIME ZONE '${JAKARTA_TZ}')::date`;
     const rows = await sequelize.query<any>(
       `SELECT ${dateExpr} AS date,
               COUNT(*) AS "totalLogins",
@@ -61,10 +85,8 @@ export class LoginHistoryService {
     }
 
     const result: Array<{ date: string; distinctUsers: number; totalLogins: number }> = [];
-    for (let i = 0; i < days; i++) {
-      const d = new Date(start);
-      d.setDate(start.getDate() + i);
-      const key = d.toISOString().split('T')[0];
+    for (let i = 0; i < safeDays; i++) {
+      const key = jakartaKeyShift(startKey, i);
       const v = map.get(key) || { distinctUsers: 0, totalLogins: 0 };
       result.push({ date: key, ...v });
     }
