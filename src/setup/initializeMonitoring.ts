@@ -9,6 +9,7 @@ import {
   cleanupMetricsCollection,
 } from "../middleware/metricsCollector.js";
 import { monitoringConfig } from "../config/monitoring.js";
+import logger from "../config/logger.js";
 
 /**
  * Initialize monitoring system
@@ -18,28 +19,17 @@ export async function initializeMonitoring(app: Express): Promise<void> {
   try {
     const config = monitoringConfig;
 
-    console.log("🚀 Initializing Monitoring System...");
-    console.log(`📊 Environment: ${process.env.NODE_ENV || "development"}`);
-    console.log(`🔄 Collection Interval: ${config.collectionInterval}ms`);
-    console.log(`💾 Storage: ${config.storage}`);
-    console.log(
-      `⚡ Features:`,
-      Object.entries(config.features)
-        .filter(([_, enabled]) => enabled)
-        .map(([feature]) => feature)
-        .join(", "),
-    );
+    const enabledFeatures = Object.keys(config.features).filter((k) => (config.features as any)[k]).join(", ");
+    logger.info(`[Monitoring] Initializing (interval: ${config.collectionInterval}ms, features: ${enabledFeatures})`);
 
     // Initialize metrics collection middleware
     if (config.features.realTimeMetrics) {
       initializeMetricsCollection();
-      console.log("✅ Real-time metrics collection enabled");
     }
 
     // Start system monitoring
     if (config.features.systemMonitoring) {
       await systemMonitor.startMonitoring(config.collectionInterval);
-      console.log("✅ System monitoring started");
 
       // Update thresholds from config
       systemMonitor.updateThresholds({
@@ -52,7 +42,6 @@ export async function initializeMonitoring(app: Express): Promise<void> {
 
     // Start historical data collection
     if (config.features.historicalData) {
-      console.log("✅ Historical data collection enabled");
 
       // Collect initial data point
       await historicalDataService.collectMetrics();
@@ -69,30 +58,15 @@ export async function initializeMonitoring(app: Express): Promise<void> {
         app.use(applyMetricsCollection);
         (app as any).locals = (app as any).locals || {};
         (app as any).locals.__metricsCollectionMounted = true;
-        console.log("✅ Monitoring middleware applied");
-      } else {
-        console.log("ℹ️ Monitoring middleware already mounted - skipping");
       }
     }
 
     // Graceful shutdown handlers
     setupGracefulShutdown();
 
-    console.log("🎉 Monitoring system initialized successfully!");
-
-    // Log monitoring endpoints
-    console.log("📈 Available monitoring endpoints:");
-    console.log("   GET  /api/monitoring/compression-stats");
-    console.log("   GET  /api/monitoring/health");
-    console.log("   GET  /api/monitoring/realtime");
-    console.log("   GET  /api/monitoring/historical");
-    console.log("   GET  /api/monitoring/status");
-    console.log("   POST /api/monitoring/track-compression");
-    console.log("   POST /api/monitoring/track-request");
-    console.log("   POST /api/monitoring/connections");
-    console.log("   DELETE /api/monitoring/clear-data");
+    logger.info("[Monitoring] System initialized successfully");
   } catch (error) {
-    console.error("❌ Failed to initialize monitoring system:", error);
+    logger.error("[Monitoring] Failed to initialize", { error });
     throw error;
   }
 }
@@ -102,48 +76,50 @@ export async function initializeMonitoring(app: Express): Promise<void> {
  */
 function setupEventListeners(): void {
   compressionService.on("compression:cleaned", (count) => {
-    console.log(`🧹 Compression history cleaned: ${count} entries removed`);
+    logger.debug("[Monitoring] Compression history cleaned", { entriesRemoved: count });
   });
 
   // Health service events
   healthService.on("health:updated", (status) => {
     if (status.status !== "healthy") {
-      console.warn(
-        `🏥 Health status: ${status.status.toUpperCase()} - ${status.issues.length} issues`,
-      );
+      logger.warn("[Monitoring] Health status changed", {
+        status: status.status,
+        issues: status.issues.length,
+      });
     }
   });
 
   healthService.on("health:error", (error) => {
-    console.error("❌ Health monitoring error:", error);
+    logger.error("[Monitoring] Health check error", { error });
   });
 
   // Metrics service events
   metricsService.on("request:tracked", (request) => {
     if (process.env.NODE_ENV === "development" && request.responseTime > 1000) {
-      console.warn(
-        `🐌 Slow request: ${request.method} ${request.endpoint} - ${request.responseTime}ms`,
-      );
+      logger.warn("[Monitoring] Slow request", {
+        method: request.method,
+        endpoint: request.endpoint,
+        responseTime: `${request.responseTime}ms`,
+      });
     }
   });
 
   metricsService.on("connections:updated", (count) => {
     if (process.env.NODE_ENV === "development" && count > 50) {
-      console.warn(`🔗 High connection count: ${count}`);
+      logger.warn("[Monitoring] High connection count", { count });
     }
   });
 
-  // Historical data service events
+  // Historical data service events - only log in debug mode to reduce noise
   historicalDataService.on("metrics:collected", (snapshot) => {
-    if (process.env.NODE_ENV === "development") {
-      console.log(
-        `📊 Metrics collected: CPU ${snapshot.cpuUsage.toFixed(1)}%, Memory ${snapshot.memoryUsage.toFixed(1)}%`,
-      );
-    }
+    logger.debug("[Monitoring] Metrics collected", {
+      cpu: `${snapshot.cpuUsage.toFixed(1)}%`,
+      memory: `${snapshot.memoryUsage.toFixed(1)}%`,
+    });
   });
 
   historicalDataService.on("metrics:error", (error) => {
-    console.error("❌ Historical data collection error:", error);
+    logger.error("[Monitoring] Historical data collection error", { error });
   });
 
   // System monitor events
@@ -152,25 +128,24 @@ function setupEventListeners(): void {
     const highAlerts = alerts.filter((alert: any) => alert.severity === "high");
 
     if (criticalAlerts.length > 0) {
-      console.error(`🚨 CRITICAL ALERTS (${criticalAlerts.length}):`);
-      criticalAlerts.forEach((alert: any) => {
-        console.error(`   ${alert.message}`);
+      logger.error("[Monitoring] Critical alerts", {
+        count: criticalAlerts.length,
+        messages: criticalAlerts.map((a: any) => a.message),
       });
     }
 
     if (highAlerts.length > 0) {
-      console.warn(`⚠️  HIGH ALERTS (${highAlerts.length}):`);
-      highAlerts.forEach((alert: any) => {
-        console.warn(`   ${alert.message}`);
+      logger.warn("[Monitoring] High priority alerts", {
+        count: highAlerts.length,
+        messages: highAlerts.map((a: any) => a.message),
       });
     }
   });
 
   systemMonitor.on("monitoring:error", (error) => {
-    console.error("❌ System monitoring error:", error);
+    logger.error("[Monitoring] System monitoring error", { error });
   });
 
-  console.log("✅ Monitoring event listeners configured");
 }
 
 /**
@@ -178,7 +153,7 @@ function setupEventListeners(): void {
  */
 function setupGracefulShutdown(): void {
   const shutdown = async (signal: string) => {
-    console.log(`\n🛑 Received ${signal}. Shutting down monitoring system gracefully...`);
+    logger.info("[Monitoring] Shutdown initiated", { signal });
 
     try {
       // Stop monitoring services
@@ -196,9 +171,9 @@ function setupGracefulShutdown(): void {
       historicalDataService.destroy();
       systemMonitor.destroy();
 
-      console.log("✅ Monitoring system shutdown complete");
+      logger.info("[Monitoring] Shutdown complete");
     } catch (error) {
-      console.error("❌ Error during monitoring shutdown:", error);
+      logger.error("[Monitoring] Shutdown error", { error });
     }
   };
 
@@ -209,19 +184,17 @@ function setupGracefulShutdown(): void {
 
   // Handle uncaught exceptions
   process.on("uncaughtException", (error) => {
-    console.error("💥 Uncaught Exception:", error);
+    logger.error("[Monitoring] Uncaught exception", { error: error.message, stack: error.stack });
     shutdown("uncaughtException");
     process.exit(1);
   });
 
   // Handle unhandled promise rejections
   process.on("unhandledRejection", (reason, promise) => {
-    console.error("💥 Unhandled Rejection at:", promise, "reason:", reason);
+    logger.error("[Monitoring] Unhandled rejection", { reason });
     shutdown("unhandledRejection");
     process.exit(1);
   });
-
-  console.log("✅ Graceful shutdown handlers configured");
 }
 
 /**
@@ -294,7 +267,7 @@ export async function monitoringHealthCheck(): Promise<{
       uptime,
     };
   } catch (error) {
-    console.error("Monitoring health check failed:", error);
+    logger.error("[Monitoring] Health check failed", { error });
     return {
       status: "critical",
       services: {},

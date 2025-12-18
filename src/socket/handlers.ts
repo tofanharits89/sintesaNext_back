@@ -402,11 +402,11 @@ function updateConversationParticipants(io: Server, conversationId: string, mess
  * Setup simplified socket handlers
  */
 export function setupSocketHandlers(io: Server) {
-  logger.info("Setting up simplified socket handlers with middleware");
+  logger.info("[Socket.IO] Setting up handlers with middleware");
 
   // Initialize simplified acknowledgment handler
   ackHandler = new SimpleAcknowledgmentHandler(io);
-  logger.info("Simplified acknowledgment handler initialized");
+  logger.info("[Socket.IO] Acknowledgment handler initialized");
 
   // Apply global middleware
   io.use(ipBlockMiddleware);
@@ -423,7 +423,7 @@ export function setupSocketHandlers(io: Server) {
     logger.error("Socket.IO server error:", error);
   });
 
-  logger.info("Simplified socket handlers configured successfully");
+  logger.info("[Socket.IO] Handlers configured successfully");
 }
 
 /**

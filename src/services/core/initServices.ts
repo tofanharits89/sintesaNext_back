@@ -20,12 +20,12 @@ export async function initializeServices(redis: Redis): Promise<void> {
   }
 
   try {
-    logger.info("[Services] Initializing services...");
+    logger.info("[Services] Initializing...");
 
     // No additional services needed in simplified model
 
     servicesInitialized = true;
-    logger.info("[Services] ✅ All services initialized successfully");
+    logger.info("[Services] All services initialized successfully");
   } catch (error: any) {
     logger.error("[Services] ❌ Failed to initialize services:", error.message);
     throw error;

@@ -30,13 +30,7 @@ export function validateSidTTLConsistency(configs: SidTTLConfig): TTLValidationR
   const abs = configs.absoluteTimeoutSeconds;
   const cacheAuth = configs.cacheAuthVerificationSeconds;
 
-  logger.info("[SID TTL] Validating TTLs", {
-    sessionVerificationTTLSeconds: v,
-    inactivityTimeoutSeconds: inact,
-    absoluteTimeoutSeconds: abs,
-    cookieTTLSeconds,
-    cacheAuthVerificationSeconds: cacheAuth,
-  });
+  logger.debug(`[Session] TTL config: verify=${v}s, inactivity=${inact}s, absolute=${abs}s, cookie=${cookieTTLSeconds}s`);
 
   // Inactivity should exceed verification TTL to allow sliding window before expiry
   if (!(inact > v)) {
@@ -88,12 +82,10 @@ export function validateSidTTLAtStartup(configs: SidTTLConfig): boolean {
   const result = validateSidTTLConsistency(configs);
 
   if (result.errors.length > 0) {
-    logger.error("[SID TTL] ❌ TTL validation failed");
-    result.errors.forEach(e => logger.error(`  - ${e}`));
+    logger.error("[Session] TTL validation failed: " + result.errors.join("; "));
   }
   if (result.warnings.length > 0) {
-    logger.warn("[SID TTL] ⚠️ TTL warnings");
-    result.warnings.forEach(w => logger.warn(`  - ${w}`));
+    logger.warn("[Session] TTL warnings: " + result.warnings.join("; "));
   }
 
   if (!result.isValid && process.env.NODE_ENV === 'production') {

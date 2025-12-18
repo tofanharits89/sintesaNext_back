@@ -75,7 +75,7 @@ class RedisCache {
 
       // Set up event handlers after Redis is initialized
       this.redis.on("connect", () => {
-        logger.info("Redis connected successfully");
+        logger.info("[Redis] Connected successfully");
         this.isConnected = true;
         this.metrics.connected = true;
         this.connectionAttempts = 0;
@@ -125,10 +125,6 @@ class RedisCache {
 
   private constructor() {
     const redisPassword = process.env.REDIS_PASSWORD;
-
-    logger.debug(`Environment REDIS_HOST: "${process.env.REDIS_HOST}"`);
-    logger.debug(`Environment REDIS_PORT: "${process.env.REDIS_PORT}"`);
-
     const usePassword = redisPassword && redisPassword !== "";
 
     const redisConfig: any = {
@@ -147,9 +143,9 @@ class RedisCache {
     // Only add password if it's configured
     if (usePassword) {
       redisConfig.password = redisPassword;
-      logger.info("Redis configured with password authentication (password masked)");
+      logger.info("[Redis] Configured with password authentication");
     } else {
-      logger.info("Redis configured without password (development mode)");
+      logger.info("[Redis] Configured without password (development mode)");
     }
 
     // Initialize Redis with dynamic import (async, but we can't await in constructor)

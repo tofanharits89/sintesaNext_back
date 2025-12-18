@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { metricsService } from "../services/monitoring/MetricsService.js";
 import { compressionService } from "../services/infrastructure/compression/CompressionService.js";
+import logger from "../config/logger.js";
 
 // Request augmentation moved to src/types/express/index.d.ts
 
@@ -45,7 +46,7 @@ export const metricsCollector = (req: Request, res: Response, next: NextFunction
       // record original (uncompressed) length for compression metrics (kept server-side)
       (res as any).locals = res.locals || {};
       (res as any).locals.__originalContentLength = originalLen;
-    } catch {}
+    } catch { }
     return originalJson.call(this, obj);
   } as any;
 
@@ -103,13 +104,13 @@ export const metricsCollector = (req: Request, res: Response, next: NextFunction
 
   // Handle response errors
   res.on("error", (error) => {
-    console.error("Response error in metrics collector:", error);
+    logger.error("[Metrics] Response error", { error: (error as Error).message });
     metricsService.decrementActiveConnections();
   });
 
   // Handle request errors
   req.on("error", (error) => {
-    console.error("Request error in metrics collector:", error);
+    logger.error("[Metrics] Request error", { error: (error as Error).message });
     metricsService.decrementActiveConnections();
   });
 
@@ -128,21 +129,7 @@ export const performanceMonitor = (threshold: number = 1000) => {
       const responseTime = Date.now() - startTime;
 
       if (responseTime > threshold) {
-        console.warn(
-          `🐌 Slow Request Alert: ${req.method} ${req.path} took ${responseTime}ms (${res.statusCode})`,
-        );
-
-        // Log additional context for performance debugging
-        console.warn("Performance context:", {
-          method: req.method,
-          path: req.path,
-          statusCode: res.statusCode,
-          responseTime,
-          userAgent: req.get("User-Agent"),
-          ip: req.ip,
-          contentLength: res.getHeader("content-length"),
-          userId: (req as any).user?.id,
-        });
+        logger.warn(`[Metrics] Slow request: ${req.method} ${req.path} (${res.statusCode}) took ${responseTime}ms`);
       }
     });
 
@@ -162,18 +149,7 @@ export const errorMetricsCollector = (req: Request, res: Response, next: NextFun
     if (res.statusCode >= 400) {
       const errorType = res.statusCode >= 500 ? "server_error" : "client_error";
 
-      console.warn(
-        `🚨 Error Response: ${req.method} ${req.path} - ${res.statusCode} (${errorType})`,
-        {
-          method: req.method,
-          path: req.path,
-          statusCode: res.statusCode,
-          errorType,
-          userId: (req as any).user?.id,
-          userAgent: req.get("User-Agent"),
-          ip: req.ip,
-        },
-      );
+      logger.warn(`[Metrics] Error response: ${req.method} ${req.path} (${res.statusCode}) - ${errorType}`);
     }
 
     return originalJson.call(this, obj);
@@ -200,12 +176,9 @@ export class MemoryUsageMonitor {
       const heapUsedPercent = (memUsage.heapUsed / memUsage.heapTotal) * 100;
 
       if (heapUsedPercent > this.threshold) {
-        console.warn(`🧠 High Memory Usage Alert: ${heapUsedPercent.toFixed(2)}%`, {
-          heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024) + " MB",
-          heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024) + " MB",
-          external: Math.round(memUsage.external / 1024 / 1024) + " MB",
-          rss: Math.round(memUsage.rss / 1024 / 1024) + " MB",
-        });
+        const usedMB = Math.round(memUsage.heapUsed / 1024 / 1024);
+        const totalMB = Math.round(memUsage.heapTotal / 1024 / 1024);
+        logger.warn(`[Metrics] High memory usage: ${heapUsedPercent.toFixed(2)}% (${usedMB}MB / ${totalMB}MB)`);
       }
     }, intervalMs);
   }
@@ -240,9 +213,7 @@ export function initializeMetricsCollection() {
   // Start memory monitoring
   memoryMonitor.start(30000); // Check every 30 seconds
 
-  console.log("📊 Metrics collection initialized");
-  console.log("📈 Monitoring: Request tracking, compression metrics, performance alerts");
-  console.log("🧠 Memory monitoring: Active (threshold: 90%)");
+  logger.info("[Metrics] Collection initialized");
 }
 
 /**
@@ -251,5 +222,5 @@ export function initializeMetricsCollection() {
  */
 export function cleanupMetricsCollection() {
   memoryMonitor.stop();
-  console.log("📊 Metrics collection cleaned up");
+  logger.debug("[Metrics] Collection cleaned up");
 }
