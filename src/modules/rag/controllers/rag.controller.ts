@@ -110,7 +110,7 @@ export async function chatWithRagStream(
       message,
     })) {
       const eventStr = `data: ${JSON.stringify(event)}\n\n`;
-      console.log("[RAG Controller] Forwarding event:", event.type);
+
       res.write(eventStr);
       // Force flush for real-time streaming
       if (typeof (res as any).flush === "function") {

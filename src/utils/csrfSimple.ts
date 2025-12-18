@@ -140,13 +140,7 @@ export async function createSessionCSRFToken(
 
   const expiresAt = Date.now() + (csrfTtlSeconds * 1000);
 
-  logger.info('[CSRF-Simple] Token created successfully', {
-    identifier: maskIdentifier(identifier),
-    tokenHash: tokenHash.substring(0, 12) + '...',
-    ttlSeconds: csrfTtlSeconds,
-    expiresAt: new Date(expiresAt).toISOString(),
-    hasDbFallback: true,
-  });
+  logger.info(`[CSRF-Simple] Token created successfully | Identifier: ${maskIdentifier(identifier)} | TokenHash: ${tokenHash.substring(0, 12)}... | TTL: ${csrfTtlSeconds}s | ExpiresAt: ${new Date(expiresAt).toISOString()} | DB Fallback: true`);
 
   return { token, expiresAt };
 }
@@ -386,10 +380,7 @@ export async function generateCSRFResponse(
 
   const expiresIn = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000);
 
-  logger.info('[CSRF-Simple] Token generated successfully', {
-    identifier: maskIdentifier(identifier),
-    expiresAt: new Date(expiresAt).toISOString(),
-  });
+  logger.info(`[CSRF-Simple] Token generated successfully | Identifier: ${maskIdentifier(identifier)} | ExpiresAt: ${new Date(expiresAt).toISOString()}`);
 
   return {
     success: true,

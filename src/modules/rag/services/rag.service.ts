@@ -164,12 +164,7 @@ export async function* callRagServiceStream(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
 
-  console.log("[RAG] streaming call start", {
-    url,
-    timeoutMs: DEFAULT_TIMEOUT_MS,
-    sessionId: payload.sessionId,
-    messageLength: payload.message?.length ?? 0,
-  });
+  logger.info(`[RAG] streaming call start: ${url} | session: ${payload.sessionId} | msgLen: ${payload.message?.length ?? 0}`);
 
   try {
     const res = await fetch(url as any, {
@@ -233,7 +228,7 @@ export async function* callRagServiceStream(
 
     body.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
-      console.log("[RAG] received chunk:", chunk.toString("utf8").slice(0, 200));
+
       processBuffer();
     });
 
@@ -289,7 +284,7 @@ export async function* callRagServiceStream(
       }
     }
 
-    console.log("[RAG] streaming call complete");
+    logger.info("[RAG] streaming call complete");
 
   } catch (error: any) {
     console.error("[RAG] streaming call error", {

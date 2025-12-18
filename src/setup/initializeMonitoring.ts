@@ -96,17 +96,13 @@ function setupEventListeners(): void {
   // Metrics service events
   metricsService.on("request:tracked", (request) => {
     if (process.env.NODE_ENV === "development" && request.responseTime > 1000) {
-      logger.warn("[Monitoring] Slow request", {
-        method: request.method,
-        endpoint: request.endpoint,
-        responseTime: `${request.responseTime}ms`,
-      });
+      logger.warn(`[Monitoring] Slow request: ${request.method} ${request.endpoint} (${request.responseTime}ms)`);
     }
   });
 
   metricsService.on("connections:updated", (count) => {
     if (process.env.NODE_ENV === "development" && count > 50) {
-      logger.warn("[Monitoring] High connection count", { count });
+      logger.warn(`[Monitoring] High connection count: ${count}`);
     }
   });
 

@@ -222,8 +222,8 @@ export class ConversationController {
           const readKeyMissingLiteral = isPostgres
             ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
             : (sequelize as any).literal(
-                `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
-              );
+              `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
+            );
 
           unreadCounts = await (Message as any).findAll({
             attributes: [
@@ -281,13 +281,7 @@ export class ConversationController {
 
       const durationMs = msSince(t0);
       if (durationMs > SLOW_QUERY_MS) {
-        (logger as any).warn("[getConversations] slow response", {
-          userId,
-          durationMs,
-          returned: formattedConversations.length,
-          limit,
-          hasCursor: !!cursor,
-        });
+        (logger as any).warn(`[getConversations] Slow response for user ${userId} took ${durationMs}ms (returned ${formattedConversations.length}, limit ${limit}, hasCursor ${!!cursor})`);
       } else {
         (logger as any).debug("[getConversations] timing", {
           durationMs,
@@ -412,13 +406,13 @@ export class ConversationController {
         const openedKeyMissingLiteral = isPostgres
           ? (sequelize as any).literal(`(opened_status::jsonb ->> '${userId}') IS NULL`)
           : (sequelize as any).literal(
-              `JSON_EXTRACT(CAST(opened_status AS JSON), '$."${userId}"') IS NULL`,
-            );
+            `JSON_EXTRACT(CAST(opened_status AS JSON), '$."${userId}"') IS NULL`,
+          );
         const readKeyMissingLiteral = isPostgres
           ? (sequelize as any).literal(`(read_status::jsonb ->> '${userId}') IS NULL`)
           : (sequelize as any).literal(
-              `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
-            );
+            `JSON_EXTRACT(CAST(read_status AS JSON), '$."${userId}"') IS NULL`,
+          );
         try {
           // Try opened_status first (preferred method)
           unreadCounts = await (Message as any).findAll({
