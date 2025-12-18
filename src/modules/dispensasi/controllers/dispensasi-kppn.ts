@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import sequelize from "../../../config/sequelize.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 import Dispensasi from "../../../models/Dispensasi.js";
 import Kontrak from "../../../models/Kontrak.js";
@@ -43,24 +44,129 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage });
 
+// Helper to pick the right database connection based on the query content
+const getSequelize = (query: string) => {
+  if (query.includes("laporan_2023") || query.includes("dbref")) {
+    return sequelizeMonev;
+  }
+  return sequelize;
+};
+
 export const tayangDispensasi = async (req: Request, res: Response) => {
   const requestStartTime = Date.now();
   const queryTimeoutMs = 30000; // 30 second timeout
 
   try {
-    const queryParams = req.query.queryParams as string;
-    const limit = parseInt((req.query.limit as string) || "15", 10);
-    const page = parseInt((req.query.page as string) || "0", 10);
-    const offset = page * limit;
-    const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
+    // Check for decoded query from route handler (custom property)
+    let decryptedData = (req as any).decodedQuery as string;
+    let limit = (req as any).queryLimit as number;
+    let page = (req as any).queryPage as number;
 
-    if (!decryptedData || decryptedData.trim().length === 0) {
+    // Fallback to query params if not set by route handler (for /tayang-dispensasi route)
+    if (!decryptedData) {
+      const queryParams = req.query.queryParams as string;
+      limit = parseInt((req.query.limit as string) || "15", 10);
+      page = parseInt((req.query.page as string) || "0", 10);
+
+      console.log(`[Dispensasi] Using query.queryParams: ${queryParams?.substring(0, 80)}...`);
+
+      if (queryParams) {
+        // Try to decode if it looks like base64
+        try {
+          const decoded = decodeQueryParam(queryParams);
+          if (decoded && /SELECT|FROM/i.test(decoded)) {
+            decryptedData = decoded;
+            console.log(`[Dispensasi] Decoded from base64 via query params`);
+          }
+        } catch (e) {
+          console.error(`[Dispensasi] Decode error:`, e);
+        }
+      }
+    } else {
+      console.log(
+        `[Dispensasi] Using decodedQuery from route: ${decryptedData.substring(0, 80)}...`,
+      );
+    }
+
+    const offset = page * limit;
+
+    // Clean up quotes if needed (but be careful not to remove important SQL quotes)
+    decryptedData = decryptedData.replace(/^["']|["']$/g, "").trim();
+
+    if (!decryptedData || decryptedData.length === 0) {
+      console.error("[Dispensasi] Empty query after processing");
       return res.status(400).json({ error: "Empty query" });
     }
+
+    console.log(
+      `[Dispensasi] Query Page: ${page}, Limit: ${limit}, Length: ${decryptedData.length}`,
+    );
 
     // Add request metadata logging
     console.log(
       `[Dispensasi Query] Page: ${page}, Limit: ${limit}, Query length: ${decryptedData.length}`,
+    );
+
+    // Debug: Check database connection and available schemas
+    try {
+      const [dbInfo] = (await sequelize.query(
+        "SELECT current_database() as db, current_schema() as schema, version()",
+        { type: QueryTypes.SELECT },
+      )) as any[];
+      console.error(`[Dispensasi DEBUG] Main DB: ${dbInfo.db}, Schema: ${dbInfo.schema}`);
+
+      const schemas = (await sequelize.query(
+        "SELECT schema_name FROM information_schema.schemata ORDER BY schema_name",
+        { type: QueryTypes.SELECT },
+      )) as any[];
+      console.error(
+        `[Dispensasi DEBUG] Main DB Schemas:`,
+        schemas.map((s: any) => s.schema_name).join(", "),
+      );
+
+      // Check if tables exist in laporan_2023 in Main DB
+      const tables = (await sequelize.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'laporan_2023' LIMIT 10",
+        { type: QueryTypes.SELECT },
+      )) as any[];
+      console.error(
+        `[Dispensasi DEBUG] Tables in laporan_2023 (Main DB):`,
+        tables.map((t: any) => t.table_name).join(", "),
+      );
+
+      // Also check Monev DB if Main DB doesn't have the schema
+      if (!schemas.some((s: any) => s.schema_name === "laporan_2023")) {
+        console.error(`[Dispensasi DEBUG] laporan_2023 NOT FOUND in Main DB. Checking Monev DB...`);
+        try {
+          const [monevDbInfo] = (await sequelizeMonev.query(
+            "SELECT current_database() as db, current_schema() as schema",
+            { type: QueryTypes.SELECT },
+          )) as any[];
+          console.error(
+            `[Dispensasi DEBUG] Monev DB: ${monevDbInfo.db}, Schema: ${monevDbInfo.schema}`,
+          );
+
+          const monevSchemas = (await sequelizeMonev.query(
+            "SELECT schema_name FROM information_schema.schemata ORDER BY schema_name",
+            { type: QueryTypes.SELECT },
+          )) as any[];
+          console.error(
+            `[Dispensasi DEBUG] Monev DB Schemas:`,
+            monevSchemas.map((s: any) => s.schema_name).join(", "),
+          );
+        } catch (monevErr: any) {
+          console.error(`[Dispensasi DEBUG] Monev DB check failed:`, monevErr.message);
+        }
+      }
+    } catch (dbError: any) {
+      console.error(`[Dispensasi DEBUG] DB check failed:`, dbError.message);
+    }
+
+    // Decide which sequelize instance to use
+    // Based on the presence of 'laporan_2023' or 'dbref', we likely need the Monev database
+    let activeSequelize = getSequelize(decryptedData);
+    console.error(
+      `[Dispensasi DEBUG] Using ${activeSequelize === sequelizeMonev ? "Monev" : "Main"} DB for query.`,
     );
 
     const resultsQuery = `${decryptedData} LIMIT ${limit} OFFSET ${offset}`;
@@ -72,23 +178,46 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
     try {
       // Execute data query with timeout
       const queryResult = (await Promise.race([
-        sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
+        activeSequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
         new Promise<any[]>((_, reject) =>
           setTimeout(() => reject(new Error("Query timeout (data)")), queryTimeoutMs),
         ),
       ])) as any[];
       results = queryResult;
     } catch (error: any) {
-      console.error(`[Dispensasi] Data query timeout/error: ${error.message}`);
-      // Return partial results instead of full error
-      results = [];
+      console.error(
+        `[Dispensasi] Data query error on ${activeSequelize === sequelizeMonev ? "Monev" : "Main"} DB: ${error.message}`,
+      );
+
+      // Fallback: If it failed on Main DB, try Monev DB
+      if (
+        activeSequelize === sequelize &&
+        (error.message.includes("does not exist") || error.message.includes("relation"))
+      ) {
+        console.error(`[Dispensasi] Retrying query on Monev DB...`);
+        try {
+          results = (await Promise.race([
+            sequelizeMonev.query(resultsQuery, { type: QueryTypes.SELECT }),
+            new Promise<any[]>((_, reject) =>
+              setTimeout(() => reject(new Error("Query timeout (data retry)")), queryTimeoutMs),
+            ),
+          ])) as any[];
+          activeSequelize = sequelizeMonev; // Update active for count query
+          console.error(`[Dispensasi] Retry on Monev DB successful!`);
+        } catch (retryError: any) {
+          console.error(`[Dispensasi] Retry on Monev DB also failed: ${retryError.message}`);
+          results = [];
+        }
+      } else {
+        results = [];
+      }
     }
 
-    // Get total count separately (don't block on this)
+    // Get total count separately
     try {
       const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
       const totalCountResult = (await Promise.race([
-        sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+        activeSequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
         new Promise<any[]>((_, reject) =>
           setTimeout(() => reject(new Error("Query timeout (count)")), queryTimeoutMs),
         ),
@@ -96,38 +225,54 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
       totalCount =
         (totalCountResult as any)[0]?.totalcount || (totalCountResult as any)[0]?.totalCount || 0;
     } catch (error: any) {
-      console.error(`[Dispensasi] Count query timeout/error: ${error.message}`);
+      console.error(`[Dispensasi] Count query error: ${error.message}`);
       totalCount = results.length; // Fallback
     }
 
     const duration = Date.now() - requestStartTime;
     console.log(`[Dispensasi Query] Completed in ${duration}ms, returned ${results.length} rows`);
 
-    res.json({
+    // Get client info and emit socket BEFORE sending response
+    try {
+      const clientIP =
+        (req.headers?.["x-forwarded-for"] as string) ||
+        req.ip ||
+        req.connection?.remoteAddress ||
+        "unknown";
+      const io = req.app?.get("io") as SocketIOServer | undefined;
+      if (io) {
+        io.emit(
+          "running_querys",
+          `dispensasi, IP: ${clientIP} username: ${req.query.user} duration: ${duration}ms rows: ${results.length}`,
+        );
+      }
+    } catch (socketError) {
+      // Don't let socket errors crash the response
+      console.error("[Dispensasi] Socket emit error:", socketError);
+    }
+
+    // Send response last
+    return res.json({
       result: results,
       page,
       limit,
       totalPages: Math.ceil(totalCount / limit),
       totalRows: totalCount,
     });
-
-    const clientIP =
-      (req.headers["x-forwarded-for"] as string) || req.ip || req.connection?.remoteAddress || "";
-    const io = req.app.get("io") as SocketIOServer | undefined;
-    io?.emit(
-      "running_querys",
-      `dispensasi, IP: ${clientIP} username: ${req.query.user} duration: ${duration}ms rows: ${results.length}`,
-    );
   } catch (error: any) {
     console.error("[Dispensasi] Controller error:", error);
-    const io = req.app.get("io") as SocketIOServer | undefined;
-    io?.emit("error_querys", `tayang dispensasi ${error.message}`);
-    return res
-      .status(500)
-      .json({
-        error: error?.message || "Server error",
-        timeout: error?.message?.includes("timeout"),
-      });
+
+    // Try to emit error socket event
+    try {
+      const io = req.app?.get("io") as SocketIOServer | undefined;
+      if (io) {
+        io.emit("error_querys", `tayang dispensasi ${error.message}`);
+      }
+    } catch (socketError) {
+      // Ignore socket errors in error handler
+    }
+
+    throw error; // Let error handler middleware handle it
   }
 };
 
@@ -143,8 +288,8 @@ export const tayangKontrak = async (req: Request, res: Response) => {
     const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
 
     const [results, totalCountResult] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
-      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+      getSequelize(resultsQuery).query(resultsQuery, { type: QueryTypes.SELECT }),
+      getSequelize(totalCountQuery).query(totalCountQuery, { type: QueryTypes.SELECT }),
     ]);
 
     const totalCount =
@@ -185,8 +330,8 @@ export const tayangTup = async (req: Request, res: Response) => {
     const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
 
     const [results, totalCountResult] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
-      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+      getSequelize(resultsQuery).query(resultsQuery, { type: QueryTypes.SELECT }),
+      getSequelize(totalCountQuery).query(totalCountQuery, { type: QueryTypes.SELECT }),
     ]);
 
     const totalCount =
@@ -386,7 +531,7 @@ export const cariSatker = async (req: Request, res: Response) => {
   try {
     const resultsQuery = `${decryptedData} `;
     const [results] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
+      getSequelize(resultsQuery).query(resultsQuery, { type: QueryTypes.SELECT }),
     ]);
     const io = req.app.get("io") as SocketIOServer | undefined;
     io?.emit("running_querys", "cari satker ...");
@@ -934,8 +1079,11 @@ export const tayangMonitoring = async (req: Request, res: Response) => {
 `;
 
     const [results, totalCountResult] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT, replacements: { limit, offset } }),
-      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+      getSequelize(resultsQuery).query(resultsQuery, {
+        type: QueryTypes.SELECT,
+        replacements: { limit, offset },
+      }),
+      getSequelize(totalCountQuery).query(totalCountQuery, { type: QueryTypes.SELECT }),
     ]);
 
     const totalCount = (totalCountResult as any)[0]?.totalCount || 0;

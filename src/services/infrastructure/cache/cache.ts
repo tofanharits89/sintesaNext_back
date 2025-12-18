@@ -181,8 +181,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache GET skipped (Redis disconnected) for key: ${key}`);
+      if (!this.redis || !this.isConnected) {
+        logger.debug(
+          `Cache GET skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
+        );
         this.stats.misses++;
         this.updateResponseTime(startTime);
         return null;
@@ -211,8 +213,10 @@ class RedisCache {
     const startTime = Date.now();
     try {
       this.metrics.totalOperations++;
-      if (!this.isConnected) {
-        logger.debug(`Cache TTL skipped (Redis disconnected) for key: ${key}`);
+      if (!this.redis || !this.isConnected) {
+        logger.debug(
+          `Cache TTL skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
+        );
         this.updateResponseTime(startTime);
         return null;
       }
@@ -239,18 +243,20 @@ class RedisCache {
       const ttl = options.ttl || 300; // Default 5 minutes
       const stringValue = JSON.stringify(value);
 
-      if (!this.isConnected) {
-        logger.debug(`Cache SET skipped (Redis disconnected) for key: ${key}`);
+      if (!this.redis || !this.isConnected) {
+        logger.debug(
+          `Cache SET skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
+        );
         this.updateResponseTime(startTime);
         return false;
       }
 
       // Support NX option for locking
       if (options.nx) {
-        const result = await this.redis.set(key, stringValue, 'EX', ttl, 'NX');
+        const result = await this.redis.set(key, stringValue, "EX", ttl, "NX");
         this.updateResponseTime(startTime);
         await this.updateKeyCount();
-        return result === 'OK';
+        return result === "OK";
       }
 
       await this.redis.setex(key, ttl, stringValue);
@@ -274,8 +280,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache DEL skipped (Redis disconnected) for key: ${key}`);
+      if (!this.redis || !this.isConnected) {
+        logger.debug(
+          `Cache DEL skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
+        );
         this.updateResponseTime(startTime);
         return false;
       }
@@ -299,8 +307,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache EXISTS skipped (Redis disconnected) for key: ${key}`);
+      if (!this.redis || !this.isConnected) {
+        logger.debug(
+          `Cache EXISTS skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
+        );
         this.updateResponseTime(startTime);
         return false;
       }
@@ -323,8 +333,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache KEYS skipped (Redis disconnected) for pattern: ${pattern}`);
+      if (!this.redis || !this.isConnected) {
+        logger.debug(
+          `Cache KEYS skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for pattern: ${pattern}`,
+        );
         this.updateResponseTime(startTime);
         return [];
       }
@@ -347,8 +359,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache CLEAR_PATTERN skipped (Redis disconnected) for pattern: ${pattern}`);
+      if (!this.redis || !this.isConnected) {
+        logger.debug(
+          `Cache CLEAR_PATTERN skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for pattern: ${pattern}`,
+        );
         this.updateResponseTime(startTime);
         return 0;
       }
@@ -382,7 +396,7 @@ class RedisCache {
 
   private async updateKeyCount(): Promise<void> {
     try {
-      if (this.isConnected) {
+      if (this.redis && this.isConnected) {
         this.stats.keyCount = await this.redis.dbsize();
       }
     } catch (error) {

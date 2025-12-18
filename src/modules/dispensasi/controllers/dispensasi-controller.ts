@@ -1,18 +1,27 @@
 import { Request, Response } from "express";
-import sequelize from "../../../config/sequelize";
+import sequelize from "../../../config/sequelize.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
-import Dispensasi from "../../../models/Dispensasi";
-import Kontrak from "../../../models/Kontrak";
-import Tup from "../../../models/Tup";
-import Lampiran from "../../../models/Lampiran"; // SPM lampiran
-import LampiranKontrak from "../../../models/Lampiran-kontrak";
-import LampiranTup from "../../../models/Lampiran-tup";
-import Satker from "../../../models/Carisatker";
-import Satker2 from "../../../models/Carisatker"; // fallback - using same model for kdkanwil lookup
+import Dispensasi from "../../../models/Dispensasi.js";
+import Kontrak from "../../../models/Kontrak.js";
+import Tup from "../../../models/Tup.js";
+import Lampiran from "../../../models/Lampiran.js"; // SPM lampiran
+import LampiranKontrak from "../../../models/Lampiran-kontrak.js";
+import LampiranTup from "../../../models/Lampiran-tup.js";
+import Satker from "../../../models/Carisatker.js";
+import Satker2 from "../../../models/Carisatker.js"; // fallback - using same model for kdkanwil lookup
 import moment from "moment-timezone";
 import multer from "multer";
 import fs from "fs";
 import path from "path";
+
+// Helper to pick the right database connection based on the query content
+const getSequelize = (query: string) => {
+  if (query.includes("laporan_2023") || query.includes("dbref")) {
+    return sequelizeMonev;
+  }
+  return sequelize;
+};
 
 // Helper to decode base64 encoded query string from frontend (btoa)
 function decodeQueryParam(q: string): string {
@@ -58,8 +67,8 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
     const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
 
     const [results, totalCountResult] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
-      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+      getSequelize(resultsQuery).query(resultsQuery, { type: QueryTypes.SELECT }),
+      getSequelize(totalCountQuery).query(totalCountQuery, { type: QueryTypes.SELECT }),
     ]);
 
     const totalCount =
@@ -74,7 +83,7 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error(error);
-    return res.status(500).json({ error: error?.message || "Server error" });
+    throw error;
   }
 };
 
@@ -90,8 +99,8 @@ export const tayangKontrak = async (req: Request, res: Response) => {
     const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
 
     const [results, totalCountResult] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
-      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+      getSequelize(resultsQuery).query(resultsQuery, { type: QueryTypes.SELECT }),
+      getSequelize(totalCountQuery).query(totalCountQuery, { type: QueryTypes.SELECT }),
     ]);
 
     const totalCount =
@@ -106,7 +115,7 @@ export const tayangKontrak = async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error(error);
-    return res.status(500).json({ error: error?.message || "Server error" });
+    throw error;
   }
 };
 
@@ -122,8 +131,8 @@ export const tayangTup = async (req: Request, res: Response) => {
     const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
 
     const [results, totalCountResult] = await Promise.all([
-      sequelize.query(resultsQuery, { type: QueryTypes.SELECT }),
-      sequelize.query(totalCountQuery, { type: QueryTypes.SELECT }),
+      getSequelize(resultsQuery).query(resultsQuery, { type: QueryTypes.SELECT }),
+      getSequelize(totalCountQuery).query(totalCountQuery, { type: QueryTypes.SELECT }),
     ]);
 
     const totalCount =
@@ -138,7 +147,7 @@ export const tayangTup = async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error(error);
-    return res.status(500).json({ error: error?.message || "Server error" });
+    throw error;
   }
 };
 
