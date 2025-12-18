@@ -1,7 +1,7 @@
 import express from "express";
 import { authenticate } from "../../../middleware/auth.js";
 import { generalRateLimit } from "../../../middleware/rateLimitMiddleware.js";
-import { chatWithRag } from "../controllers/rag.controller.js";
+import { chatWithRag, chatWithRagStream } from "../controllers/rag.controller.js";
 
 const router = express.Router();
 
@@ -17,6 +17,17 @@ router.post(
   "/chat",
   generalRateLimit("rag-chat", 60, 60),
   chatWithRag,
+);
+
+/**
+ * @route POST /api/v1/rag/chat/stream
+ * @desc Streaming chat with SSE - real-time agent responses
+ * @access Private
+ */
+router.post(
+  "/chat/stream",
+  generalRateLimit("rag-chat-stream", 60, 60),
+  chatWithRagStream,
 );
 
 export default router;
