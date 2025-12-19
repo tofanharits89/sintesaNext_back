@@ -132,7 +132,7 @@ export async function callRagService(payload: RagChatRequest): Promise<RagChatRe
  * SSE Event types from the streaming agent endpoint
  */
 export interface StreamEvent {
-  type: 'step_start' | 'tool_call' | 'tool_result' | 'sources' | 'content' | 'done' | 'error';
+  type: 'step_start' | 'tool_call' | 'tool_result' | 'sources' | 'content' | 'done' | 'error' | 'agent_selected';
   step?: number;
   action?: string;
   tool?: string;
@@ -148,6 +148,7 @@ export interface StreamEvent {
   error_type?: string;
   message?: string;
   recoverable?: boolean;
+  agent_name?: string;
 }
 
 /**
