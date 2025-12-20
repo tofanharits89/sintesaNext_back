@@ -5,7 +5,7 @@
   "main": "dist/server.js",
   "type": "module",
   "scripts": {
-    "start": "node dist/server.js",
+    "start": "cross-env NODE_ENV=production node dist/server.js",
     "start:prod": "npm run validate:secrets && cross-env NODE_ENV=production node dist/server.js",
     "start:monitored": "run-p start:server start:monitor:tab",
     "start:server": "node dist/server.js",
