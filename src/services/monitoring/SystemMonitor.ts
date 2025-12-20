@@ -172,8 +172,11 @@ export class SystemMonitor extends EventEmitter {
     const networkInterfaces = this.processNetworkStats(networkStats);
 
     // Format disk information - filter out invalid/phantom drives (0 size or NaN usage)
+    // Also exclude optical drives (CDFS, UDF) which have fixed capacity and trigger false alerts
+    const excludedFilesystems = ["cdfs", "udf", "iso9660"];
     const diskInfo = diskStats
-      .filter((disk) => disk.size > 0) // Skip drives with no size (phantom drives like D:)
+      .filter((disk) => disk.size > 0) // Skip drives with no size (phantom drives)
+      .filter((disk) => !excludedFilesystems.includes(disk.type.toLowerCase())) // Skip optical drives
       .map((disk) => ({
         total: disk.size,
         used: disk.used,
