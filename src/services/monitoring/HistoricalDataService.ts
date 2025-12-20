@@ -419,7 +419,22 @@ export class HistoricalDataService extends EventEmitter {
   }
 
   private async getCurrentDiskUsage(): Promise<number> {
-    // This would need integration with system monitoring
+    try {
+      const si = await import("systeminformation");
+      const disks = await si.fsSize();
+
+      // Find valid disk (skip phantom drives with 0 size)
+      const appDrive = process.cwd().charAt(0).toUpperCase() + ":";
+      const validDisks = disks.filter((d) => d.size > 0);
+      const mainDisk = validDisks.find((d) => d.mount.toUpperCase().startsWith(appDrive))
+        || validDisks[0];
+
+      if (mainDisk && mainDisk.size > 0) {
+        return (mainDisk.used / mainDisk.size) * 100;
+      }
+    } catch {
+      // Fallback to mock if systeminformation fails
+    }
     return 50 + Math.random() * 15;
   }
 

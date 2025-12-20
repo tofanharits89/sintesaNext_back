@@ -171,16 +171,19 @@ export class SystemMonitor extends EventEmitter {
     // Process network stats to calculate rates
     const networkInterfaces = this.processNetworkStats(networkStats);
 
-    // Format disk information
-    const diskInfo = diskStats.map((disk) => ({
-      total: disk.size,
-      used: disk.used,
-      free: disk.available,
-      usage: (disk.used / disk.size) * 100,
-      device: disk.fs,
-      filesystem: disk.type,
-      mount: disk.mount,
-    }));
+    // Format disk information - filter out invalid/phantom drives (0 size or NaN usage)
+    const diskInfo = diskStats
+      .filter((disk) => disk.size > 0) // Skip drives with no size (phantom drives like D:)
+      .map((disk) => ({
+        total: disk.size,
+        used: disk.used,
+        free: disk.available,
+        usage: (disk.used / disk.size) * 100,
+        device: disk.fs,
+        filesystem: disk.type,
+        mount: disk.mount,
+      }))
+      .filter((disk) => !isNaN(disk.usage) && isFinite(disk.usage)); // Extra safety for edge cases
 
     // Get temperature information
     const temperatureInfo = this.processTemperatureData(temp);

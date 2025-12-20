@@ -124,17 +124,13 @@ function setupEventListeners(): void {
     const highAlerts = alerts.filter((alert: any) => alert.severity === "high");
 
     if (criticalAlerts.length > 0) {
-      logger.error("[Monitoring] Critical alerts", {
-        count: criticalAlerts.length,
-        messages: criticalAlerts.map((a: any) => a.message),
-      });
+      const messages = criticalAlerts.map((a: any) => a.message).join("; ");
+      logger.error(`[Monitoring] Critical alerts (${criticalAlerts.length}): ${messages}`);
     }
 
     if (highAlerts.length > 0) {
-      logger.warn("[Monitoring] High priority alerts", {
-        count: highAlerts.length,
-        messages: highAlerts.map((a: any) => a.message),
-      });
+      const messages = highAlerts.map((a: any) => a.message).join("; ");
+      logger.warn(`[Monitoring] High priority alerts (${highAlerts.length}): ${messages}`);
     }
   });
 
