@@ -37,6 +37,7 @@ const DEFAULT_TIMEOUT_MS = Number(process.env.RAG_SERVICE_TIMEOUT_MS || 180_000)
 export async function callRagService(payload: RagChatRequest): Promise<RagChatResponse> {
   const baseUrl = (process.env.RAG_SERVICE_URL || "http://localhost:8005").replace(/\/$/, "");
   const url = `${baseUrl}/v1/agent/chat`;
+  const apiKey = process.env.RAG_SERVICE_API_KEY;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
@@ -50,11 +51,16 @@ export async function callRagService(payload: RagChatRequest): Promise<RagChatRe
   });
 
   try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (apiKey) {
+      headers["X-API-Key"] = apiKey;
+    }
+
     const res = await fetch(url as any, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      } as any,
+      headers: headers as any,
       body: JSON.stringify({
         user_id: payload.userId,
         session_id: payload.sessionId,
@@ -161,6 +167,7 @@ export async function* callRagServiceStream(
 ): AsyncGenerator<StreamEvent, void, unknown> {
   const baseUrl = (process.env.RAG_SERVICE_URL || "http://localhost:8005").replace(/\/$/, "");
   const url = `${baseUrl}/v1/agent/chat/stream`;
+  const apiKey = process.env.RAG_SERVICE_API_KEY;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
@@ -168,12 +175,17 @@ export async function* callRagServiceStream(
   logger.info(`[RAG] streaming call start: ${url} | session: ${payload.sessionId} | msgLen: ${payload.message?.length ?? 0}`);
 
   try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "Accept": "text/event-stream",
+    };
+    if (apiKey) {
+      headers["X-API-Key"] = apiKey;
+    }
+
     const res = await fetch(url as any, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "text/event-stream",
-      } as any,
+      headers: headers as any,
       body: JSON.stringify({
         user_id: payload.userId,
         session_id: payload.sessionId,
