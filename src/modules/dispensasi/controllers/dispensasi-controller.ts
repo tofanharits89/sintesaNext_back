@@ -37,23 +37,59 @@ function decodeQueryParam(q: string): string {
   }
 }
 
-// Multer storage config
+// Multer storage config (use absolute paths, ensure directories exist and restrict file type/size)
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const jenis = req.body.jenis; // expected by frontend
-    if (jenis === "01") cb(null, "./public/Setuju_dispen/SPM/BIASA");
-    else if (jenis === "03") cb(null, "./public/Setuju_dispen/SPM/RPATA");
-    else if (jenis === "02") cb(null, "./public/Setuju_dispen/Kontrak");
-    else if (jenis === "04") cb(null, "./public/Setuju_dispen/TUP");
-    else cb(new Error("Jenis file tidak valid"), "");
+    let jenis = (req.body as any)?.jenis;
+    if (!jenis) {
+      // Fallback: default to SPM BIASA if frontend didn't send jenis before file
+      console.warn("[Dispensasi] 'jenis' field missing in form data; defaulting to '01'");
+      jenis = "01";
+    }
+
+    let uploadPath = "";
+    if (jenis === "01")
+      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "SPM", "BIASA");
+    else if (jenis === "03")
+      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "SPM", "RPATA");
+    else if (jenis === "02")
+      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "Kontrak");
+    else if (jenis === "04")
+      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "TUP");
+    else return cb(new Error("Jenis file tidak valid"), "");
+
+    try {
+      if (!fs.existsSync(uploadPath)) {
+        fs.mkdirSync(uploadPath, { recursive: true });
+        console.log(`[Dispensasi] Created upload directory: ${uploadPath}`);
+      }
+      return cb(null, uploadPath);
+    } catch (err: any) {
+      console.error(`[Dispensasi] Failed to ensure upload dir: ${uploadPath}`, err?.message || err);
+      return cb(err, "");
+    }
   },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname);
-    cb(null, `${file.fieldname}-${Date.now()}${ext}`);
+    // Use a safer filename: include original name sanitized plus timestamp
+    const safeName = file.originalname.replace(/[^a-zA-Z0-9.-_]/g, "_");
+    cb(null, `${Date.now()}-${safeName}`);
   },
 });
 
-const upload = multer({ storage });
+// Accept PDF-like mimetypes (allow octet-stream for browsers that send it) and set size limit 2MB
+const fileFilter = (_req: any, file: any, cb: any) => {
+  const allowedMimes = ["application/pdf", "application/x-pdf", "application/octet-stream"];
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  if (allowedMimes.includes(file.mimetype) || ext === ".pdf") {
+    cb(null, true);
+  } else {
+    console.warn(`[Dispensasi] Rejected file - mimetype=${file.mimetype} ext=${ext}`);
+    cb(new Error("Only PDF files are allowed"), false);
+  }
+};
+
+const upload = multer({ storage, fileFilter, limits: { fileSize: 2 * 1024 * 1024 } });
 
 export const tayangDispensasi = async (req: Request, res: Response) => {
   const queryParams = req.query.queryParams as string;
@@ -153,8 +189,52 @@ export const tayangTup = async (req: Request, res: Response) => {
 
 export const SimpanDispensasi = (req: Request, res: Response) => {
   upload.single("file")(req as any, res as any, async (err: any) => {
-    if (err) return res.status(422).json({ msg: "Invalid File" });
-    if (!req.file) return res.status(400).json({ msg: "No File Uploaded" });
+    if (err) {
+      // Multer errors (fileFilter, limits, disk errors) end up here
+      console.error("Multer upload error:", err);
+      return res.status(422).json({
+        msg: "Gagal Upload File",
+        detail: err.message || "Invalid File",
+        code: err.code || null,
+      });
+    }
+
+    if (!req.file) {
+      console.error("No file present after multer processing", { body: req.body });
+      return res.status(422).json({ msg: "File tidak terlampir" });
+    }
+
+    // debug: log file and body summary
+    console.log("[Dispensasi] Received file:", {
+      fieldname: req.file.fieldname,
+      originalname: req.file.originalname,
+      mimetype: req.file.mimetype,
+      size: req.file.size,
+      destination: (req.file as any).destination,
+      filename: req.file.filename,
+    });
+
+    // Validate file signature (magic bytes) to ensure it's a PDF
+    try {
+      const uploadedPath =
+        (req.file as any).path ||
+        path.join((req.file as any).destination || "", (req.file as any).filename || "");
+      const header = fs.readFileSync(uploadedPath, { encoding: null, flag: "r" });
+      const magic = header && header.slice ? header.slice(0, 4).toString() : "";
+      if (!magic.startsWith("%PDF")) {
+        try {
+          // remove the invalid file
+          if (fs.existsSync(uploadedPath)) fs.unlinkSync(uploadedPath);
+        } catch (unlinkErr) {
+          console.error("Failed to remove non-PDF upload:", unlinkErr);
+        }
+        console.warn(`[Dispensasi] Uploaded file failed PDF signature check: magic=${magic}`);
+        return res.status(422).json({ msg: "File bukan PDF", detail: "Signature mismatch" });
+      }
+    } catch (sigErr: any) {
+      console.error("Error validating uploaded file signature:", sigErr);
+      return res.status(500).json({ msg: "Error memproses file", detail: sigErr.message });
+    }
 
     try {
       const {
@@ -167,9 +247,9 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
         tanggalPersetujuan,
         nomorPersetujuan,
         jenis,
+        file,
       } = req.body as any;
 
-      const file = req.file as Express.Multer.File;
       const ext = path.extname(file.originalname);
       const fileName = file.filename;
       const allowedType = [".pdf"];

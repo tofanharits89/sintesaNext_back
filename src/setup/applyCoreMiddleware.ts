@@ -28,8 +28,22 @@ export function applyCoreMiddleware(app: express.Express, options: CoreMiddlewar
   app.use(cors(corsOptions));
   app.use(compression(compressionOptions));
   app.use(cookieParser());
-  app.use(express.json({ limit: "10mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+
+  // Skip body parsers for multipart/form-data (let multer handle file uploads)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.headers["content-type"]?.includes("multipart/form-data")) {
+      return next();
+    }
+    express.json({ limit: "10mb" })(req, res, next);
+  });
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.headers["content-type"]?.includes("multipart/form-data")) {
+      return next();
+    }
+    express.urlencoded({ extended: true, limit: "10mb" })(req, res, next);
+  });
+
   app.use(inputSanitizationMiddleware());
   app.use(addRequestId);
   app.use(securityHeadersMiddleware);
