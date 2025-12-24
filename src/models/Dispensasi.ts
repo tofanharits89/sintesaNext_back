@@ -134,6 +134,9 @@ const Dispensasi = sequelize.define<DispensasiModel>(
     schema: "laporan_2023",
     timestamps: true,
     underscored: true,
+    createdAt: "created_at",
+    updatedAt: "updated_at",
+    freezeTableName: true,
     indexes: [
       {
         name: "idx_dispensasi_spm_id",

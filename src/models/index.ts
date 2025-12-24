@@ -12,6 +12,7 @@ import Carisatker from "./Carisatker.js";
 import SavedQuery from "./SavedQuery.js";
 import TokenNadine from "./Token-nadine.js";
 import SettingNadine from "./Setting-nadine.js";
+import Dispensasi from "./Dispensasi.js";
 import logger from "../config/logger.js";
 
 // Define associations with proper cascade behavior and constraints
@@ -173,6 +174,7 @@ export {
   SavedQuery,
   TokenNadine,
   SettingNadine,
+  Dispensasi,
 };
 
 // Export a function to sync all models with proper foreign key constraints
@@ -190,6 +192,7 @@ export const syncModels = async (options: { force?: boolean } = {}): Promise<voi
     await MenuUsage.sync(options);
     await Carisatker.sync(options);
     await SavedQuery.sync(options);
+    await Dispensasi.sync(options);
     await TokenNadine.sync(options);
     await SettingNadine.sync(options);
 
@@ -211,6 +214,7 @@ export const validateAssociations = (): Record<string, string[]> => {
     NotificationRead: Object.keys(NotificationRead.associations),
     UserLoginHistory: Object.keys(UserLoginHistory.associations),
     MenuUsage: Object.keys(MenuUsage.associations),
+    Dispensasi: Object.keys(Dispensasi.associations),
     TokenNadine: Object.keys(TokenNadine.associations),
     SettingNadine: Object.keys(SettingNadine.associations),
   };

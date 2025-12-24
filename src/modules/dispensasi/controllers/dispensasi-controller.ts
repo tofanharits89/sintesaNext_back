@@ -92,15 +92,17 @@ const fileFilter = (_req: any, file: any, cb: any) => {
 const upload = multer({ storage, fileFilter, limits: { fileSize: 2 * 1024 * 1024 } });
 
 export const tayangDispensasi = async (req: Request, res: Response) => {
-  const queryParams = req.query.queryParams as string;
-  const limit = parseInt((req.query.limit as string) || "50", 10);
-  const page = parseInt((req.query.page as string) || "0", 10);
+  // Support both: query parameter and route parameter (from dynamic route)
+  let decodedData = (req as any).decodedQuery || decodeQueryParam(req.query.queryParams as string);
+  const limit = (req as any).queryLimit || parseInt((req.query.limit as string) || "50", 10);
+  const page = (req as any).queryPage || parseInt((req.query.page as string) || "0", 10);
   const offset = page * limit;
-  const decryptedData = decodeQueryParam(queryParams || "").replace(/"/g, "");
+
+  decodedData = decodedData.replace(/"/g, "");
 
   try {
-    const resultsQuery = `${decryptedData} LIMIT ${limit} OFFSET ${offset}`;
-    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+    const resultsQuery = `${decodedData} LIMIT ${limit} OFFSET ${offset}`;
+    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decodedData}) AS totalCountSubquery`;
 
     const [results, totalCountResult] = await Promise.all([
       getSequelize(resultsQuery).query(resultsQuery, { type: QueryTypes.SELECT }),
