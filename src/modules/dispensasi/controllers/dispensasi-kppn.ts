@@ -91,7 +91,13 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
     const offset = page * limit;
 
     // Clean up quotes if needed (but be careful not to remove important SQL quotes)
-    decryptedData = decryptedData.replace(/^["']|["']$/g, "").trim();
+    // Only remove wrapping quotes if they exist at both ends
+    if (
+      (decryptedData.startsWith('"') && decryptedData.endsWith('"')) ||
+      (decryptedData.startsWith("'") && decryptedData.endsWith("'"))
+    ) {
+      decryptedData = decryptedData.substring(1, decryptedData.length - 1);
+    }
 
     if (!decryptedData || decryptedData.length === 0) {
       console.error("[Dispensasi] Empty query after processing");
@@ -108,6 +114,9 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
     );
 
     // Debug: Check database connection and available schemas
+    // Debug: Check database connection and available schemas
+    // Performance optimization: Commented out heavy debug queries
+    /*
     try {
       const [dbInfo] = (await sequelize.query(
         "SELECT current_database() as db, current_schema() as schema, version()",
@@ -161,6 +170,7 @@ export const tayangDispensasi = async (req: Request, res: Response) => {
     } catch (dbError: any) {
       console.error(`[Dispensasi DEBUG] DB check failed:`, dbError.message);
     }
+    */
 
     // Decide which sequelize instance to use
     // Based on the presence of 'laporan_2023' or 'dbref', we likely need the Monev database
@@ -542,7 +552,74 @@ export const cariSatker = async (req: Request, res: Response) => {
   }
 };
 
-export const SimpanDispensasiKontrak = (req: Request, res: Response) => {
+export const SimpanDispensasiKontrak = async (req: Request, res: Response) => {
+  // Logic to handle JSON request from modal-rekam.tsx
+  if (req.headers["content-type"]?.includes("application/json")) {
+    try {
+      const {
+        tahun,
+        tanggalPermohonan,
+        nomorPermohonan,
+        satker,
+        kppn,
+        alasan, // Maps to kd_dispensasi/dispen
+        tanggalPersetujuan,
+        nomorPersetujuan,
+        jeniskontrak,
+        alasanLainnya, // Maps to uraian/alasan2
+      } = req.body;
+
+      const dataDispen = await Kontrak.findOne({
+        attributes: ["nopermohonan", "tgpermohonan"],
+        where: { nopermohonan: nomorPermohonan, kdsatker: satker },
+      });
+      if (dataDispen) return res.status(400).json({ error: "Nomor Permohonan Sudah Ada" });
+
+      const dataSatker = await Satker.findOne({
+        attributes: ["kddept", "kdunit", "kdlokasi", "kdkppn"],
+        where: { kdsatker: satker },
+      });
+      if (!dataSatker) return res.status(400).json({ error: "Data Satker tidak ditemukan" });
+
+      const dataSatker2 = await Satker2.findOne({
+        attributes: ["kdkanwil"],
+        where: { kdsatker: satker },
+      });
+
+      await Kontrak.create({
+        thang: tahun,
+        kddept: dataSatker.getDataValue("kddept"),
+        kdunit: dataSatker.getDataValue("kdunit"),
+        kdkppn: dataSatker.getDataValue("kdkppn"),
+        kdkanwil: dataSatker2?.getDataValue("kdkanwil"),
+        nopermohonan: nomorPermohonan,
+        kd_dispensasi: alasan, // mapped
+        tgpersetujuan: tanggalPersetujuan
+          ? moment(tanggalPersetujuan).tz("Asia/Jakarta").toDate()
+          : null,
+        tgpermohonan: tanggalPermohonan
+          ? moment(tanggalPermohonan).tz("Asia/Jakarta").toDate()
+          : null,
+        nopersetujuan: nomorPersetujuan,
+        uraian: alasanLainnya, // mapped
+        kdsatker: satker,
+        kdlokasi: dataSatker.getDataValue("kdlokasi"),
+        file: null, // No file
+      });
+
+      const io = req.app.get("io") as SocketIOServer | undefined;
+      io?.emit(
+        "running_querys",
+        `simpan dispensasi kontrak (json), IP: ${req.ip} username: ${req.query.user}`
+      );
+      return res.json({ message: "Data berhasil disimpan" });
+    } catch (error: any) {
+      console.error("Error Menyimpan Data Dispensasi (JSON) :", error);
+      return res.status(500).json({ error: "Error Menyimpan Data Dispensasi " + error });
+    }
+  }
+
+  // Original Multer Logic
   upload.single("file")(req as any, res as any, async (err: any) => {
     if (err) return res.status(422).json({ msg: "Invalid File" });
     if (!req.file) return res.status(400).json({ msg: "No File Uploaded" });
