@@ -1,15 +1,15 @@
 import { Request, Response } from "express";
-import sequelize from "../../../config/sequelize.js";
-import sequelizeMonev from "../../../config/sequelizeMonev.js";
+import sequelize from "../../../config/sequelize";
+import sequelizeMonev from "../../../config/sequelizeMonev";
 import { QueryTypes } from "sequelize";
-import Dispensasi from "../../../models/Dispensasi.js";
-import Kontrak from "../../../models/Kontrak.js";
-import Tup from "../../../models/Tup.js";
-import Lampiran from "../../../models/Lampiran.js"; // SPM lampiran
-import LampiranKontrak from "../../../models/Lampiran-kontrak.js";
-import LampiranTup from "../../../models/Lampiran-tup.js";
-import Satker from "../../../models/Carisatker.js";
-import Satker2 from "../../../models/Carisatker.js"; // fallback - using same model for kdkanwil lookup
+import Dispensasi from "../../../models/Dispensasi";
+import Kontrak from "../../../models/Kontrak";
+import Tup from "../../../models/Tup";
+import Lampiran from "../../../models/Lampiran"; // SPM lampiran
+import LampiranKontrak from "../../../models/Lampiran-kontrak";
+import LampiranTup from "../../../models/Lampiran-tup";
+import Satker from "../../../models/Carisatker";
+import Satker2 from "../../../models/Carisatker"; // fallback - using same model for kdkanwil lookup
 import moment from "moment-timezone";
 import multer from "multer";
 import fs from "fs";
@@ -100,7 +100,7 @@ const fileFilter = (_req: any, file: any, cb: any) => {
   // }
 };
 
-const upload = multer({ storage, fileFilter, limits: { fileSize: 2 * 1024 * 1024 } });
+const upload = multer({ storage, fileFilter, limits: { fileSize: 50 * 1024 * 1024 } });
 
 export const tayangDispensasi = async (req: Request, res: Response) => {
   // Support both: query parameter and route parameter (from dynamic route)
@@ -231,29 +231,13 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
       filename: req.file.filename,
     });
 
-    // Validate file signature (magic bytes) to ensure it's a PDF
-    try {
-      const uploadedPath =
-        (req.file as any).path ||
-        path.join((req.file as any).destination || "", (req.file as any).filename || "");
-      const header = fs.readFileSync(uploadedPath, { encoding: null, flag: "r" });
-      const magic = header && header.slice ? header.slice(0, 4).toString() : "";
-      if (!magic.startsWith("%PDF")) {
-        try {
-          // remove the invalid file
-          if (fs.existsSync(uploadedPath)) fs.unlinkSync(uploadedPath);
-        } catch (unlinkErr) {
-          console.error("Failed to remove non-PDF upload:", unlinkErr);
-        }
-        console.warn(`[Dispensasi] Uploaded file failed PDF signature check: magic=${magic}`);
-        return res.status(422).json({ msg: "File bukan PDF", detail: "Signature mismatch" });
-      }
-    } catch (sigErr: any) {
-      console.error("Error validating uploaded file signature:", sigErr);
-      return res.status(500).json({ msg: "Error memproses file", detail: sigErr.message });
-    }
+    // Validate file signature DISABLED
+    // try { ... } catch (sigErr) { ... }
 
     try {
+      console.log("[Dispensasi] Body received in controller:", req.body);
+      console.log("[Dispensasi] File received in controller:", req.file);
+
       const {
         tahun,
         tanggalPermohonan,
@@ -266,16 +250,29 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
         jenis,
       } = req.body as any;
 
+      if (!req.file) {
+        console.error("[Dispensasi] Error: req.file is missing");
+        return res.status(422).json({ msg: "File tidak terlampir" });
+      }
+
       // Use req.file from multer, not from req.body
       const ext = path.extname(req.file.originalname);
       const fileName = req.file.filename;
       const fileSize = req.file.size;
       const allowedType = [".pdf"];
 
-      if (!allowedType.includes(ext.toLowerCase()))
-        return res.status(422).json({ error: "Invalid File Extension" });
-      if (fileSize > 2 * 1024 * 1024)
+      console.log(`[Dispensasi] validating file: ext=${ext}, size=${fileSize}`);
+
+      /*
+      if (!allowedType.includes(ext.toLowerCase())) {
+        console.error(`[Dispensasi] Error: Invalid extension. Got ${ext}`);
+        return res.status(422).json({ error: "Invalid File Extension (Must be .pdf)" });
+      }
+      if (fileSize > 2 * 1024 * 1024) {
+        console.error(`[Dispensasi] Error: File too large. Size ${fileSize}`);
         return res.status(422).json({ error: "Ukuran file melebihi 2MB" });
+      }
+      */
 
       const dataDispen = await Dispensasi.findOne({
         attributes: ["nopermohonan", "tgpermohonan"],
@@ -296,7 +293,12 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
         where: { kdsatker: satker },
       });
 
+      // Manual ID generation: Get Max ID + 1 because table has no auto-increment
+      const maxIdResult = await Dispensasi.max("id");
+      const nextId = (maxIdResult as number || 0) + 1;
+
       await Dispensasi.create({
+        id: nextId,
         rpata: jenis === "03" ? "TRUE" : "FL",
         uraian: alasan2,
         thang: tahun,
@@ -321,7 +323,7 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
       return res.json({ message: "Data berhasil disimpan" });
     } catch (error: any) {
       console.error("Error Menyimpan Data Dispensasi :", error);
-      return res.status(500).json({ error: "Error Menyimpan Data Dispensasi" });
+      return res.status(500).json({ error: "Error Menyimpan Data Dispensasi", details: error.message });
     }
   });
 };

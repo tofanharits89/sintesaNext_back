@@ -1,11 +1,11 @@
 import express, { Router } from "express";
 import { authenticate } from "../../../middleware/auth";
+import { SimpanDispensasi } from "../controllers/dispensasi-controller";
 import {
   tayangDispensasi,
   tayangKontrak,
   tayangTup,
   tayangMonitoring,
-  SimpanDispensasi,
   SimpanDispensasiKontrak,
   SimpanDispensasiTup,
   SimpanSPM,
