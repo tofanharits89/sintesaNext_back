@@ -81,12 +81,23 @@ const storage = multer.diskStorage({
 const fileFilter = (_req: any, file: any, cb: any) => {
   const allowedMimes = ["application/pdf", "application/x-pdf", "application/octet-stream"];
   const ext = path.extname(file.originalname || "").toLowerCase();
-  if (allowedMimes.includes(file.mimetype) || ext === ".pdf") {
-    cb(null, true);
-  } else {
-    console.warn(`[Dispensasi] Rejected file - mimetype=${file.mimetype} ext=${ext}`);
-    cb(new Error("Only PDF files are allowed"), false);
-  }
+
+  console.log(
+    `[Multer FileFilter] Checking file: ${file.originalname}, mimetype: ${file.mimetype}, ext: ${ext}`,
+  );
+
+  // TEMPORARILY ACCEPT ALL FILES FOR DEBUGGING
+  console.log(`[Multer FileFilter] ✅ TEMPORARILY ACCEPTING ALL FILES FOR DEBUGGING`);
+  cb(null, true);
+
+  // Uncomment this when debugging is done:
+  // if (allowedMimes.includes(file.mimetype) || ext === ".pdf") {
+  //   console.log(`[Multer FileFilter] ✅ File accepted`);
+  //   cb(null, true);
+  // } else {
+  //   console.warn(`[Multer FileFilter] ❌ Rejected file - mimetype=${file.mimetype} ext=${ext}`);
+  //   cb(new Error(`Invalid file type. Mimetype: ${file.mimetype}, Extension: ${ext}`), false);
+  // }
 };
 
 const upload = multer({ storage, fileFilter, limits: { fileSize: 2 * 1024 * 1024 } });
@@ -193,16 +204,20 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
   upload.single("file")(req as any, res as any, async (err: any) => {
     if (err) {
       // Multer errors (fileFilter, limits, disk errors) end up here
-      console.error("Multer upload error:", err);
+      console.error("[Dispensasi] Multer upload error:", {
+        message: err.message,
+        code: err.code,
+        stack: err.stack,
+      });
       return res.status(422).json({
-        msg: "Gagal Upload File",
-        detail: err.message || "Invalid File",
-        code: err.code || null,
+        msg: "Upload File Gagal",
+        error: err.message || "File tidak valid",
+        code: err.code || "UNKNOWN",
       });
     }
 
     if (!req.file) {
-      console.error("No file present after multer processing", { body: req.body });
+      console.error("[Dispensasi] No file present after multer processing", { body: req.body });
       return res.status(422).json({ msg: "File tidak terlampir" });
     }
 
@@ -249,16 +264,17 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
         tanggalPersetujuan,
         nomorPersetujuan,
         jenis,
-        file,
       } = req.body as any;
 
-      const ext = path.extname(file.originalname);
-      const fileName = file.filename;
+      // Use req.file from multer, not from req.body
+      const ext = path.extname(req.file.originalname);
+      const fileName = req.file.filename;
+      const fileSize = req.file.size;
       const allowedType = [".pdf"];
 
       if (!allowedType.includes(ext.toLowerCase()))
-        return res.status(422).json({ error: "Invalid File" });
-      if (file.size > 2 * 1024 * 1024)
+        return res.status(422).json({ error: "Invalid File Extension" });
+      if (fileSize > 2 * 1024 * 1024)
         return res.status(422).json({ error: "Ukuran file melebihi 2MB" });
 
       const dataDispen = await Dispensasi.findOne({
