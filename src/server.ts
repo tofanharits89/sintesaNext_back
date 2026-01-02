@@ -213,23 +213,26 @@ const initializeApp = async () => {
     await initializeTestUsers();
 
     // Session cleanup job - runs every hour to remove expired sessions from DB
-    setInterval(async () => {
-      try {
-        const { Session } = await import('./models/index.js');
-        const { Op } = await import('sequelize');
-        const now = Date.now();
-        const deleted = await Session.destroy({
-          where: {
-            absoluteExpiresAt: { [Op.lt]: now }
+    setInterval(
+      async () => {
+        try {
+          const { Session } = await import("./models/index.js");
+          const { Op } = await import("sequelize");
+          const now = Date.now();
+          const deleted = await Session.destroy({
+            where: {
+              absoluteExpiresAt: { [Op.lt]: now },
+            },
+          });
+          if (deleted > 0) {
+            logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
           }
-        });
-        if (deleted > 0) {
-          logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
+        } catch (error: any) {
+          logger.error("[Cleanup] Session cleanup failed:", error?.message);
         }
-      } catch (error: any) {
-        logger.error('[Cleanup] Session cleanup failed:', error?.message);
-      }
-    }, 60 * 60 * 1000); // Every hour
+      },
+      60 * 60 * 1000,
+    ); // Every hour
 
     logger.info("[Session] Cleanup job started (runs hourly)");
 
