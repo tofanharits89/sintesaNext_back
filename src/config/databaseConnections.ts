@@ -147,10 +147,10 @@ export const testConnection = async (
 ): Promise<boolean> => {
   try {
     await sequelize.authenticate();
-    logger.info(`✅ Connected to ${databaseName} database${additionalInfo ? `: ${additionalInfo}` : ""}`);
+    logger.info(`[Database] Connected to ${databaseName}${additionalInfo ? `: ${additionalInfo}` : ""}`);
     return true;
   } catch (error: any) {
-    logger.error(`❌ Unable to connect to the ${databaseName} database:`, error.message);
+    logger.error(`[Database] Connection failed for ${databaseName}:`, error.message);
     return false;
   }
 };
@@ -209,7 +209,7 @@ export const setPostgresSearchPath = async (
 ): Promise<void> => {
   try {
     await sequelize.query(`SET search_path TO ${schemas.join(", ")};`);
-    logger.info(`✅ PostgreSQL search path set to: ${schemas.join(", ")}`);
+    logger.info(`[Database] PostgreSQL search path set to: ${schemas.join(", ")}`);
 
     // Verify access to schemas
     await sequelize.query(`
@@ -217,7 +217,7 @@ export const setPostgresSearchPath = async (
       WHERE schema_name IN (${schemas.map(s => `'${s}'`).join(", ")})
       LIMIT 1;
     `);
-    logger.info(`✅ Verified access to schemas: ${schemas.join(", ")}`);
+    logger.info(`[Database] Verified access to schemas: ${schemas.join(", ")}`);
   } catch (error: any) {
     logger.error(`❌ Failed to set PostgreSQL search path:`, error.message);
     throw error;

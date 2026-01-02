@@ -10,20 +10,19 @@ import { Op } from "sequelize";
 export const getWeeklyLoginStats = async (req: Request, res: Response) => {
   try {
     const { days = 7 } = (req as any).query;
-    const stats = await LoginHistoryService.getWeeklyStats(parseInt(days as string));
+    const daysNum = Math.max(1, parseInt(days as string) || 7);
+    const stats = await LoginHistoryService.getWeeklyStats(daysNum);
+    const periodStart = (stats as any[])?.[0]?.date;
+    const periodEnd = (stats as any[])?.[(stats as any[]).length - 1]?.date;
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - parseInt(days as string) + 1);
-
-    const endDate = new Date();
-
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
       success: true,
       data: stats,
       period: {
-        startDate: startDate.toISOString().split("T")[0],
-        endDate: endDate.toISOString().split("T")[0],
-        days: parseInt(days as string),
+        startDate: periodStart,
+        endDate: periodEnd,
+        days: daysNum,
       },
     });
   } catch (error: any) {

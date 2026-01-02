@@ -89,6 +89,19 @@ export class MessageService {
         actualConversationId = conv.id;
       }
       actualRecipientId = recipientId;
+    } else if (conversationId && !recipientId) {
+      // Look up the other participant in this conversation
+      const participants = await (ConversationParticipant as any).findAll({
+        attributes: ["user_id"],
+        where: { conversation_id: conversationId },
+        raw: true,
+      });
+
+      // Find the participant that isn't the sender
+      const otherParticipant = participants.find((p: any) => p.user_id !== senderId);
+      if (otherParticipant) {
+        actualRecipientId = otherParticipant.user_id;
+      }
     }
 
     if (!actualConversationId || !actualRecipientId) {
@@ -160,7 +173,7 @@ export class MessageService {
     try {
       await initializeUnreadCounters(actualConversationId, senderId, actualRecipientId);
       await incrementUnreadCount(actualConversationId, actualRecipientId, 1);
-    } catch {}
+    } catch { }
 
     const fullMessage = await (Message as any).findByPk((newMessage as any).id, {
       include: [{ model: User, as: "sender", attributes: ["id", "username", "name", "role"] }],

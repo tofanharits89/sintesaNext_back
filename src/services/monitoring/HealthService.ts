@@ -251,7 +251,13 @@ export class HealthService extends EventEmitter {
   private async getSystemMetrics(): Promise<HealthStatus["systemMetrics"]> {
     const [cpu, mem, disk] = await Promise.all([si.currentLoad(), si.mem(), si.fsSize()]);
 
-    const mainDisk = disk[0] || { size: 0, used: 0, available: 0 };
+    // Find a valid disk with actual size (skip phantom drives like D: with 0 size)
+    // Prefer the disk where the app is running (based on cwd), otherwise use first valid disk
+    const appDrive = process.cwd().charAt(0).toUpperCase() + ":";
+    const validDisks = disk.filter((d) => d.size > 0);
+    const mainDisk = validDisks.find((d) => d.mount.toUpperCase().startsWith(appDrive))
+      || validDisks[0]
+      || { size: 1, used: 0, available: 1 }; // Fallback to avoid division by zero
 
     return {
       cpu: {

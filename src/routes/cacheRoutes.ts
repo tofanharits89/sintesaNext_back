@@ -520,7 +520,7 @@ router.get("/health", authenticate, async (req: AuthenticatedRequest, res: Respo
         status,
         hitRate,
         totalKeys,
-        cacheTypes: Object.keys(caches),
+        cacheTypes: [], // Unified cache - no separate cache types
       },
     });
   } catch (error: any) {

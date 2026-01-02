@@ -57,7 +57,7 @@ export const testConnectionMonev2025 = async (): Promise<boolean> => {
       // Include all schemas: monev (main data), tkd (regional transfer), dbref (references)
       await setPostgresSearchPath(sequelizeMonev, ["monev", "tkd", "dbref", "public"]);
       logger.info(
-        `✅ monev connection established successfully - schemas available: monev, tkd, dbref`
+        `[Database] monev connection established - available schemas: monev, tkd, dbref`
       );
     } catch (schemaError: any) {
       logger.error(

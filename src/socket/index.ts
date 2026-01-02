@@ -58,9 +58,7 @@ export function initializeSocket(server: any, options: SocketInitOptions): Serve
   setupSocketHandlers(io);
 
   // Initialize simplified messaging system
-  logger.info("🚀 Simplified messaging socket system initialized");
-  logger.info("📊 Complexity reduced: 717 lines → ~200 lines");
-  logger.info("🎯 Features: Auth middleware, rate limiting, room management");
+  logger.info("[Socket.IO] Messaging system initialized");
 
   // Store instance for external modules
   socketServerInstance = io;
@@ -104,7 +102,7 @@ export async function disconnectSocketsByIP(ip: string): Promise<number> {
       if (socketIp === ip) {
         try {
           s.disconnect(true);
-        } catch {}
+        } catch { }
         count++;
       }
     }

@@ -81,6 +81,7 @@ const app = createApp(
           version: "1.0.0",
           created: "2025-01-08T10:00:00.000Z",
         },
+        dbConnected: true,
         cachingTest: true,
       };
       res.status(200).json(staticData);
@@ -122,27 +123,27 @@ const baseOrigins = [
 const allowPrivateNetwork = process.env.CORS_ALLOW_PRIVATE_NETWORK === "true";
 const allowedOrigins = allowPrivateNetwork
   ? (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      // Allow requests with no origin
-      if (!origin) return callback(null, true);
+    // Allow requests with no origin
+    if (!origin) return callback(null, true);
 
-      // Allow all origins from baseOrigins
-      if (baseOrigins.includes(origin)) return callback(null, true);
+    // Allow all origins from baseOrigins
+    if (baseOrigins.includes(origin)) return callback(null, true);
 
-      // Allow private network IPs (10.x.x.x, 172.16-31.x.x, 192.168.x.x)
-      try {
-        const url = new URL(origin);
-        const hostname = url.hostname;
-        const privateRanges = [
-          /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
-          /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/,
-          /^192\.168\.\d{1,3}\.\d{1,3}$/,
-        ];
-        const isPrivate = privateRanges.some((range) => range.test(hostname));
-        callback(null, isPrivate);
-      } catch {
-        callback(null, false);
-      }
+    // Allow private network IPs (10.x.x.x, 172.16-31.x.x, 192.168.x.x)
+    try {
+      const url = new URL(origin);
+      const hostname = url.hostname;
+      const privateRanges = [
+        /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
+        /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/,
+        /^192\.168\.\d{1,3}\.\d{1,3}$/,
+      ];
+      const isPrivate = privateRanges.some((range) => range.test(hostname));
+      callback(null, isPrivate);
+    } catch {
+      callback(null, false);
     }
+  }
   : baseOrigins;
 
 // Initialize Socket.IO with simplified handlers and robust CORS validation
@@ -198,12 +199,9 @@ const initializeApp = async () => {
       logger.warn("⚠️  Nadine database connection failed - Nadine features may not work");
     }
 
-    // Sync database models (create tables if they don't exist)
-    // Skip if database is read-only (e.g., during testing or with restricted access)
-    const syncResult = await syncDatabase(false); // Set to true to drop and recreate tables
-    if (!syncResult) {
-      logger.info("Database sync skipped (likely read-only or already synced). Continuing...");
-    }
+    // Database schema is managed via migrations - no auto-sync on startup
+    // const syncResult = await syncDatabase(false);
+    logger.info("[Database] Schema sync skipped (managed via migrations)");
 
     // Sync Nadine database
     const syncNadineResult = await syncNadineDatabase(false);
@@ -215,34 +213,31 @@ const initializeApp = async () => {
     await initializeTestUsers();
 
     // Session cleanup job - runs every hour to remove expired sessions from DB
-    setInterval(
-      async () => {
-        try {
-          const { Session } = await import("./models/index.js");
-          const { Op } = await import("sequelize");
-          const now = Date.now();
-          const deleted = await Session.destroy({
-            where: {
-              absoluteExpiresAt: { [Op.lt]: now },
-            },
-          });
-          if (deleted > 0) {
-            logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
+    setInterval(async () => {
+      try {
+        const { Session } = await import('./models/index.js');
+        const { Op } = await import('sequelize');
+        const now = Date.now();
+        const deleted = await Session.destroy({
+          where: {
+            absoluteExpiresAt: { [Op.lt]: now }
           }
-        } catch (error: any) {
-          logger.error("[Cleanup] Session cleanup failed:", error?.message);
+        });
+        if (deleted > 0) {
+          logger.info(`[Cleanup] Deleted ${deleted} expired sessions`);
         }
-      },
-      60 * 60 * 1000,
-    ); // Every hour
+      } catch (error: any) {
+        logger.error('[Cleanup] Session cleanup failed:', error?.message);
+      }
+    }, 60 * 60 * 1000); // Every hour
 
-    logger.info("Session cleanup job started (runs hourly)");
+    logger.info("[Session] Cleanup job started (runs hourly)");
 
     // Initialize security services (token versioning)
     try {
       const { initializeServices } = await import("./services/core/initServices.js");
       await initializeServices(cache.getClient());
-      logger.info("✅ Security services initialized (token versioning)");
+      logger.info("[Security] Services initialized (token versioning)");
     } catch (securityError: any) {
       logger.error(`❌ Failed to initialize security services: ${securityError.message}`);
       throw securityError;
@@ -271,7 +266,7 @@ const initializeApp = async () => {
         cookieMaxAgeMs: Number(cfg.sessionTimeout),
         cacheAuthVerificationSeconds: Number(CACHE_TTL_CONFIG.authVerification),
       });
-      logger.info("SID TTL configuration validated");
+      logger.info("[Session] TTL configuration validated");
     } catch (e: any) {
       logger.error("SID TTL configuration invalid:", { error: e?.message });
       throw e;
@@ -288,13 +283,8 @@ const initializeApp = async () => {
     });
 
     server.on("listening", () => {
-      // Condensed startup summary to avoid noisy logs/PII
-      logger.info("Server ready", {
-        port: serverPort,
-        apiPrefix: API_PREFIX,
-        env: NODE_ENV,
-        dbConnected: true,
-      });
+      // Condensed startup summary
+      logger.info(`[Server] Ready on port ${serverPort} (${NODE_ENV}, API: ${API_PREFIX})`);
 
       if (serverPort !== PORT) {
         logger.warn(`Server started on port ${serverPort} instead of configured port ${PORT}`);
@@ -308,9 +298,8 @@ const initializeApp = async () => {
       }
     });
 
-    // Start listening
     server.listen(serverPort, "0.0.0.0");
-    logger.info(`Attempting to bind server to 0.0.0.0:${serverPort}...`);
+    logger.debug(`[Server] Binding to 0.0.0.0:${serverPort}...`);
   } catch (error: any) {
     logger.error(`Failed to initialize application: ${error.message}`);
     process.exit(1);
@@ -330,7 +319,7 @@ process.on("SIGTERM", () => {
     await sequelize.close();
     try {
       io?.close?.();
-    } catch {}
+    } catch { }
     logger.info("HTTP server and database connection closed");
     process.exit(0);
   });
@@ -342,7 +331,7 @@ process.on("SIGINT", () => {
     await sequelize.close();
     try {
       io?.close?.();
-    } catch {}
+    } catch { }
     logger.info("HTTP server and database connection closed");
     process.exit(0);
   });

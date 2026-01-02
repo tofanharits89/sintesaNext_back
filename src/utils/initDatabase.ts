@@ -15,7 +15,7 @@ export const initializeTestUsers = async (): Promise<boolean> => {
 
     const existingUsersCount = await (User as any).count();
     if (existingUsersCount > 0) {
-      logger.info(`Database already has ${existingUsersCount} users. Skipping test user creation.`);
+      logger.info(`[Database] Has ${existingUsersCount} users. Skipping test user creation.`);
       return true;
     }
 

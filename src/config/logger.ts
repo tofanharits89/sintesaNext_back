@@ -6,6 +6,11 @@ import { dirname } from "path";
 import fs from "fs";
 import { Request, Response, NextFunction } from "express";
 
+// Ensure env vars are loaded before we check LOG_FORMAT
+// This is needed because ES module imports are hoisted
+import { loadEnv } from "./env.js";
+loadEnv();
+
 const __filename = fileURLToPath(import.meta.url);
 const __loggerDirname = dirname(__filename);
 
@@ -37,7 +42,7 @@ const devConsoleFormat = winston.format.combine(
   winston.format.printf((info) => {
     const { timestamp, level, message, ...meta } = info;
     let log = `${timestamp} ${level}: ${message}`;
-    
+
     // Add metadata if present
     if (Object.keys(meta).length > 0) {
       // Remove winston internal fields
@@ -46,7 +51,7 @@ const devConsoleFormat = winston.format.combine(
         log += `\n${JSON.stringify(cleanMeta, null, 2)}`;
       }
     }
-    
+
     return log;
   }),
 );
@@ -107,7 +112,10 @@ try {
 const transports: any[] = [];
 
 // Console transport: colorized in non-production, JSON in production
-if (process.env.NODE_ENV === "production") {
+// Use LOG_FORMAT=pretty to force colorized output in production
+const usePrettyFormat = process.env.LOG_FORMAT === "pretty";
+
+if (process.env.NODE_ENV === "production" && !usePrettyFormat) {
   transports.push(
     new winston.transports.Console({
       format: winston.format.combine(
@@ -183,7 +191,7 @@ process.on("unhandledRejection", (reason: any, promise: Promise<any>) => {
     promise: promise.toString(),
     type: "unhandledRejection",
   });
-  
+
   // In production, continue running. In development, you might want to crash
   if (process.env.NODE_ENV === "development") {
     console.error("⚠️  Unhandled Promise Rejection detected!");
@@ -200,7 +208,7 @@ process.on("uncaughtException", (error: Error) => {
     stack: error.stack,
     type: "uncaughtException",
   });
-  
+
   // Give time to flush logs before exiting
   setTimeout(() => {
     process.exit(1);
@@ -219,41 +227,41 @@ process.on("uncaughtException", (error: Error) => {
  */
 export const requestLogger = (req: Request, res: Response, next: NextFunction) => {
   // Generate unique request ID
-  const requestId = req.headers['x-request-id'] as string || 
-                    `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-  
+  const requestId = req.headers['x-request-id'] as string ||
+    `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
   // Attach to request for use in route handlers
   (req as any).id = requestId;
-  (req as any).logger = logger.child({ 
+  (req as any).logger = logger.child({
     requestId,
     method: req.method,
     path: req.path,
     ip: req.ip,
   });
-  
+
   // Add to response headers for client debugging
   res.setHeader('X-Request-ID', requestId);
-  
+
   // Log request start
   (req as any).logger.debug('Request started', {
     userAgent: req.headers['user-agent'],
     query: Object.keys(req.query).length > 0 ? req.query : undefined,
   });
-  
+
   // Track request duration
   const startTime = Date.now();
-  
+
   // Log when response finishes
   res.on('finish', () => {
     const duration = Date.now() - startTime;
     const level = res.statusCode >= 400 ? 'warn' : 'info';
-    
+
     (req as any).logger.log(level, 'Request completed', {
       statusCode: res.statusCode,
       duration: `${duration}ms`,
     });
   });
-  
+
   next();
 };
 
@@ -274,12 +282,12 @@ export function logError(error: Error | any, context?: Record<string, any>) {
     statusCode: error?.statusCode,
     ...context,
   };
-  
+
   // Add more context if available
   if (error?.sql) errorInfo.sql = error.sql;
   if (error?.query) errorInfo.query = error.query;
   if (error?.params) errorInfo.params = error.params;
-  
+
   logger.error(error?.message || 'Unknown error', errorInfo);
 }
 
@@ -308,12 +316,12 @@ export function logSecurityEvent(event: string, details: Record<string, any>) {
  * Usage: logSlowOperation('database_query', 1500, { query: 'SELECT ...' });
  */
 export function logSlowOperation(
-  operation: string, 
-  durationMs: number, 
+  operation: string,
+  durationMs: number,
   details?: Record<string, any>
 ) {
   const threshold = parseInt(process.env.SLOW_OPERATION_THRESHOLD_MS || '1000', 10);
-  
+
   if (durationMs > threshold) {
     logger.warn(`Slow operation detected: ${operation}`, {
       operation,

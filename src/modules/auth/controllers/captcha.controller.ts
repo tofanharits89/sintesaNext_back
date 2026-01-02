@@ -11,16 +11,35 @@ export async function getCaptcha(req: Request, res: Response) {
     const ident = getCsrfIdentifierFromRequest(req);
     const code = ("0000" + crypto.randomInt(0, 10000)).slice(-4);
 
+    // Determine client IP consistently (same approach as login)
+    const xff = (req.headers as any)["x-forwarded-for"] as string | string[] | undefined;
+    const clientIp = Array.isArray(xff)
+      ? xff[0]
+      : typeof xff === "string"
+        ? xff.split(",")[0].trim()
+        : (req as any).ip;
+
     // Store with both session and IP keys to handle session changes
     const sessionKey = ident ? `captcha:${ident.key}` : null;
-    const ipKey = `captcha:default:${req.ip}`;
+    const ipKey = `captcha:default:${clientIp}`;
 
     // Always store with IP key
-    await cache.set(ipKey, code, { ttl: CAPTCHA_TTL_SECONDS });
-    
+    const ipStored = await cache.set(ipKey, code, { ttl: CAPTCHA_TTL_SECONDS });
+
     // Also store with session key if available
+    let sessionStored = true;
     if (sessionKey) {
-      await cache.set(sessionKey, code, { ttl: CAPTCHA_TTL_SECONDS });
+      sessionStored = await cache.set(sessionKey, code, { ttl: CAPTCHA_TTL_SECONDS });
+    }
+
+    // If cache write failed, don't return a captcha that can't be validated
+    if (!ipStored || !sessionStored) {
+      logger.warn("[CAPTCHA] Cache write failed - refusing to issue captcha", {
+        ipStored,
+        sessionStored,
+        hasSessionKey: !!sessionKey,
+      });
+      return res.status(503).json({ success: false, error: "Captcha service unavailable" });
     }
 
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");

@@ -45,7 +45,7 @@ export const metricsCollector = (req: Request, res: Response, next: NextFunction
       // record original (uncompressed) length for compression metrics (kept server-side)
       (res as any).locals = res.locals || {};
       (res as any).locals.__originalContentLength = originalLen;
-    } catch {}
+    } catch { }
     return originalJson.call(this, obj);
   } as any;
 

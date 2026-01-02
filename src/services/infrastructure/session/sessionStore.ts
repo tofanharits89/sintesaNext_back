@@ -100,7 +100,7 @@ export async function createSession(userId: string, role: string, rememberMe = f
     await new Promise(resolve => setTimeout(resolve, 100));
     try {
       lockAcquired = await cache.set(lockKey, lockValue, { ttl: lockTTL, nx: true });
-    } catch {}
+    } catch { }
   }
 
   if (!lockAcquired) {
@@ -149,7 +149,7 @@ export async function createSession(userId: string, role: string, rememberMe = f
       csrfTokenHash,
     };
     await Session.create(sessionAttrs, { transaction });
-    
+
     await transaction.commit();
 
     logger.debug(`[SessionStore] Created session: ${sid} (CSRF v${csrfTokenVersion})`);
@@ -248,26 +248,50 @@ export async function touchSession(sid: string, role: string): Promise<void> {
     return;
   }
 
-  // Refresh cache with updated session
-  const session = await getSessionBySid(sid);
-  if (session) {
-    const cfg = getSessionConfig(role, session.rememberMe);
-    const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
-    try {
-      await cache.set(key.sid(sid), session, { ttl: redisTTLSeconds });
-      await cache.set(key.user(session.userId), sid, { ttl: redisTTLSeconds });
-      logger.debug(`[SessionStore] Updated session in Redis cache: ${sid}`);
-    } catch (error: any) {
-      logger.warn(`[SessionStore] Failed to update session in Redis: ${error.message}`);
-      // Don't throw - DB has the updated session
+  // Refresh cache with updated session.
+  // IMPORTANT: do not read via getSessionBySid() here because it prefers Redis and can return stale data.
+  // If we wrote back stale data, lastActivity would never advance in cache and sessions would appear "inactive".
+  let record: SessionRecord | null = null;
+  try {
+    const sessionModel = await Session.findOne({ where: { sid } });
+    if (sessionModel) {
+      record = sessionToRecord(sessionModel);
     }
-  } else {
+  } catch (error: any) {
+    logger.warn(`[SessionStore] Failed to read updated session from DB: ${error.message}`);
+  }
+
+  // Fallback: if DB read fails, update cached record's lastActivity to avoid breaking sliding window.
+  if (!record) {
+    try {
+      const cached = await cache.get(key.sid(sid));
+      if (cached) {
+        record = { ...(cached as SessionRecord), lastActivity: nowMs() };
+      }
+    } catch (error: any) {
+      logger.warn(`[SessionStore] Failed to read cached session for fallback: ${error.message}`);
+    }
+  }
+
+  if (!record) {
     logger.warn(`[SessionStore] Session not found after update: ${sid}`);
     try {
       await cache.del(key.sid(sid));
     } catch (error: any) {
       logger.warn(`[SessionStore] Failed to delete missing session cache ${sid}: ${error.message}`);
     }
+    return;
+  }
+
+  const cfg = getSessionConfig(record.role, record.rememberMe);
+  const redisTTLSeconds = Math.floor(cfg.redisTTL / 1000);
+  try {
+    await cache.set(key.sid(sid), record, { ttl: redisTTLSeconds });
+    await cache.set(key.user(record.userId), sid, { ttl: redisTTLSeconds });
+    logger.debug(`[SessionStore] Updated session in Redis cache: ${sid}`);
+  } catch (error: any) {
+    logger.warn(`[SessionStore] Failed to update session in Redis: ${error.message}`);
+    // Don't throw - DB has the updated session
   }
 }
 

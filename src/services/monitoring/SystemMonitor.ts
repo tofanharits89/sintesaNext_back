@@ -1,6 +1,7 @@
 import { EventEmitter } from "events";
 import * as si from "systeminformation";
 import pidusage from "pidusage";
+import logger from "../../config/logger.js";
 
 export interface SystemMetrics {
   timestamp: Date;
@@ -105,12 +106,12 @@ export class SystemMonitor extends EventEmitter {
    */
   async startMonitoring(intervalMs: number = 30000): Promise<void> {
     if (this.isMonitoring) {
-      console.warn("System monitoring is already running");
+      logger.debug("[System] Monitoring already running");
       return;
     }
 
     this.isMonitoring = true;
-    console.log(`🖥️  System monitoring started (interval: ${intervalMs}ms)`);
+    logger.info(`[System] Monitoring started (interval: ${intervalMs}ms)`);
 
     // Initial collection
     await this.collectSystemMetrics();
@@ -120,7 +121,7 @@ export class SystemMonitor extends EventEmitter {
       try {
         await this.collectSystemMetrics();
       } catch (error) {
-        console.error("Error in system monitoring:", error);
+        logger.error("[System] Monitoring error", { error });
         this.emit("monitoring:error", error);
       }
     }, intervalMs);
@@ -146,7 +147,7 @@ export class SystemMonitor extends EventEmitter {
       clearInterval(this.networkInterval);
     }
 
-    console.log("🖥️  System monitoring stopped");
+    logger.info("[System] Monitoring stopped");
     this.emit("monitoring:stopped");
   }
 
@@ -170,16 +171,22 @@ export class SystemMonitor extends EventEmitter {
     // Process network stats to calculate rates
     const networkInterfaces = this.processNetworkStats(networkStats);
 
-    // Format disk information
-    const diskInfo = diskStats.map((disk) => ({
-      total: disk.size,
-      used: disk.used,
-      free: disk.available,
-      usage: (disk.used / disk.size) * 100,
-      device: disk.fs,
-      filesystem: disk.type,
-      mount: disk.mount,
-    }));
+    // Format disk information - filter out invalid/phantom drives (0 size or NaN usage)
+    // Also exclude optical drives (CDFS, UDF) which have fixed capacity and trigger false alerts
+    const excludedFilesystems = ["cdfs", "udf", "iso9660"];
+    const diskInfo = diskStats
+      .filter((disk) => disk.size > 0) // Skip drives with no size (phantom drives)
+      .filter((disk) => !excludedFilesystems.includes(disk.type.toLowerCase())) // Skip optical drives
+      .map((disk) => ({
+        total: disk.size,
+        used: disk.used,
+        free: disk.available,
+        usage: (disk.used / disk.size) * 100,
+        device: disk.fs,
+        filesystem: disk.type,
+        mount: disk.mount,
+      }))
+      .filter((disk) => !isNaN(disk.usage) && isFinite(disk.usage)); // Extra safety for edge cases
 
     // Get temperature information
     const temperatureInfo = this.processTemperatureData(temp);
@@ -244,7 +251,7 @@ export class SystemMonitor extends EventEmitter {
         timestamp: new Date(),
       };
     } catch (error) {
-      console.error(`Error getting process metrics for PID ${pid}:`, error);
+      logger.error("[System] Process metrics error", { pid, error });
       throw error;
     }
   }
@@ -269,7 +276,7 @@ export class SystemMonitor extends EventEmitter {
 
       return processMetrics.filter(Boolean) as ProcessMetrics[];
     } catch (error) {
-      console.error("Error getting top processes:", error);
+      logger.error("[System] Top processes error", { error });
       return [];
     }
   }
@@ -476,16 +483,16 @@ export class SystemMonitor extends EventEmitter {
         // Log critical alerts
         alerts.forEach((alert) => {
           if (alert.severity === "critical") {
-            console.error(`🚨 CRITICAL ALERT: ${alert.message}`);
+            logger.error("[System] Critical alert", { message: alert.message });
           } else if (alert.severity === "high") {
-            console.warn(`⚠️  HIGH ALERT: ${alert.message}`);
+            logger.warn("[System] High alert", { message: alert.message });
           }
         });
       }
 
       this.emit("metrics:collected", metrics);
     } catch (error) {
-      console.error("Error collecting system metrics:", error);
+      logger.error("[System] Metrics collection error", { error });
       this.emit("metrics:error", error);
     }
   }
@@ -537,7 +544,7 @@ export class SystemMonitor extends EventEmitter {
         const networkStats = await si.networkStats();
         this.processNetworkStats(networkStats);
       } catch (error) {
-        console.error("Error collecting network stats:", error);
+        logger.error("[System] Network stats error", { error });
       }
     }, this.networkCheckInterval);
   }

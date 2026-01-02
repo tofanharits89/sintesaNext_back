@@ -175,6 +175,7 @@ export {
   TokenNadine,
   SettingNadine,
   Dispensasi,
+
 };
 
 // Export a function to sync all models with proper foreign key constraints
@@ -193,6 +194,7 @@ export const syncModels = async (options: { force?: boolean } = {}): Promise<voi
     await Carisatker.sync(options);
     await SavedQuery.sync(options);
     await Dispensasi.sync(options);
+
     await TokenNadine.sync(options);
     await SettingNadine.sync(options);
 
@@ -215,6 +217,7 @@ export const validateAssociations = (): Record<string, string[]> => {
     UserLoginHistory: Object.keys(UserLoginHistory.associations),
     MenuUsage: Object.keys(MenuUsage.associations),
     Dispensasi: Object.keys(Dispensasi.associations),
+
     TokenNadine: Object.keys(TokenNadine.associations),
     SettingNadine: Object.keys(SettingNadine.associations),
   };

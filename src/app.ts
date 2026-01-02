@@ -37,7 +37,7 @@ function createApp(
   const app = express();
 
   // Trust reverse proxy (needed for secure cookies and req.secure behind proxies)
-  try { (app as any).set('trust proxy', 1); } catch {}
+  try { (app as any).set('trust proxy', 1); } catch { }
 
   // Configuration (centralized)
   const API_PREFIX = config.app.apiPrefix;
@@ -65,14 +65,9 @@ function createApp(
         return false;
       }
 
-      // Use lighter compression for inquiry data endpoints (large JSON responses)
-      if (req?.headers?.["x-compression-level"]) {
-        const customLevel = parseInt(req.headers["x-compression-level"], 10);
-        if (!isNaN(customLevel) && customLevel >= 0 && customLevel <= 9) {
-          // Dynamically adjust compression level for this request
-          (compressionOptions as any).level = customLevel;
-        }
-      }
+      // Note: Custom compression levels via x-compression-level header are logged
+      // but the compression middleware doesn't support per-request level changes.
+      // The shared compressionOptions.level is NOT mutated to avoid race conditions.
 
       // Use compression filter function
       return (compression as any).filter(req, res);
@@ -144,10 +139,10 @@ function createApp(
   const generalApiRateLimit =
     NODE_ENV === "production"
       ? generalRateLimit(
-          "api",
-          Math.max(1, Math.floor(WINDOW_SECONDS)),
-          Math.max(1, Math.floor(MAX_REQ)),
-        )
+        "api",
+        Math.max(1, Math.floor(WINDOW_SECONDS)),
+        Math.max(1, Math.floor(MAX_REQ)),
+      )
       : null;
 
   // Apply cache middleware to API routes (disabled in test to avoid stale reads in suites)

@@ -49,7 +49,7 @@ const buildDbSslOptions = () => {
   if (ca.length > 0) {
     sslConfig.ca = ca;
   } else {
-    logger.warn("DB_SSL enabled but no CA bundle found; relying on system trust store");
+    logger.warn("[Database] SSL enabled but no CA bundle found; relying on system trust store");
   }
 
   return sslConfig;
@@ -117,7 +117,7 @@ export const syncDatabase = async (force = false): Promise<boolean> => {
 
     await sequelize.sync({ force });
     logger.info(
-      force ? "🔄 Database synced (tables recreated)" : "✅ Database synced successfully",
+      force ? "[Database] Main DB synced (tables recreated)" : "[Database] Main DB synced",
     );
     return true;
   } catch (error: any) {
@@ -196,7 +196,7 @@ export const syncNadineDatabase = async (force = false): Promise<boolean> => {
     const { default: SettingNadine } = await import("../models/Setting-nadine.js");
 
     // Skip sync for Nadine DB - tables already exist in production and may have data incompatible with model constraints
-    logger.info("ℹ️ Nadine Database sync skipped (using existing schema)");
+    logger.info("[Database] Nadine sync skipped (using existing schema)");
 
     // Debug schema: list columns in tokens table
     try {
@@ -204,13 +204,13 @@ export const syncNadineDatabase = async (force = false): Promise<boolean> => {
         `SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tokens' ORDER BY ordinal_position`,
         { type: QueryTypes.SELECT },
       )) as any[];
-      logger.debug("Nadine tokens table columns:", cols);
+      logger.debug("[Database] Nadine tokens table columns:", cols);
     } catch (e) {
-      logger.debug("Failed to list Nadine tokens table columns:", { error: (e as Error).message });
+      logger.debug("[Database] Failed to list Nadine tokens table columns:", { error: (e as Error).message });
     }
     return true;
   } catch (error: any) {
-    logger.error(`❌ Failed to check Nadine database: ${error.message}`);
+    logger.error(`[Database] Failed to check Nadine: ${error.message}`);
     return false;
   }
 };

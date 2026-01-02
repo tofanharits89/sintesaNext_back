@@ -75,7 +75,7 @@ class RedisCache {
 
       // Set up event handlers after Redis is initialized
       this.redis.on("connect", () => {
-        logger.info("Redis connected successfully");
+        logger.info("[Redis] Connected successfully");
         this.isConnected = true;
         this.metrics.connected = true;
         this.connectionAttempts = 0;
@@ -125,10 +125,6 @@ class RedisCache {
 
   private constructor() {
     const redisPassword = process.env.REDIS_PASSWORD;
-
-    logger.debug(`Environment REDIS_HOST: "${process.env.REDIS_HOST}"`);
-    logger.debug(`Environment REDIS_PORT: "${process.env.REDIS_PORT}"`);
-
     const usePassword = redisPassword && redisPassword !== "";
 
     const redisConfig: any = {
@@ -147,9 +143,9 @@ class RedisCache {
     // Only add password if it's configured
     if (usePassword) {
       redisConfig.password = redisPassword;
-      logger.info("Redis configured with password authentication (password masked)");
+      logger.info("[Redis] Configured with password authentication");
     } else {
-      logger.info("Redis configured without password (development mode)");
+      logger.info("[Redis] Configured without password (development mode)");
     }
 
     // Initialize Redis with dynamic import (async, but we can't await in constructor)
@@ -181,10 +177,8 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.redis || !this.isConnected) {
-        logger.debug(
-          `Cache GET skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
-        );
+      if (!this.isConnected) {
+        logger.debug(`Cache GET skipped (Redis disconnected) for key: ${key}`);
         this.stats.misses++;
         this.updateResponseTime(startTime);
         return null;
@@ -213,10 +207,8 @@ class RedisCache {
     const startTime = Date.now();
     try {
       this.metrics.totalOperations++;
-      if (!this.redis || !this.isConnected) {
-        logger.debug(
-          `Cache TTL skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
-        );
+      if (!this.isConnected) {
+        logger.debug(`Cache TTL skipped (Redis disconnected) for key: ${key}`);
         this.updateResponseTime(startTime);
         return null;
       }
@@ -243,20 +235,18 @@ class RedisCache {
       const ttl = options.ttl || 300; // Default 5 minutes
       const stringValue = JSON.stringify(value);
 
-      if (!this.redis || !this.isConnected) {
-        logger.debug(
-          `Cache SET skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
-        );
+      if (!this.isConnected) {
+        logger.debug(`Cache SET skipped (Redis disconnected) for key: ${key}`);
         this.updateResponseTime(startTime);
         return false;
       }
 
       // Support NX option for locking
       if (options.nx) {
-        const result = await this.redis.set(key, stringValue, "EX", ttl, "NX");
+        const result = await this.redis.set(key, stringValue, 'EX', ttl, 'NX');
         this.updateResponseTime(startTime);
         await this.updateKeyCount();
-        return result === "OK";
+        return result === 'OK';
       }
 
       await this.redis.setex(key, ttl, stringValue);
@@ -280,10 +270,8 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.redis || !this.isConnected) {
-        logger.debug(
-          `Cache DEL skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
-        );
+      if (!this.isConnected) {
+        logger.debug(`Cache DEL skipped (Redis disconnected) for key: ${key}`);
         this.updateResponseTime(startTime);
         return false;
       }
@@ -307,10 +295,8 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.redis || !this.isConnected) {
-        logger.debug(
-          `Cache EXISTS skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for key: ${key}`,
-        );
+      if (!this.isConnected) {
+        logger.debug(`Cache EXISTS skipped (Redis disconnected) for key: ${key}`);
         this.updateResponseTime(startTime);
         return false;
       }
@@ -333,10 +319,8 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.redis || !this.isConnected) {
-        logger.debug(
-          `Cache KEYS skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for pattern: ${pattern}`,
-        );
+      if (!this.isConnected) {
+        logger.debug(`Cache KEYS skipped (Redis disconnected) for pattern: ${pattern}`);
         this.updateResponseTime(startTime);
         return [];
       }
@@ -359,10 +343,8 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.redis || !this.isConnected) {
-        logger.debug(
-          `Cache CLEAR_PATTERN skipped (Redis ${!this.redis ? "not initialized" : "disconnected"}) for pattern: ${pattern}`,
-        );
+      if (!this.isConnected) {
+        logger.debug(`Cache CLEAR_PATTERN skipped (Redis disconnected) for pattern: ${pattern}`);
         this.updateResponseTime(startTime);
         return 0;
       }
@@ -396,7 +378,7 @@ class RedisCache {
 
   private async updateKeyCount(): Promise<void> {
     try {
-      if (this.redis && this.isConnected) {
+      if (this.isConnected) {
         this.stats.keyCount = await this.redis.dbsize();
       }
     } catch (error) {

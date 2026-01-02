@@ -14,7 +14,11 @@ import cacheDebugRoutes from "../routes/cache-debug.routes.js";
 import carisatkerRoutes from "../routes/carisatkerRoutes.js";
 import inquiryDataRoutes from "../routes/inquiryDataRoutes.js";
 import savedQueryRoutes from "../routes/savedQueryRoutes.js";
+<<<<<<< HEAD
 import trackNadineRoutes from "../routes/trackNadineRoutes";
+=======
+import trackNadineRoutes from "../routes/trackNadineRoutes.js";
+>>>>>>> c6fb636fa6d596f0c56c8e44844b0d79bc735b87
 import dashboardRoutes from "../routes/dashboardRoutes.js";
 import supplierAnalyticsRoutes from "../routes/supplierAnalyticsRoutes.js";
 import transferDaerahRoutes from "../routes/transferDaerahRoutes.js";
@@ -23,7 +27,10 @@ import monitoringRoutes from "../routes/monitoringRoutes.js";
 import settingsRoutes from "../routes/settingsRoutes.js";
 import epaRekapRoutes from "../modules/epa/routes/epa-rekap.routes.js";
 import ragRoutes from "../routes/ragRoutes.js";
+<<<<<<< HEAD
 import dispensasiRoutes from "../modules/dispensasi/index.js";
+=======
+>>>>>>> c6fb636fa6d596f0c56c8e44844b0d79bc735b87
 
 import { authenticate, requireAdmin } from "../middleware/auth.js";
 import { authSecurityHeaders } from "../middleware/securityHeaders.js";
@@ -108,7 +115,10 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/cache`, cacheRoutes);
     app.use(`${apiPrefix}/debug/cache`, cacheDebugRoutes);
     app.use(`${apiPrefix}/monitoring`, monitoringRoutes);
+<<<<<<< HEAD
     app.use(`${apiPrefix}/dispensasi`, dispensasiRoutes);
+=======
+>>>>>>> c6fb636fa6d596f0c56c8e44844b0d79bc735b87
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);

@@ -76,10 +76,6 @@ jspm_packages/
 # Yarn Integrity file
 .yarn-integrity
 
-# dotenv environment variables file
-.env
-.env.test
-
 # parcel-bundler cache
 .cache
 .parcel-cache
@@ -144,3 +140,11 @@ temp/
 
 # Uploaded files
 src/uploads/
+
+# SSL private keys - NEVER commit these!
+ssl/*.key
+ssl/*.pfx
+ssl/*.p12
+ssl/*.pem
+!ssl/*.crt
+!ssl/*.cer

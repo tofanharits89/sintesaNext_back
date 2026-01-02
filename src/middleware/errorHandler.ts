@@ -35,22 +35,22 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
     // Don't pass raw details to user-friendly error
   });
 
-  const friendlyMessage =
-    (userFriendlyError as any)?.message ??
-    (userFriendlyError as any)?.error?.message ??
-    standardError.message;
-  const errorResponse: any = createErrorResponse(standardError.type, friendlyMessage, {
-    code: standardError.code,
-    requestId: standardError.requestId,
-    // Only include field info for validation errors
-    ...(standardError.field &&
-      standardError.type === "validation" && { field: standardError.field }),
-    // Never expose raw stack traces or internal details in production
-    ...(process.env.NODE_ENV === "development" && {
-      details: sanitizeErrorDetails(standardError.details),
-      stack: (standardError as any).stack,
-    }),
-  });
+  const friendlyMessage = (userFriendlyError as any)?.message ?? (userFriendlyError as any)?.error?.message ?? standardError.message;
+  const errorResponse: any = createErrorResponse(
+    standardError.type,
+    friendlyMessage,
+    {
+      code: standardError.code,
+      requestId: standardError.requestId,
+      // Only include field info for validation errors
+      ...(standardError.field && standardError.type === 'validation' && { field: standardError.field }),
+      // Never expose raw stack traces or internal details in production
+      ...(process.env.NODE_ENV === "development" && {
+        details: sanitizeErrorDetails(standardError.details),
+        stack: (standardError as any).stack,
+      }),
+    },
+  );
 
   errorResponse.path = req.originalUrl || req.path;
   errorResponse.timestamp = standardError.timestamp;
@@ -66,24 +66,15 @@ export function errorHandler(err: any, req: any, res: any, next: any) {
     debugTrace: req.headers?.["x-debug-trace"],
     debugSource: req.headers?.["x-debug-source"],
     // Don't log raw error messages in production
-    ...(process.env.NODE_ENV === "development" && { message: standardError.message }),
+    ...(process.env.NODE_ENV === "development" && { message: standardError.message })
   });
-
-  // Check if headers already sent to prevent double response
-  if (res.headersSent) {
-    logger.warn("[ERROR HANDLER] Headers already sent, skipping error response", {
-      path: req.originalUrl,
-      errorType: standardError.type,
-    });
-    return next(err);
-  }
 
   const retryAfterVal =
     (standardError as any)?.details?.retryAfter || (standardError as any).retryAfter;
   if ((statusCode === 429 || standardError.type === "rate_limit") && retryAfterVal) {
     try {
       res.setHeader("Retry-After", String(retryAfterVal));
-    } catch {}
+    } catch { }
     errorResponse.retryAfter = retryAfterVal;
   }
 
@@ -126,13 +117,13 @@ function logErrorSecurely(error: StandardError, req: any) {
  */
 function isClientError(errorType: string): boolean {
   const clientErrorTypes = [
-    "validation",
-    "authentication",
-    "authorization",
-    "not_found",
-    "conflict",
-    "rate_limit",
-    "csrf",
+    'validation',
+    'authentication',
+    'authorization',
+    'not_found',
+    'conflict',
+    'rate_limit',
+    'csrf'
   ];
   return clientErrorTypes.includes(errorType);
 }
@@ -158,25 +149,24 @@ function sanitizeErrorDetails(details: any): any {
   ];
 
   const sanitizeString = (str: string): string => {
-    if (typeof str !== "string") return str;
-    return str
-      .replace(/\b\w*password\w*\b/gi, "[REDACTED]")
-      .replace(/\b\w*token\w*\b/gi, "[REDACTED]")
-      .replace(/\b\w*secret\w*\b/gi, "[REDACTED]")
-      .replace(/\b\w*key\w*\b/gi, "[REDACTED]");
+    if (typeof str !== 'string') return str;
+    return str.replace(/\b\w*password\w*\b/gi, '[REDACTED]')
+      .replace(/\b\w*token\w*\b/gi, '[REDACTED]')
+      .replace(/\b\w*secret\w*\b/gi, '[REDACTED]')
+      .replace(/\b\w*key\w*\b/gi, '[REDACTED]');
   };
 
   const sanitizeObj = (obj: any): any => {
-    if (typeof obj !== "object" || obj === null) return sanitizeString(obj);
+    if (typeof obj !== 'object' || obj === null) return sanitizeString(obj);
 
     const sanitized: any = {};
     for (const [key, value] of Object.entries(obj)) {
       // Skip sensitive keys entirely
-      if (sensitivePatterns.some((pattern) => pattern.test(key))) {
-        sanitized[key] = "[REDACTED]";
-      } else if (typeof value === "object") {
+      if (sensitivePatterns.some(pattern => pattern.test(key))) {
+        sanitized[key] = '[REDACTED]';
+      } else if (typeof value === 'object') {
         sanitized[key] = sanitizeObj(value);
-      } else if (typeof value === "string") {
+      } else if (typeof value === 'string') {
         sanitized[key] = sanitizeString(value);
       } else {
         sanitized[key] = value;
@@ -213,9 +203,7 @@ export function notFoundHandler(req: any, res: any, next: any) {
 
 export function csrfErrorHandler(err: any, req: any, res: any, next: any) {
   if (err.code === "EBADCSRFTOKEN") {
-    const csrfError = new CSRFError(
-      "Token CSRF tidak valid. Silakan muat ulang halaman dan coba lagi.",
-    );
+    const csrfError = new CSRFError("Token CSRF tidak valid. Silakan muat ulang halaman dan coba lagi.");
     return next(csrfError);
   }
   next(err);
@@ -223,14 +211,11 @@ export function csrfErrorHandler(err: any, req: any, res: any, next: any) {
 
 export function rateLimitErrorHandler(err: any, req: any, res: any, next: any) {
   if (err.status === 429 || err.statusCode === 429) {
-    const rateLimitError = new RateLimitError(
-      "Terlalu banyak permintaan. Silakan coba lagi nanti.",
-      {
-        retryAfter: err.retryAfter || 900,
-        limit: err.limit,
-        remaining: err.remaining,
-      },
-    );
+    const rateLimitError = new RateLimitError("Terlalu banyak permintaan. Silakan coba lagi nanti.", {
+      retryAfter: err.retryAfter || 900,
+      limit: err.limit,
+      remaining: err.remaining,
+    });
     return next(rateLimitError);
   }
   next(err);

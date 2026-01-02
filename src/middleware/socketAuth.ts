@@ -172,7 +172,7 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
  * Uses io.engine.use() with onlyForHandshake pattern
  */
 export function setupSocketAuthentication(io: any) {
-  logger.info("Setting up simplified Socket.IO authentication middleware");
+  logger.info("[Socket.IO] Setting up authentication middleware");
 
   // Apply unified authentication middleware only during handshake
   io.engine.use(onlyForHandshake(socketAuthMiddleware));
@@ -207,7 +207,7 @@ export function setupSocketAuthentication(io: any) {
     }
   });
 
-  logger.info("Socket.IO authentication middleware configured successfully");
+  logger.info("[Socket.IO] Authentication middleware configured");
 }
 
 export { onlyForHandshake, extractSid, isValidSidFormat };
