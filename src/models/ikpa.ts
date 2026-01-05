@@ -84,6 +84,7 @@ const Ikpa = sequelize.define<IkpaModel>(
     },
     {
         tableName: "db_ikpa",
+        schema: "ikpa",
         timestamps: true,
         underscored: true,
         createdAt: "created_at",
