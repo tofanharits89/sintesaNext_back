@@ -29,6 +29,7 @@ export type IkpaCreatePayload = {
     perbaikan?: string;
     thang: string;
     date_input: Date;
+    kd_indikator?: string;
 };
 
 export interface IkpaRequest extends Request {

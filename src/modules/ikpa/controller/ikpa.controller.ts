@@ -117,9 +117,10 @@ export const getIkpaStats = async (req: Request, res: Response) => {
             where: whereClause,
             attributes: [
                 'kdkppn',
+                'nmkppn',
                 [sequelize.fn('COUNT', sequelize.col('id')), 'count']
             ],
-            group: ['kdkppn'],
+            group: ['kdkppn', 'nmkppn'],
             order: [[sequelize.literal('count'), 'DESC']],
             limit: 10
         });

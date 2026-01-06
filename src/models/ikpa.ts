@@ -31,6 +31,7 @@ interface IkpaModel
     perbaikan?: string | null;
     thang?: string | null;
     date_input?: Date | null;
+    kd_indikator?: string | null;
 }
 
 const Ikpa = sequelize.define<IkpaModel>(
@@ -84,7 +85,7 @@ const Ikpa = sequelize.define<IkpaModel>(
             comment: "Nama Satker",
         },
         nm_indikator: {
-            type: DataTypes.STRING(2),
+            type: DataTypes.STRING(255),
             allowNull: true,
             comment: "Nama Indikator",
         },
@@ -132,6 +133,11 @@ const Ikpa = sequelize.define<IkpaModel>(
             type: DataTypes.DATE,
             allowNull: true,
             comment: "Tanggal Input",
+        },
+        kd_indikator: {
+            type: DataTypes.STRING(10),
+            allowNull: true,
+            comment: "Kode Indikator",
         },
     },
     {
