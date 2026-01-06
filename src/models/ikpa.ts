@@ -32,6 +32,7 @@ interface IkpaModel
     thang?: string | null;
     date_input?: Date | null;
     kd_indikator?: string | null;
+    file?: string | null;
 }
 
 const Ikpa = sequelize.define<IkpaModel>(
@@ -138,6 +139,11 @@ const Ikpa = sequelize.define<IkpaModel>(
             type: DataTypes.STRING(10),
             allowNull: true,
             comment: "Kode Indikator",
+        },
+        file: {
+            type: DataTypes.STRING(255),
+            allowNull: true,
+            comment: "File Path/Name",
         },
     },
     {

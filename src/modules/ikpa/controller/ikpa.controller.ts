@@ -3,6 +3,35 @@ import { Op } from "sequelize";
 import sequelize from "../../../config/sequelizeMonev";
 import IkpaModel from "../../../models/ikpa";
 import { IkpaCreatePayload, IkpaResponse } from "../types/ikpa.types";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+const storage = multer.diskStorage({
+    destination: (req, file, cb) => {
+        const dir = "./public/Setuju_ikpa";
+        if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true });
+        }
+        cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+        const ext = path.extname(file.originalname);
+        cb(null, `ikpa-${Date.now()}${ext}`);
+    },
+});
+
+export const uploadIkpaFile = multer({
+    storage,
+    fileFilter: (req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        if (ext !== ".pdf") {
+            return cb(new Error("Hanya file PDF yang diperbolehkan"));
+        }
+        cb(null, true);
+    },
+    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+});
 
 export const getAllIkpa = async (req: Request, res: Response) => {
     try {
@@ -53,6 +82,11 @@ export const getAllIkpa = async (req: Request, res: Response) => {
 export const createIkpa = async (req: Request, res: Response) => {
     try {
         const payload: IkpaCreatePayload = req.body;
+
+        if (req.file) {
+            payload.file = req.file.filename;
+        }
+
         const newData = await IkpaModel.create(payload);
         return res.status(201).json(newData);
     } catch (error: any) {
@@ -69,6 +103,17 @@ export const updateIkpa = async (req: Request, res: Response) => {
         const record = await IkpaModel.findByPk(id);
         if (!record) {
             return res.status(404).json({ error: "Record not found" });
+        }
+
+        if (req.file) {
+            // Delete old file if exists
+            if (record.file) {
+                const oldPath = path.join("./public/Setuju_ikpa", record.file);
+                if (fs.existsSync(oldPath)) {
+                    fs.unlinkSync(oldPath);
+                }
+            }
+            payload.file = req.file.filename;
         }
 
         await record.update(payload);
