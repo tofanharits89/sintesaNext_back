@@ -1,9 +1,11 @@
-CREATE TABLE IF NOT EXISTS db_ikpa (
+CREATE SCHEMA IF NOT EXISTS ikpa;
+
+CREATE TABLE IF NOT EXISTS ikpa.db_ikpa (
     id SERIAL PRIMARY KEY,
-    kanwil VARCHAR(255),
+    kdkanwil VARCHAR(255),
     nota_dinas VARCHAR(255),
-    kppn VARCHAR(255),
-    satker VARCHAR(255),
+    kdkppn VARCHAR(255),
+    kdsatker VARCHAR(255),
     indikator VARCHAR(255),
     dokumen VARCHAR(255),
     status VARCHAR(50),
@@ -13,4 +15,4 @@ CREATE TABLE IF NOT EXISTS db_ikpa (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_db_ikpa_satker ON db_ikpa (satker);
+CREATE INDEX IF NOT EXISTS idx_db_ikpa_kdsatker ON ikpa.db_ikpa (kdsatker);

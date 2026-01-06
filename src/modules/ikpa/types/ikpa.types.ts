@@ -11,15 +11,24 @@ export type IkpaResponse = {
 };
 
 export type IkpaCreatePayload = {
-    kanwil: string;
-    nota_dinas: string;
-    kppn: string;
-    satker: string;
-    indikator: string;
-    dokumen: string;
-    status: string;
-    tanggal: Date;
+    kdkanwil: string;
+    nmkanwil: string;
+    no_nd: string;
+    tg_nd: Date;
+    kdkppn: string;
+    nmkppn: string;
+    kdsatker: string;
+    nmsatker: string;
+    nm_indikator: string;
+    no_doc: string;
+    approval: string;
+    id_approval: string;
     keterangan?: string;
+    alasan_penolakan?: string;
+    kronologis?: string;
+    perbaikan?: string;
+    thang: string;
+    date_input: Date;
 };
 
 export interface IkpaRequest extends Request {

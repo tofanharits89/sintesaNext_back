@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { Op } from "sequelize";
+import sequelize from "../../../config/sequelizeMonev";
 import IkpaModel from "../../../models/ikpa";
 import { IkpaCreatePayload, IkpaResponse } from "../types/ikpa.types";
 
@@ -8,23 +9,30 @@ export const getAllIkpa = async (req: Request, res: Response) => {
         const page = parseInt(req.query.page as string) || 0;
         const limit = parseInt(req.query.limit as string) || 10;
         const search = (req.query.search as string) || "";
+        const kdkppn = (req.query.kdkppn as string) || "";
+        const kdsatker = (req.query.kdsatker as string) || "";
+        const thang = (req.query.thang as string) || "";
         const offset = page * limit;
 
         const whereClause: any = {};
+
         if (search) {
             whereClause[Op.or] = [
-                { kanwil: { [Op.iLike]: `%${search}%` } },
-                { satker: { [Op.iLike]: `%${search}%` } },
-                { nota_dinas: { [Op.iLike]: `%${search}%` } },
-                { kppn: { [Op.iLike]: `%${search}%` } }
+                { no_nd: { [Op.iLike]: `%${search}%` } },
+                { nmsatker: { [Op.iLike]: `%${search}%` } },
+                { no_doc: { [Op.iLike]: `%${search}%` } }
             ];
         }
+
+        if (kdkppn) whereClause.kdkppn = kdkppn;
+        if (kdsatker) whereClause.kdsatker = kdsatker;
+        if (thang) whereClause.thang = thang;
 
         const { count, rows } = await IkpaModel.findAndCountAll({
             where: whereClause,
             limit: limit,
             offset: offset,
-            order: [['created_at', 'DESC']]
+            order: [['id', 'DESC']]
         });
 
         const response: IkpaResponse = {
@@ -84,5 +92,72 @@ export const deleteIkpa = async (req: Request, res: Response) => {
         return res.json({ message: "Record deleted successfully" });
     } catch (error: any) {
         return res.status(500).json({ error: "Failed to delete data" });
+    }
+};
+
+export const getIkpaStats = async (req: Request, res: Response) => {
+    try {
+        const kdkppn = (req.query.kdkppn as string) || "";
+        const kdsatker = (req.query.kdsatker as string) || "";
+        const thang = (req.query.thang as string) || "";
+
+        const whereClause: any = {};
+        if (kdkppn) whereClause.kdkppn = kdkppn;
+        if (kdsatker) whereClause.kdsatker = kdsatker;
+        if (thang) whereClause.thang = thang;
+
+        // 1. General Totals with Filters
+        const total = await IkpaModel.count({ where: whereClause });
+        const approved = await IkpaModel.count({ where: { ...whereClause, approval: 'Disetujui' } });
+        const rejected = await IkpaModel.count({ where: { ...whereClause, approval: 'Ditolak' } });
+        const pending = await IkpaModel.count({ where: { ...whereClause, approval: { [Op.or]: ['Pending', null] } } });
+
+        // 2. Share Per KPPN (Top 10)
+        const sharePerKppn = await IkpaModel.findAll({
+            where: whereClause,
+            attributes: [
+                'kdkppn',
+                [sequelize.fn('COUNT', sequelize.col('id')), 'count']
+            ],
+            group: ['kdkppn'],
+            order: [[sequelize.literal('count'), 'DESC']],
+            limit: 10
+        });
+
+        // 3. Share Per Indikator (Top 10)
+        const sharePerIndikator = await IkpaModel.findAll({
+            where: whereClause,
+            attributes: [
+                ['nm_indikator', 'indikator'],
+                [sequelize.fn('COUNT', sequelize.col('id')), 'count']
+            ],
+            group: ['nm_indikator'],
+            order: [[sequelize.literal('count'), 'DESC']],
+            limit: 10
+        });
+
+        // 4. Monthly Trend (Line Chart)
+        const monthlyTrend = await IkpaModel.findAll({
+            where: whereClause,
+            attributes: [
+                [sequelize.fn('DATE_TRUNC', 'month', sequelize.col('tg_nd')), 'month'],
+                [sequelize.fn('COUNT', sequelize.col('id')), 'count']
+            ],
+            group: [sequelize.fn('DATE_TRUNC', 'month', sequelize.col('tg_nd'))],
+            order: [[sequelize.fn('DATE_TRUNC', 'month', sequelize.col('tg_nd')), 'ASC']]
+        });
+
+        return res.json({
+            summary: { total, approved, rejected, pending },
+            sharePerKppn,
+            sharePerIndikator,
+            monthlyTrend: monthlyTrend.map((item: any) => ({
+                name: item.get('month') ? new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(new Date(item.get('month'))) : 'N/A',
+                count: parseInt(item.get('count'))
+            }))
+        });
+    } catch (error: any) {
+        console.error("[IKPA] Error fetching stats:", error);
+        return res.status(500).json({ error: "Internal Server Error" });
     }
 };
