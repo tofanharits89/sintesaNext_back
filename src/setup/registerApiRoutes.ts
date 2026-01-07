@@ -25,6 +25,7 @@ import epaRekapRoutes from "../modules/epa/routes/epa-rekap.routes.js";
 import ragRoutes from "../routes/ragRoutes.js";
 import dispensasiRoutes from "../modules/dispensasi/index.js";
 import ikpaRoutes from "../routes/ikpaRoutes.js";
+import prognosisRoutes from "../modules/prognosis/index.js";
 
 // ... (existing code)
 
@@ -115,6 +116,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/monitoring`, monitoringRoutes);
     app.use(`${apiPrefix}/dispensasi`, dispensasiRoutes);
     app.use(`${apiPrefix}/ikpa`, ikpaRoutes);
+    app.use(`${apiPrefix}/prognosis`, prognosisRoutes);
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);
