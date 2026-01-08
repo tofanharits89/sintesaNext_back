@@ -9,7 +9,7 @@ router.get("/getKementerian", authenticate, controller.getKementerian);
 router.get("/getJenisBelanja", authenticate, controller.getJenisBelanja);
 
 // Historical data fetching
-router.get("/getDataKinerja", authenticate, controller.getDataKinerja);
+router.post("/getDataKinerja", authenticate, controller.getDataKinerja);
 
 // Available methods
 router.get("/methods", authenticate, controller.getMethods);
