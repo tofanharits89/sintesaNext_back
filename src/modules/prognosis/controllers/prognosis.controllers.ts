@@ -83,6 +83,50 @@ class PrognosisController {
   }
 
   /**
+   * Get Pagu for specific kddept/jenbel/tahun
+   * Query params:
+   * - kddept (required)
+   * - tahun (required)
+   * - jenbel (optional; if omitted/all, returns total)
+   */
+  async getPagu(req: Request, res: Response) {
+    try {
+      const kddept = String(req.query.kddept ?? "").trim();
+      const tahun = String(req.query.tahun ?? "2026").trim();
+      const jenbel = String(req.query.jenbel ?? "").trim();
+
+      if (!kddept || !tahun) {
+        return res.status(400).json({ error: "kddept and tahun are required" });
+      }
+
+      let query = `
+        SELECT COALESCE(SUM(pagu), 0) AS pagu
+        FROM prognosis.mapping_ba_long
+        WHERE kddept = :kddept
+          AND tahun = :tahun
+      `;
+
+      const replacements: Record<string, unknown> = { kddept, tahun };
+
+      if (jenbel && jenbel !== "all") {
+        query += ` AND jenbel = :jenbel`;
+        replacements.jenbel = jenbel;
+      }
+
+      const rows = (await sequelize.query(query, {
+        type: QueryTypes.SELECT,
+        replacements,
+      })) as Array<{ pagu: unknown }>;
+
+      const pagu = Number((rows?.[0] as any)?.pagu ?? 0);
+      return res.json({ pagu });
+    } catch (error: any) {
+      logger.error("Error in getPagu:", error);
+      return res.status(500).json({ error: "Internal server error", details: error.message });
+    }
+  }
+
+  /**
    * Execute dynamic query for performance data (Data Kinerja)
    */
   async getDataKinerja(req: Request, res: Response) {
@@ -257,7 +301,7 @@ class PrognosisController {
     const recentTs = ts.slice(-recentWindow);
     const avgGrowth =
       recentTs.length > 1 ? (recentTs[recentTs.length - 1] - recentTs[0]) / recentTs.length : 8;
-    
+
     // Hitung pola pertumbuhan bulanan dari data historis
     const monthlyGrowthPattern: number[] = [];
     if (data.length >= 12) {
@@ -266,8 +310,16 @@ class PrognosisController {
       for (let m = 0; m < 12; m++) {
         const monthData = lastYearData.find((d: any) => d.bulan === m + 1);
         if (monthData) {
-          const percentage = (parseFloat(monthData.realisasi) / parseFloat(monthData.pagu)) * 100;
-          monthlyGrowthPattern.push(percentage);
+          const realVal = parseFloat(monthData.realisasi ?? 0);
+          const paguVal = parseFloat(monthData.pagu ?? 0);
+
+          // Guard against pagu=0 / NaN that would produce Infinity/NaN
+          const rawPct =
+            Number.isFinite(realVal) && Number.isFinite(paguVal) && paguVal > 0
+              ? (realVal / paguVal) * 100
+              : 0;
+          const safePct = Math.min(100, Math.max(0, rawPct));
+          monthlyGrowthPattern.push(safePct);
         }
       }
     }
@@ -282,7 +334,7 @@ class PrognosisController {
           const historicalPercentage = monthlyGrowthPattern[i - 1] || 0;
           const variation = avgGrowth * 0.1; // Variasi 10%
           increment = Math.max(0.5, historicalPercentage + variation * (Math.random() - 0.5));
-          currentVal = Math.min(100, increment); // Gunakan nilai langsung, bukan akumulatif
+          currentVal = Math.min(100, currentVal + increment);
         } else {
           // Fallback: distribusi dengan variasi berdasarkan avgGrowth
           const baseIncrement = 100 / targetPeriods;
@@ -489,6 +541,7 @@ class PrognosisController {
 const controller = new PrognosisController();
 export const getKementerian = controller.getKementerian.bind(controller);
 export const getJenisBelanja = controller.getJenisBelanja.bind(controller);
+export const getPagu = controller.getPagu.bind(controller);
 export const getDataKinerja = controller.getDataKinerja.bind(controller);
 export const getMethods = controller.getMethods.bind(controller);
 export const validateData = controller.validateData.bind(controller);
@@ -497,6 +550,7 @@ export const predict = controller.predict.bind(controller);
 export default {
   getKementerian,
   getJenisBelanja,
+  getPagu,
   getDataKinerja,
   getMethods,
   validateData,

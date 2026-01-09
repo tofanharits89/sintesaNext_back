@@ -7,6 +7,7 @@ const router = Router();
 // Options for filters
 router.get("/getKementerian", authenticate, controller.getKementerian);
 router.get("/getJenisBelanja", authenticate, controller.getJenisBelanja);
+router.get("/getPagu", authenticate, controller.getPagu);
 
 // Historical data fetching
 router.post("/getDataKinerja", authenticate, controller.getDataKinerja);
