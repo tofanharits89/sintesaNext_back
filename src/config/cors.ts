@@ -26,7 +26,7 @@ function isPrivateNetwork(url: string): boolean {
   try {
     const u = new URL(url);
     const hostname = u.hostname;
-    
+
     // Allow private network ranges (RFC 1918)
     // 10.0.0.0 - 10.255.255.255
     // 172.16.0.0 - 172.31.255.255
@@ -36,7 +36,7 @@ function isPrivateNetwork(url: string): boolean {
       /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/,
       /^192\.168\.\d{1,3}\.\d{1,3}$/,
     ];
-    
+
     return privateRanges.some(range => range.test(hostname));
   } catch {
     return false;
@@ -46,7 +46,7 @@ function isPrivateNetwork(url: string): boolean {
 export function buildCorsOptions(): CorsOptions {
   const NODE_ENV = process.env.NODE_ENV || "development";
   const allowlist = parseAllowlist();
-  
+
   // Allow private network access in production for office/internal use
   const ALLOW_PRIVATE_NETWORK = process.env.CORS_ALLOW_PRIVATE_NETWORK === "true";
 
@@ -59,12 +59,12 @@ export function buildCorsOptions(): CorsOptions {
       if (allowlist.includes(origin)) {
         return callback(null, true);
       }
-      
+
       // Allow localhost in non-production
       if (NODE_ENV !== "production" && isLocalhost(origin)) {
         return callback(null, true);
       }
-      
+
       // Allow private network IPs if enabled (for office/internal deployments)
       if (ALLOW_PRIVATE_NETWORK && isPrivateNetwork(origin)) {
         return callback(null, true);
@@ -81,6 +81,14 @@ export function buildCorsOptions(): CorsOptions {
       "x-csrf-token",
       "X-XSRF-TOKEN",
       "x-xsrf-token",
+      "X-Debug-Trace",
+      "x-debug-trace",
+      "X-Debug-Source",
+      "x-debug-source",
+      "X-Request-Id",
+      "x-request-id",
+      "X-Correlation-Id",
+      "x-correlation-id",
     ],
     exposedHeaders: ["X-Total-Count"],
   };
