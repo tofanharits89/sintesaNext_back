@@ -14,6 +14,7 @@ import TokenNadine from "./Token-nadine.js";
 import SettingNadine from "./Setting-nadine.js";
 import Dispensasi from "./Dispensasi.js";
 import Prognosis from "./Prognosis.js";
+import Harmonisasi from "./Harmonisasi.js";
 import logger from "../config/logger.js";
 
 // Define associations with proper cascade behavior and constraints
@@ -177,6 +178,7 @@ export {
   SettingNadine,
   Dispensasi,
   Prognosis,
+  Harmonisasi,
 };
 
 // Export a function to sync all models with proper foreign key constraints
@@ -199,6 +201,7 @@ export const syncModels = async (options: { force?: boolean } = {}): Promise<voi
 
     await TokenNadine.sync(options);
     await SettingNadine.sync(options);
+    await Harmonisasi.sync(options);
 
     logger.info("All models synced successfully with proper associations");
   } catch (error) {
@@ -222,6 +225,7 @@ export const validateAssociations = (): Record<string, string[]> => {
 
     TokenNadine: Object.keys(TokenNadine.associations),
     SettingNadine: Object.keys(SettingNadine.associations),
+    Harmonisasi: Object.keys(Harmonisasi.associations),
   };
 
   if (process.env.NODE_ENV === "development") {

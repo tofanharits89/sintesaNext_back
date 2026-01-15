@@ -26,10 +26,9 @@ import ragRoutes from "../routes/ragRoutes.js";
 import dispensasiRoutes from "../modules/dispensasi/index.js";
 import ikpaRoutes from "../routes/ikpaRoutes.js";
 import prognosisRoutes from "../modules/prognosis/index.js";
+import harmonisasiRoutes from "../modules/harmonisasi/routes/harmonisasi.route.js";
 
 // ... (existing code)
-
-
 
 import { authenticate, requireAdmin } from "../middleware/auth.js";
 import { authSecurityHeaders } from "../middleware/securityHeaders.js";
@@ -117,6 +116,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/dispensasi`, dispensasiRoutes);
     app.use(`${apiPrefix}/ikpa`, ikpaRoutes);
     app.use(`${apiPrefix}/prognosis`, prognosisRoutes);
+    app.use(`${apiPrefix}/harmonisasi`, harmonisasiRoutes);
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);
