@@ -18,9 +18,105 @@ const decryptData = (data: string): string => {
 
 import {
   SimpanHarmonRequest,
+  SimpanUpayaRequest,
   HarmonisasiQueryRequest,
   PaginatedResponse,
 } from "../types/harmonisasi.type.js";
+
+export const simpanUpayaHarmonisasi = async (
+  req: Request<{}, {}, SimpanUpayaRequest>,
+  res: Response,
+): Promise<void> => {
+  const { thang, semester, kdkanwil, upaya } = req.body;
+
+  try {
+    // Try to fetch nmkanwil
+    let nmkanwil = "";
+    try {
+      const kanwilRef = await sequelizeMonev.query(
+        `SELECT nmkanwil FROM dbref.t_kanwil WHERE kdkanwil = :kdkanwil LIMIT 1`,
+        {
+          replacements: { kdkanwil },
+          type: QueryTypes.SELECT,
+        },
+      );
+      if (kanwilRef && kanwilRef.length > 0) {
+        nmkanwil = (kanwilRef[0] as any).nmkanwil;
+      }
+    } catch (e) {
+      console.warn("Could not fetch nmkanwil", e);
+    }
+
+    await sequelizeMonev.query(
+      `INSERT INTO laporan_2023.upaya_harmonisasi (thang, semester, kdkanwil, nmkanwil, upaya, tgl_rekam) 
+       VALUES (:thang, :semester, :kdkanwil, :nmkanwil, :upaya, NOW())`,
+      {
+        replacements: { thang, semester, kdkanwil, nmkanwil, upaya },
+        type: QueryTypes.INSERT,
+      },
+    );
+
+    res.json({ msg: "Data Upaya Berhasil Disimpan" });
+
+    const ioServer = getSocketInstance();
+    if (ioServer) {
+      ioServer.emit("running_querys", "simpan upaya harmonisasi [status:berhasil]");
+    }
+  } catch (error: any) {
+    console.error("Error in simpanUpayaHarmonisasi:", error);
+    res.status(500).json({ error: error.message || "Internal server error" });
+  }
+};
+
+export const viewUpayaHarmonisasi = async (
+  req: Request<{}, {}, {}, HarmonisasiQueryRequest>,
+  res: Response<PaginatedResponse<any>>,
+): Promise<void> => {
+  const queryParams = req.query.queryParams;
+  const limit = parseInt(req.query.limit || "5");
+  const page = parseInt(req.query.page || "0");
+  const offset = page * limit;
+
+  if (!queryParams) {
+    res.status(400).json({ error: "queryParams is required" } as any);
+    return;
+  }
+
+  const decryptedData = decryptData(queryParams).replace(/"/g, "");
+
+  try {
+    const resultsQuery = `${decryptedData} LIMIT ${limit} OFFSET ${offset}`;
+    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+
+    const [results, totalCountResult] = await Promise.all([
+      sequelizeMonev.query(resultsQuery, {
+        type: QueryTypes.SELECT,
+        replacements: {
+          limit,
+          offset,
+        },
+      }),
+      sequelizeMonev.query(totalCountQuery, {
+        type: QueryTypes.SELECT,
+      }),
+    ]);
+
+    const totalCount = (totalCountResult[0] as any).totalCount;
+
+    res.json({
+      result: results as any[],
+      page: page,
+      limit: limit,
+      totalPages: Math.ceil(totalCount / limit),
+      totalRows: totalCount,
+    });
+  } catch (error: any) {
+    console.error("Error in viewUpayaHarmonisasi:", error);
+    res.status(500).json({
+      error: error.original?.sqlMessage || error.message || "Database query error",
+    } as any);
+  }
+};
 
 export const simpanHarmon = async (
   req: Request<{}, {}, SimpanHarmonRequest>,

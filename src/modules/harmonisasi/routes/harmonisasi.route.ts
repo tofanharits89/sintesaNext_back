@@ -3,6 +3,8 @@ import {
   simpanHarmon,
   harmonisasi2,
   HarmonisasiQuery,
+  simpanUpayaHarmonisasi,
+  viewUpayaHarmonisasi,
 } from "../controllers/harmonisasi.controller.js";
 import { authenticate } from "../../../middleware/auth.js";
 
@@ -19,5 +21,11 @@ router.get("/view", harmonisasi2);
 
 // Route untuk custom query harmonisasi
 router.get("/query", HarmonisasiQuery);
+
+// Route untuk menyimpan upaya harmonisasi
+router.patch("/upaya", simpanUpayaHarmonisasi);
+
+// Route untuk melihat upaya harmonisasi
+router.get("/upaya/view", viewUpayaHarmonisasi);
 
 export default router;

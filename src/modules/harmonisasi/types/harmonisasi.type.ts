@@ -5,6 +5,13 @@ export interface SimpanHarmonRequest {
   keterangan: string;
 }
 
+export interface SimpanUpayaRequest {
+  thang: string;
+  semester: string;
+  kdkanwil: string;
+  upaya: string;
+}
+
 export interface HarmonisasiQueryRequest {
   queryParams: string;
   limit?: string;

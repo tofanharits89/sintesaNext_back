@@ -27,6 +27,7 @@ import dispensasiRoutes from "../modules/dispensasi/index.js";
 import ikpaRoutes from "../routes/ikpaRoutes.js";
 import prognosisRoutes from "../modules/prognosis/index.js";
 import harmonisasiRoutes from "../modules/harmonisasi/routes/harmonisasi.route.js";
+import tpidRoutes from "../modules/tpid/route/tpid.route.js";
 
 // ... (existing code)
 
@@ -117,6 +118,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/ikpa`, ikpaRoutes);
     app.use(`${apiPrefix}/prognosis`, prognosisRoutes);
     app.use(`${apiPrefix}/harmonisasi`, harmonisasiRoutes);
+    app.use(`${apiPrefix}/tpid`, tpidRoutes);
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);
