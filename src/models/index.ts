@@ -15,6 +15,7 @@ import SettingNadine from "./Setting-nadine.js";
 import Dispensasi from "./Dispensasi.js";
 import Prognosis from "./Prognosis.js";
 import Harmonisasi from "./Harmonisasi.js";
+import Pnbp from "./Pnbp.js";
 import logger from "../config/logger.js";
 
 // Define associations with proper cascade behavior and constraints
