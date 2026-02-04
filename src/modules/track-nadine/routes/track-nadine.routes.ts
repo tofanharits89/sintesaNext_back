@@ -46,9 +46,9 @@ router.get("/disposisi/detail/:id/:token", authenticate, async (req: Request, re
 });
 
 /**
- * GET /update/token
+ * GET /update-token
  */
-router.get("/update/token", authenticate, async (req: Request, res: Response) => {
+router.get("/update-token", authenticate, async (req: Request, res: Response) => {
   try {
     const data = await updateToken();
     return res.json({ statustoken: true, data });

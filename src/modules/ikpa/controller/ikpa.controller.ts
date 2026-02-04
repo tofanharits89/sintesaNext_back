@@ -153,9 +153,48 @@ export const getIkpaStats = async (req: Request, res: Response) => {
 
         // 1. General Totals with Filters
         const total = await IkpaModel.count({ where: whereClause });
-        const approved = await IkpaModel.count({ where: { ...whereClause, approval: 'Disetujui' } });
-        const rejected = await IkpaModel.count({ where: { ...whereClause, approval: 'Ditolak' } });
-        const pending = await IkpaModel.count({ where: { ...whereClause, approval: { [Op.or]: ['Pending', null] } } });
+        const approved = await IkpaModel.count({
+            where: {
+                ...whereClause,
+                approval: { [Op.iLike]: '%disetuju%' }
+            }
+        });
+        const rejected = await IkpaModel.count({
+            where: {
+                ...whereClause,
+                approval: { [Op.iLike]: '%ditolak%' }
+            }
+        });
+        const pending = await IkpaModel.count({
+            where: {
+                ...whereClause,
+                [Op.or]: [
+                    { approval: { [Op.iLike]: '%pending%' } },
+                    { approval: null },
+                    { approval: '' }
+                ]
+            }
+        });
+
+        // Debug: Log unique approval values
+        const uniqueApprovals = await IkpaModel.findAll({
+            where: whereClause,
+            attributes: [[sequelize.fn('DISTINCT', sequelize.col('approval')), 'approval']],
+            raw: true
+        });
+
+        // Debug: Get sample records to see actual approval values
+        const sampleRecords = await IkpaModel.findAll({
+            where: whereClause,
+            attributes: ['id', 'approval'],
+            limit: 5,
+            raw: true
+        });
+
+        console.log('[IKPA Stats Debug] whereClause:', whereClause);
+        console.log('[IKPA Stats Debug] Unique approval values:', uniqueApprovals);
+        console.log('[IKPA Stats Debug] Sample records:', sampleRecords);
+        console.log('[IKPA Stats Debug] Counts - total:', total, 'approved:', approved, 'rejected:', rejected, 'pending:', pending);
 
         // 2. Share Per KPPN (Top 10)
         const sharePerKppn = await IkpaModel.findAll({
@@ -193,14 +232,36 @@ export const getIkpaStats = async (req: Request, res: Response) => {
             order: [[sequelize.fn('DATE_TRUNC', 'month', sequelize.col('tg_nd')), 'ASC']]
         });
 
+        // Create a map of existing data
+        const dataMap = new Map<number, number>();
+        monthlyTrend.forEach((item: any) => {
+            const monthDate = item.get('month');
+            if (monthDate) {
+                const monthNum = new Date(monthDate).getMonth();
+                dataMap.set(monthNum, parseInt(item.get('count')));
+            }
+        });
+
+        // Generate all 12 months with counts (0 if no data)
+        const allMonths = [];
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        for (let i = 0; i < 12; i++) {
+            allMonths.push({
+                name: monthNames[i],
+                count: dataMap.get(i) || 0
+            });
+        }
+
+        // Debug: Log monthly trend processing
+        console.log('[IKPA Monthly Debug] Raw monthlyTrend count:', monthlyTrend.length);
+        console.log('[IKPA Monthly Debug] DataMap:', Object.fromEntries(dataMap));
+        console.log('[IKPA Monthly Debug] allMonths:', allMonths);
+
         return res.json({
             summary: { total, approved, rejected, pending },
             sharePerKppn,
             sharePerIndikator,
-            monthlyTrend: monthlyTrend.map((item: any) => ({
-                name: item.get('month') ? new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(new Date(item.get('month'))) : 'N/A',
-                count: parseInt(item.get('count'))
-            }))
+            monthlyTrend: allMonths
         });
     } catch (error: any) {
         console.error("[IKPA] Error fetching stats:", error);

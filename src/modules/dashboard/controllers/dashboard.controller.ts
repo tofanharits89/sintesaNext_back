@@ -29,14 +29,15 @@ import {
  */
 export const getQuickStats = async (req: Request, res: Response) => {
   try {
-    const { kanwil } = (req as any).query as { kanwil?: string };
+    const { kanwil, year } = (req as any).query as { kanwil?: string; year?: string };
+    const selectedYear = year || "2026";
 
     logger.info(
-      `Fetching quick stats with kanwil filter: ${kanwil} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching quick stats with kanwil: ${kanwil}, year: ${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    // Generate cache key based on kanwil filter
-    const cacheKey = generateCacheKey("quickStats", { kanwil });
+    // Generate cache key based on kanwil and year filter
+    const cacheKey = generateCacheKey("quickStats", { kanwil, year: selectedYear });
 
     // Check cache first
     const cachedResult = await cache.get(cacheKey);
@@ -46,7 +47,7 @@ export const getQuickStats = async (req: Request, res: Response) => {
     }
 
     logger.info(`Cache MISS for quick-stats: ${cacheKey}`);
-    const result = await fetchQuickStats(kanwil);
+    const result = await fetchQuickStats(kanwil, selectedYear);
 
     // Cache the result for 12 hours
     await cache.set(cacheKey, result, { ttl: 12 * 60 * 60 });
@@ -61,7 +62,7 @@ export const getQuickStats = async (req: Request, res: Response) => {
       (res as any).setHeader?.("x-as-of-jakarta", jakartaIso);
       (res as any).setHeader?.("x-cache-expires-at-utc", expiresUtcIso);
       (res as any).setHeader?.("x-cache-maxage", String(ttlSeconds));
-    } catch {}
+    } catch { }
 
     return sendSuccess(res, result, "Success", 200, {});
   } catch (error: any) {
@@ -79,19 +80,20 @@ export const getQuickStats = async (req: Request, res: Response) => {
  */
 export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) => {
   try {
-    const { kanwil } = (req as any).query as { kanwil?: string };
+    const { kanwil, year } = (req as any).query as { kanwil?: string; year?: string };
+    const selectedYear = year || "2026";
 
     logger.info(
-      `Fetching Realisasi per Jenis Belanja with kanwil filter: ${kanwil} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching Realisasi per Jenis Belanja with kanwil: ${kanwil}, year: ${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    // Generate cache key based on kanwil filter
-    const cacheKey = `realisasiPerJenisBelanja_${kanwil || "all"}`;
+    // Generate cache key based on kanwil and year filter
+    const cacheKey = `realisasiPerJenisBelanja_${kanwil || "all"}_${selectedYear}`;
 
     // Check if data exists in cache
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
-      logger.info(`Returning cached Realisasi per Jenis Belanja data for kanwil: ${kanwil}`);
+      logger.info(`Returning cached Realisasi per Jenis Belanja data for kanwil: ${kanwil}, year: ${selectedYear}`);
       return res.json({
         success: true,
         data: cachedData,
@@ -107,7 +109,7 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
       throw new Error("Database connection failed");
     }
 
-    const formattedData = await fetchJenisBelanja(kanwil);
+    const formattedData = await fetchJenisBelanja(kanwil, selectedYear);
 
     logger.info(
       `Realisasi per Jenis Belanja data successfully retrieved for user ${(req as any).user.id}`,
@@ -132,17 +134,18 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
  */
 export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Response) => {
   try {
-    const { kanwil } = (req as any).query as { kanwil?: string };
+    const { kanwil, year } = (req as any).query as { kanwil?: string; year?: string };
+    const selectedYear = year || "2026";
 
     logger.info(
-      `Fetching Realisasi K/L dengan Pagu Program Terbesar with kanwil filter: ${kanwil} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching Realisasi K/L dengan Pagu Program Terbesar with kanwil: ${kanwil}, year: ${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const cacheKey = `realisasiKLPaguProgramTerbesar_${kanwil || "all"}`;
+    const cacheKey = `realisasiKLPaguProgramTerbesar_${kanwil || "all"}_${selectedYear}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(
-        `Returning cached Realisasi K/L dengan Pagu Program Terbesar data for kanwil: ${kanwil}`,
+        `Returning cached Realisasi K/L dengan Pagu Program Terbesar data for kanwil: ${kanwil}, year: ${selectedYear}`,
       );
       return res.json({ success: true, data: cachedData, cached: true });
     }
@@ -154,7 +157,7 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
       throw new Error("Database connection failed");
     }
 
-    const programData = await fetchKLPaguProgramTerbesar(kanwil);
+    const programData = await fetchKLPaguProgramTerbesar(kanwil, selectedYear);
 
     await cache.set(cacheKey, programData, { ttl: 12 * 60 * 60 });
     logger.info(`K/L dengan Pagu Program Terbesar data cached with key: ${cacheKey}`);
@@ -174,17 +177,18 @@ export const getRealisasiKLPaguProgramTerbesar = async (req: Request, res: Respo
  */
 export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: Response) => {
   try {
-    const { kanwil } = (req as any).query as { kanwil?: string };
+    const { kanwil, year } = (req as any).query as { kanwil?: string; year?: string };
+    const selectedYear = year || "2026";
 
     logger.info(
-      `Fetching Tren Realisasi Bulanan Per Jenis Belanja with kanwil filter: ${kanwil} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching Tren Realisasi Bulanan Per Jenis Belanja with kanwil: ${kanwil}, year: ${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const cacheKey = `trenRealisasiBulananPerJenisBelanja_${kanwil || "all"}`;
+    const cacheKey = `trenRealisasiBulananPerJenisBelanja_${kanwil || "all"}_${selectedYear}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(
-        `Returning cached Tren Realisasi Bulanan Per Jenis Belanja data for kanwil: ${kanwil}`,
+        `Returning cached Tren Realisasi Bulanan Per Jenis Belanja data for kanwil: ${kanwil}, year: ${selectedYear}`,
       );
       return res.json({ success: true, data: cachedData, cached: true });
     }
@@ -196,7 +200,7 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
       throw new Error("Database connection failed");
     }
 
-    const formattedData = await fetchTrenJenisBelanja(kanwil);
+    const formattedData = await fetchTrenJenisBelanja(kanwil, selectedYear);
 
     await cache.set(cacheKey, formattedData, { ttl: 12 * 60 * 60 });
     logger.info(`Tren Realisasi Bulanan Per Jenis Belanja data cached with key: ${cacheKey}`);
@@ -216,17 +220,18 @@ export const getTrenRealisasiBulananPerJenisBelanja = async (req: Request, res: 
  */
 export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) => {
   try {
-    const { kanwil } = (req as any).query as { kanwil?: string };
+    const { kanwil, year } = (req as any).query as { kanwil?: string; year?: string };
+    const selectedYear = year || "2026";
 
     logger.info(
-      `Fetching Realisasi K/L dengan Pagu DIPA Terbesar with kanwil filter: ${kanwil} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching Realisasi K/L dengan Pagu DIPA Terbesar with kanwil: ${kanwil}, year: ${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const cacheKey = `realisasiKLPaguTerbesar_${kanwil || "all"}`;
+    const cacheKey = `realisasiKLPaguTerbesar_${kanwil || "all"}_${selectedYear}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
       logger.info(
-        `Returning cached Realisasi K/L dengan Pagu DIPA Terbesar data for kanwil: ${kanwil}`,
+        `Returning cached Realisasi K/L dengan Pagu DIPA Terbesar data for kanwil: ${kanwil}, year: ${selectedYear}`,
       );
       return res.json({ success: true, data: cachedData, cached: true });
     }
@@ -238,7 +243,7 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
       throw new Error("Database connection failed");
     }
 
-    const klData = await fetchKLPaguTerbesar(kanwil);
+    const klData = await fetchKLPaguTerbesar(kanwil, selectedYear);
 
     await cache.set(cacheKey, klData, { ttl: 12 * 60 * 60 });
     logger.info(`K/L dengan Pagu DIPA Terbesar data cached with key: ${cacheKey}`);
@@ -258,16 +263,17 @@ export const getRealisasiKLPaguTerbesar = async (req: Request, res: Response) =>
  */
 export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
   try {
-    const { kanwil } = (req as any).query as { kanwil?: string };
+    const { kanwil, year } = (req as any).query as { kanwil?: string; year?: string };
+    const selectedYear = year || "2026";
 
     logger.info(
-      `Fetching Persentase Realisasi K/L with kanwil filter: ${kanwil} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching Persentase Realisasi K/L with kanwil: ${kanwil}, year: ${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const cacheKey = `persentaseRealisasiKL_${kanwil || "all"}`;
+    const cacheKey = `persentaseRealisasiKL_${kanwil || "all"}_${selectedYear}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
-      logger.info(`Returning cached Persentase Realisasi K/L data for kanwil: ${kanwil}`);
+      logger.info(`Returning cached Persentase Realisasi K/L data for kanwil: ${kanwil}, year: ${selectedYear}`);
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
@@ -278,7 +284,7 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
       throw new Error("Database connection failed");
     }
 
-    const data = await fetchPersenKL(kanwil);
+    const data = await fetchPersenKL(kanwil, selectedYear);
 
     await cache.set(cacheKey, data, { ttl: 12 * 60 * 60 });
 
@@ -295,16 +301,17 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
  */
 export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
   try {
-    const { kanwil } = (req as any).query as { kanwil?: string };
+    const { kanwil, year } = (req as any).query as { kanwil?: string; year?: string };
+    const selectedYear = year || "2026";
 
     logger.info(
-      `Fetching Realisasi K/L per Fungsi with kanwil filter: ${kanwil} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching Realisasi K/L per Fungsi with kanwil: ${kanwil}, year: ${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const cacheKey = `realisasiKLPerFungsi_${kanwil || "all"}`;
+    const cacheKey = `realisasiKLPerFungsi_${kanwil || "all"}_${selectedYear}`;
     const cached = await cache.get(cacheKey);
     if (cached) {
-      logger.info(`Returning cached Realisasi K/L per Fungsi for kanwil: ${kanwil}`);
+      logger.info(`Returning cached Realisasi K/L per Fungsi for kanwil: ${kanwil}, year: ${selectedYear}`);
       return res.json({ success: true, data: cached, cached: true });
     }
 
@@ -329,8 +336,8 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
           b.nmfungsi AS nama_fungsi,
           sum(pagu_dipa) AS pagu_dipa,
           sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi
-      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
-      LEFT JOIN dbref.t_fungsi_2025 b ON a.kdfungsi=b.kdfungsi
+      FROM monev${selectedYear}.pagu_real_detail_harian_dipa_apbn_${selectedYear} a
+      LEFT JOIN dbref.t_fungsi_${selectedYear} b ON a.kdfungsi=b.kdfungsi
       ${whereClause}
       GROUP BY a.kdfungsi, b.nmfungsi
       ORDER BY a.kdfungsi ASC;
@@ -373,6 +380,10 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
  * Returns program data based on program type (prioritas/strategis) and year
  */
 export const getProgramData = async (req: Request, res: Response) => {
+  // Immediate debug logging
+  logger.info(`[DEBUG] getProgramData called at ${new Date().toISOString()}`);
+  console.log(`[DEBUG] getProgramData called - programType: ${req.query.programType}, year: ${req.query.year}`);
+
   try {
     const { programType, year } = (req as any).query as { programType?: string; year?: string };
 
@@ -381,13 +392,13 @@ export const getProgramData = async (req: Request, res: Response) => {
     );
 
     // Validate inputs
-    const validYears = ['2023', '2024', '2025'];
+    const validYears = ['2023', '2024', '2025', '2026'];
     const validProgramTypes = ['prioritas', 'strategis'];
 
     if (!year || !validYears.includes(year)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid or missing year parameter. Must be 2023, 2024, or 2025.'
+        message: 'Invalid or missing year parameter. Must be 2023, 2024, 2025, or 2026.'
       });
     }
 

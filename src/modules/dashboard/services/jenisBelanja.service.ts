@@ -2,7 +2,9 @@ import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { QueryTypes } from "sequelize";
 import { getKanwilFilter } from "./helpers/kanwilWhere.js";
 
-export async function fetchRealisasiPerJenisBelanja(kanwil?: string | null) {
+const DEFAULT_YEAR = "2026";
+
+export async function fetchRealisasiPerJenisBelanja(kanwil?: string | null, year: string = DEFAULT_YEAR) {
   let whereClause = "WHERE kddept <> '999' and (LEFT(kdakun, 2)) IN ('51','52','53','57')";
   whereClause += getKanwilFilter(kanwil);
 
@@ -11,7 +13,7 @@ export async function fetchRealisasiPerJenisBelanja(kanwil?: string | null) {
       (LEFT(kdakun, 2)) AS jenis_belanja,
       sum(pagu_dipa) AS pagu_dipa,
       sum(real1+real2+real3+real4+real5+real6+real7+real8+real9+real10+real11+real12) AS realisasi
-    FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
+    FROM monev${year}.pagu_real_detail_harian_dipa_apbn_${year}
     ${whereClause}
     GROUP BY (LEFT(kdakun, 2))
     ORDER BY (LEFT(kdakun, 2)) ASC
@@ -47,7 +49,7 @@ export async function fetchRealisasiPerJenisBelanja(kanwil?: string | null) {
   return formattedData;
 }
 
-export async function fetchTrenRealisasiBulananPerJenisBelanja(kanwil?: string | null) {
+export async function fetchTrenRealisasiBulananPerJenisBelanja(kanwil?: string | null, year: string = DEFAULT_YEAR) {
   let whereClause = "WHERE a.kddept <> '999' AND LEFT(kdakun, 2) IN ('51', '52', '53', '57')";
   whereClause += getKanwilFilter(kanwil, 'a');
 
@@ -66,7 +68,7 @@ export async function fetchTrenRealisasiBulananPerJenisBelanja(kanwil?: string |
       sum(real10) AS okt,
       sum(real11) AS nov,
       sum(real12) AS des
-    FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025 a
+    FROM monev${year}.pagu_real_detail_harian_dipa_apbn_${year} a
     ${whereClause}
     GROUP BY LEFT(kdakun, 2)
     ORDER BY LEFT(kdakun, 2) ASC

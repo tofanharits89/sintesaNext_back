@@ -108,7 +108,7 @@ export async function fetchProgramData(programType: ProgramType, year: string) {
           a.kdprogram, a.nmprogram,
           a.kdgiat, a.nmgiat,
           a.kdoutput, a.nmoutput,
-          a.kdsoutput, a.nmsoutput,
+          a.kdsoutput, a.ursoutput,
           a.kdkanwil, a.nmkanwil,
           a.kdkppn, a.nmkppn,
           a.kdlokasi, a.nmlokasi,
@@ -137,7 +137,7 @@ export async function fetchProgramData(programType: ProgramType, year: string) {
           a.kdprogram, a.nmprogram,
           a.kdgiat, a.nmgiat,
           a.kdoutput, a.nmoutput,
-          a.kdsoutput, a.nmsoutput,
+          a.kdsoutput, a.ursoutput,
           a.kdkanwil, a.nmkanwil,
           a.kdkppn, a.nmkppn,
           a.kdlokasi, a.nmlokasi,
@@ -159,9 +159,19 @@ export async function fetchProgramData(programType: ProgramType, year: string) {
     `;
 
   logger.info("Executing program data query...");
-  const results: any[] = await sequelizeMonev.query(query, {
-    type: QueryTypes.SELECT,
-  });
+  logger.info(`Query will use tables: monev${year}.smry_${isStrategis ? 'program_strategis' : 'prioritas_presiden'}_${year}`);
+
+  let results: any[];
+  try {
+    results = await sequelizeMonev.query(query, {
+      type: QueryTypes.SELECT,
+    });
+  } catch (queryError: any) {
+    logger.error(`Database query failed for program data: ${queryError.message}`);
+    logger.error(`Query error details: ${JSON.stringify(queryError)}`);
+    logger.error(`Stack trace: ${queryError.stack}`);
+    throw queryError;
+  }
 
   logger.info(`Query returned ${results.length} rows`);
   if (results.length > 0) {
