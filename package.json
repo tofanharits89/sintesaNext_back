@@ -22,7 +22,7 @@
         "monitor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/monitor-errors.ps1",
         "build": "tsc -p tsconfig.json",
         "build:prod": "cross-env NODE_ENV=production webpack --mode production",
-        "postbuild": "node scripts/copy-js-to-dist.js",
+        "postbuild": "node scripts/copy-js-to-dist.js && node scripts/fix-esm-imports.js",
         "typecheck": "tsc -p tsconfig.json --noEmit",
         "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
         "test:auth": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathPatterns=auth/ --runInBand --coverage=false",
