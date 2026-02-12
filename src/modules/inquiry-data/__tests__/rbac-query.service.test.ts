@@ -26,6 +26,12 @@ describe("RbacQueryService", () => {
       expect(result).toBeNull();
     });
 
+    it("should return null for ditpa", () => {
+      const user = { id: "1", role: "ditpa" };
+      const result = service.getRbacCondition(user);
+      expect(result).toBeNull();
+    });
+
     it("should return clause for kanwil_djpb with kdkanwil", () => {
       const user = { id: "1", role: "kanwil_djpb", kdkanwil: "01" };
       const result = service.getRbacCondition(user);

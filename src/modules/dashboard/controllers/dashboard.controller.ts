@@ -43,28 +43,41 @@ export const getQuickStats = async (req: Request, res: Response) => {
     const cachedResult = await cache.get(cacheKey);
     if (cachedResult) {
       logger.info(`Cache HIT for quick-stats: ${cacheKey}`);
+      // Handle new format with _meta wrapper
+      if (cachedResult._meta && cachedResult.data) {
+        return sendSuccess(res, cachedResult.data, "Success (cached)", 200, {
+          cached: true,
+          _meta: cachedResult._meta,
+        });
+      }
       return sendSuccess(res, cachedResult, "Success (cached)", 200, { cached: true });
     }
 
     logger.info(`Cache MISS for quick-stats: ${cacheKey}`);
     const result = await fetchQuickStats(kanwil, selectedYear);
 
-    // Cache the result for 12 hours
-    await cache.set(cacheKey, result, { ttl: 12 * 60 * 60 });
+    const ttlSeconds = 12 * 60 * 60;
+    const nowUtcMs = Date.now();
+    const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+    const jakartaIso = new Date(nowUtcMs).toISOString();
 
-    // Set meta headers for Next proxy so UI can show "Terakhir diperbarui"
+    const meta = {
+      asOfJakarta: jakartaIso,
+      cacheExpiresAtUtc: expiresUtcIso,
+      cacheMaxAgeSeconds: ttlSeconds,
+    };
+
+    // Cache the result wrapped with metadata
+    await cache.set(cacheKey, { data: result, _meta: meta }, { ttl: ttlSeconds });
+
+    // Set meta headers for Next proxy compatibility
     try {
-      const ttlSeconds = 12 * 60 * 60;
-      const nowUtcMs = Date.now();
-      const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
-      // Provide current UTC instant; frontend formats to Asia/Jakarta
-      const jakartaIso = new Date(nowUtcMs).toISOString();
       (res as any).setHeader?.("x-as-of-jakarta", jakartaIso);
       (res as any).setHeader?.("x-cache-expires-at-utc", expiresUtcIso);
       (res as any).setHeader?.("x-cache-maxage", String(ttlSeconds));
     } catch { }
 
-    return sendSuccess(res, result, "Success", 200, {});
+    return sendSuccess(res, result, "Success", 200, { _meta: meta });
   } catch (error: any) {
     logger.error(`Error fetching dashboard quick stats: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);

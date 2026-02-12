@@ -237,12 +237,13 @@ export interface User {
   email?: string;
   is_active?: boolean;
   role?:
-    | "super_admin"
-    | "co_admin"
-    | "kantor_pusat"
-    | "kanwil_djpb"
-    | "kppn"
-    | "lainnya";
+  | "super_admin"
+  | "co_admin"
+  | "kantor_pusat"
+  | "ditpa"
+  | "kanwil_djpb"
+  | "kppn"
+  | "lainnya";
   kdkanwil?: string;
   nmkanwil?: string;
   kdkppn?: string;
@@ -364,7 +365,7 @@ export function formatRelativeTime(dateString?: string | null, fallback = "—")
   try {
     const date = new Date(dateString);
     if (isNaN(date.getTime())) {
-      
+
       return fallback;
     }
     const now = new Date();
@@ -380,7 +381,7 @@ export function formatRelativeTime(dateString?: string | null, fallback = "—")
     if (diffDays < 7) return `${diffDays}d ago`;
     return date.toLocaleDateString();
   } catch (error) {
-    
+
     return fallback;
   }
 }

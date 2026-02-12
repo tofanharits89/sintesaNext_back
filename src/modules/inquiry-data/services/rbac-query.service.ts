@@ -13,12 +13,12 @@ export class RbacQueryService {
     try {
       if (!user || !user.role) return null;
       const role = String(user.role);
-      
+
       // Unrestricted roles
-      if (role === "super_admin" || role === "co_admin" || role === "kantor_pusat") {
+      if (role === "super_admin" || role === "co_admin" || role === "kantor_pusat" || role === "ditpa") {
         return null;
       }
-      
+
       // Kanwil restriction
       if (role === "kanwil_djpb") {
         const kd = user.kdkanwil;
@@ -38,7 +38,7 @@ export class RbacQueryService {
         const safeVal = String(kd).replace(/'/g, "''");
         return { clause: `main.kdkppn = '${safeVal}'` };
       }
-      
+
       // Other roles: currently no restriction
       return null;
     } catch (e) {

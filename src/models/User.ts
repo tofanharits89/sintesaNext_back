@@ -18,7 +18,7 @@ interface UserModel extends Model<InferAttributes<UserModel>, InferCreationAttri
   username: string;
   email: string;
   password: string;
-  role: "super_admin" | "co_admin" | "kantor_pusat" | "kanwil_djpb" | "kppn" | "lainnya";
+  role: "super_admin" | "co_admin" | "kantor_pusat" | "ditpa" | "kanwil_djpb" | "kppn" | "lainnya";
 
   // Optional fields with defaults
   status: CreationOptional<"active" | "disabled">;
@@ -72,6 +72,7 @@ const User = sequelize.define<UserModel>(
         "super_admin",
         "co_admin",
         "kantor_pusat",
+        "ditpa",
         "kanwil_djpb",
         "kppn",
         "lainnya",

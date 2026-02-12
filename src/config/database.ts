@@ -7,7 +7,7 @@ export interface UserData {
   username: string;
   email: string;
   password: string;
-  role: 'super_admin' | 'co_admin' | 'kantor_pusat' | 'kanwil_djpb' | 'kppn' | 'lainnya';
+  role: 'super_admin' | 'co_admin' | 'kantor_pusat' | 'ditpa' | 'kanwil_djpb' | 'kppn' | 'lainnya';
   status: 'active' | 'inactive';
   limitKodeBA?: string;
   kdkanwil?: string;
