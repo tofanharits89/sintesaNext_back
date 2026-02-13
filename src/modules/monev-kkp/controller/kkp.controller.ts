@@ -257,3 +257,84 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
     });
   }
 };
+
+/**
+ * Get KKP monitoring summary per Kanwil for Direktorat PA level
+ */
+export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan, kdkanwil } = req.query as any;
+    const user = (req as any).user;
+
+    const userRole = String(user.role || "").toLowerCase();
+    // ditpa, super_admin, co_admin get unfiltered nationwide data
+    const isDitpa = userRole === "ditpa" || userRole === "super_admin" || userRole === "co_admin";
+    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+
+    let filterKanwil: string | null = null;
+
+    if (isDitpa) {
+      // Allow optional kdkanwil query param for dropdown filtering
+      filterKanwil = kdkanwil ? String(kdkanwil).trim() : null;
+      logger.info(`[KKP-DitPA] Direktorat PA user: ${user.username}, optional kdkanwil filter=${filterKanwil}`);
+    } else if (isKanwil) {
+      filterKanwil = String(user.kdkanwil || "").trim() || null;
+      logger.info(`[KKP-DitPA] Kanwil user detected: ${user.username}, forcing kdkanwil=${filterKanwil}`);
+    }
+
+    const schema = `monev${tahun}`;
+
+    const triwulanFilterMon = triwulan ? `AND a.triwulan = :triwulan` : "";
+    const kanwilFilterMon = filterKanwil ? `AND (TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))` : "";
+
+    const sql = `
+      SELECT
+        a.kdkanwil,
+        MAX(a.nmkanwil) as nmkanwil,
+        COUNT(DISTINCT a.kdkppn) as jumlah_kppn,
+        COUNT(DISTINCT a.kdsatker) as jumlah_satker_up_kkp,
+        COUNT(DISTINCT CASE WHEN s.nilai_trans_sp2d > 0 THEN a.kdsatker END) as jumlah_satker_transaksi,
+        SUM(COALESCE(s.nilai_trans_sp2d, 0)) as nilai_transaksi
+      FROM "${schema}"."monitoring_kkp_${tahun}" a
+      LEFT JOIN (
+        SELECT
+          TRIM(c."KDSATKER") AS kdsatker,
+          SUM(c."RUPIAH") AS nilai_trans_sp2d
+        FROM "${schema}"."pa_realisasi_${tahun}" c
+        WHERE c."JENSPM" ILIKE '%KKP%'
+          AND EXTRACT(YEAR FROM c."TGSP2D") = ${tahun}
+          ${triwulan ? `AND EXTRACT(QUARTER FROM c."TGSP2D") = :triwulan` : ""}
+        GROUP BY
+          TRIM(c."KDSATKER")
+      ) s ON TRIM(a.kdsatker) = s.kdsatker
+      WHERE 1=1
+      ${triwulanFilterMon}
+      ${kanwilFilterMon}
+      GROUP BY
+        a.kdkanwil
+      ORDER BY
+        a.kdkanwil;
+    `;
+
+    const replacements: any = { triwulan };
+    if (filterKanwil) replacements.kdkanwil = filterKanwil;
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    logger.info(`[KKP-DitPA] getKkpMonitoringKanwil returned ${data.length} rows for user=${user.username}`);
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error: any) {
+    logger.error("Error in getKkpMonitoringKanwil:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
