@@ -14,12 +14,12 @@ import {
 // Contains both 'monev' and 'tkd' schemas
 // Optimized for PostgreSQL with mixed workload (read-heavy with complex joins)
 const sequelizeMonev: Sequelize = new Sequelize(
-  process.env.MONEV_DB_NAME || "monev",
-  process.env.MONEV_DB_USER || config.database.username!,
-  process.env.MONEV_DB_PASSWORD || config.database.password!,
+  process.env.TKD_DB_NAME || process.env.MONEV_DB_NAME || "monev",
+  process.env.TKD_DB_USER || process.env.MONEV_DB_USER || config.database.username!,
+  process.env.TKD_DB_PASSWORD || process.env.MONEV_DB_PASSWORD || config.database.password!,
   {
-    host: process.env.MONEV_DB_HOST || config.database.host,
-    port: parsePort(process.env.MONEV_DB_PORT, config.database.port),
+    host: process.env.TKD_DB_HOST || process.env.MONEV_DB_HOST || config.database.host,
+    port: parsePort(process.env.TKD_DB_PORT || process.env.MONEV_DB_PORT, config.database.port),
     dialect: "postgres", // PostgreSQL-only
     logging: (msg: string) => logger.debug(msg),
     // Mixed workload = moderate concurrent connections

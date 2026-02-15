@@ -535,15 +535,15 @@ export const getKmkDauList = async (
       FROM ${tkdTable("ref_kmk_dau")} a
       LEFT OUTER JOIN (
         SELECT b.jenis, b.nmjenis AS nmjenis FROM ${tkdTable("ref_kmk")} b
-      ) b ON a.jenis = b.jenis
+      ) b ON TRIM(a.jenis) = TRIM(b.jenis)
       LEFT OUTER JOIN (
         SELECT 
           TRIM(c.id) AS id, 
           TRIM(c.id_kriteria) AS id_kriteria, 
           TRIM(c.nm_kriteria) AS nm_kriteria 
         FROM ${tkdTable("ref_kmk_dau_kriteria")} c
-      ) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
-      ${normalizedYear ? "WHERE TRIM(a.thang) = :year" : ""}
+      ) c ON TRIM(a.jenis) = TRIM(c.id) AND TRIM(a.kriteria) = TRIM(c.id_kriteria)
+      ${normalizedYear ? "WHERE TRIM(a.thang)::text = :year" : ""}
       ORDER BY a.tgl_kmk DESC, a.id DESC
     `;
 
