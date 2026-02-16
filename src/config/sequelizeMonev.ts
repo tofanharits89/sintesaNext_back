@@ -10,16 +10,20 @@ import {
   DATABASE_PATTERNS,
 } from "./databaseConnections.js";
 
+// Generate list of all monev schemas from 2014 to 2026
+const monevSchemas = Array.from({ length: 13 }, (_, i) => `monev${2014 + i}`);
+const fullSearchPath = [...monevSchemas, "monev", "tkd", "dbref", "ikpa", "prognosis", "public", "laporan_2023"];
+
 // Dedicated Sequelize instance for monev database
 // Contains both 'monev' and 'tkd' schemas
 // Optimized for PostgreSQL with mixed workload (read-heavy with complex joins)
 const sequelizeMonev: Sequelize = new Sequelize(
-  process.env.TKD_DB_NAME || process.env.MONEV_DB_NAME || "monev",
-  process.env.TKD_DB_USER || process.env.MONEV_DB_USER || config.database.username!,
-  process.env.TKD_DB_PASSWORD || process.env.MONEV_DB_PASSWORD || config.database.password!,
+  process.env.MONEV_DB_NAME || process.env.TKD_DB_NAME || "monev",
+  process.env.MONEV_DB_USER || process.env.TKD_DB_USER || config.database.username!,
+  process.env.MONEV_DB_PASSWORD || process.env.TKD_DB_PASSWORD || config.database.password!,
   {
-    host: process.env.TKD_DB_HOST || process.env.MONEV_DB_HOST || config.database.host,
-    port: parsePort(process.env.TKD_DB_PORT || process.env.MONEV_DB_PORT, config.database.port),
+    host: process.env.MONEV_DB_HOST || process.env.TKD_DB_HOST || config.database.host,
+    port: parsePort(process.env.MONEV_DB_PORT || process.env.TKD_DB_PORT, config.database.port),
     dialect: "postgres", // PostgreSQL-only
     logging: (msg: string) => logger.debug(msg),
     // Mixed workload = moderate concurrent connections
@@ -40,6 +44,26 @@ const sequelizeMonev: Sequelize = new Sequelize(
       // Enable SSL for production (uncomment if needed)
       // ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false,
     },
+    // Set search path on every new connection
+    hooks: {
+      beforeConnect: async (config) => {
+        try {
+          // We'll set this after connection is established
+          logger.debug("[Database] Preparing new connection for monev database");
+        } catch (error) {
+          logger.error("[Database] Error in beforeConnect hook:", error);
+        }
+      },
+      afterConnect: async (connection: any, config) => {
+        try {
+          // Set search path on every new connection
+          await connection.query(`SET search_path TO ${fullSearchPath.join(", ")};`);
+          logger.debug("[Database] Search path set for new connection");
+        } catch (error) {
+          logger.error("[Database] Error setting search path:", error);
+        }
+      },
+    },
   },
 );
 
@@ -55,9 +79,9 @@ export const testConnectionMonev2025 = async (): Promise<boolean> => {
     // Set search path to include monev, tkd, and dbref schemas
     try {
       // Include all schemas: monev (main data), tkd (regional transfer), dbref (references)
-      await setPostgresSearchPath(sequelizeMonev, ["monev", "tkd", "dbref", "ikpa", "prognosis", "public", "laporan_2023"]);
+      await setPostgresSearchPath(sequelizeMonev, fullSearchPath);
       logger.info(
-        `[Database] monev connection established - available schemas: monev, tkd, dbref, prognosis, laporan_2023`
+        `[Database] monev connection established - available schemas: monev2014-monev2026, monev, tkd, dbref, prognosis, laporan_2023`
       );
     } catch (schemaError: any) {
       logger.error(
