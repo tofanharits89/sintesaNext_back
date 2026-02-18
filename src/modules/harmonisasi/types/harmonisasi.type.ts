@@ -1,8 +1,8 @@
 export interface SimpanHarmonRequest {
   id: number;
-  selectedClustersStr: string;
-  jenis: string;
-  keterangan: string;
+  thang: string;
+  semester: string;
+  [key: string]: any;
 }
 
 export interface SimpanUpayaRequest {

@@ -122,27 +122,77 @@ export const simpanHarmon = async (
   req: Request<{}, {}, SimpanHarmonRequest>,
   res: Response,
 ): Promise<void> => {
-  const { id, selectedClustersStr, jenis, keterangan } = req.body;
+  const { id, thang, semester, ...fields } = req.body;
+
+  if (!id || !thang) {
+    res.status(400).json({ error: "Missing required fields (id, thang)" });
+    return;
+  }
 
   try {
-    // Dynamic field update based on jenis
-    const updateData: Record<string, string> = {};
-    updateData[`c${jenis}`] = selectedClustersStr;
-    updateData[`ket${jenis}`] = keterangan;
+    // List of allowed fields to prevent SQL injection or accidental updates
+    const allowedFields = [
+      "revisi_anggaran", "blokir_anggaran", "automatic_adjustment", "halaman_3_dipa", "sdana_sbsn", "lainnya_anggaran",
+      "proses_lelang", "lelang_dini", "gagal_lelang", "keterbatasan_penyedia", "tkdn", "ecatalog", "lainnya_pbj",
+      "kekurangan_prasyarat", "prasyarat_lahan", "faktor_cuaca", "kesiapan_pedum", "penerimaan_bantuan", "pembagian_bantuan", "kenaikan_harga", "lainnya_eksekusi",
+      "regulasi_kemenkeu", "regulasi_kl", "regulasi_pemda", "lainnya_regulasi",
+      "pergantian_pejabat", "kekurangan_sdm", "pemahaman_aplikasi", "lainnya_sdm"
+    ];
 
-    await Harmonisasi.update(updateData, {
-      where: { id: id },
+    const updates: string[] = [];
+    const replacements: Record<string, any> = { id };
+
+    Object.keys(fields).forEach((key) => {
+      if (allowedFields.includes(key)) {
+        updates.push(`${key} = :${key}`);
+        replacements[key] = fields[key];
+      }
     });
 
-    res.json({ msg: "Data Insert Berhasil" });
+    if (updates.length === 0) {
+      res.status(400).json({ error: "No valid fields provided for update" });
+      return;
+    }
+
+    // Determine table name based on thang
+    // Pattern from rekamdata.tsx: monev2025.pagu_output_${thang}_new_harmonis_smt1
+    const tableName = `monev2025.pagu_output_${thang}_new_harmonis_smt1`;
+
+    const query = `UPDATE ${tableName} SET ${updates.join(", ")}, updatedat = NOW() WHERE id = :id`;
+
+    const [results, metadata]: [any, any] = await sequelizeMonev.query(query, {
+      replacements: { ...replacements, id: Number(id) },
+      type: QueryTypes.UPDATE,
+    });
+
+    // Invalidate harmonisasi-related cache
+    try {
+      const { cacheInvalidation } = await import("../../../middleware/cacheMiddleware.js");
+      await cacheInvalidation.invalidateByPattern("*harmonisasi*");
+    } catch (cacheErr) {
+      console.warn("Failed to invalidate harmonisasi cache:", cacheErr);
+    }
+
+    const affectedRows = metadata?.rowCount ?? metadata?.affectedRows ?? 0;
+
+    res.json({
+      msg: "Data Berhasil Disimpan",
+      affectedRows,
+      debug: {
+        id,
+        thang,
+        tableName,
+        fieldsUpdated: Object.keys(replacements).filter(k => k !== 'id')
+      }
+    });
 
     const ioServer = getSocketInstance();
     if (ioServer) {
-      ioServer.emit("running_querys", "simpan harmonisasi [status:berhasil]");
+      ioServer.emit("running_querys", `simpan harmonisasi ${thang} [status:berhasil]`);
     }
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error in simpanHarmon:", error);
-    res.status(500).json({ error: "Internal server error" });
+    res.status(500).json({ error: error.message || "Internal server error" });
   }
 };
 
