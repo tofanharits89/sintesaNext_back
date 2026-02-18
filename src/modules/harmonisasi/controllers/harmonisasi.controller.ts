@@ -49,7 +49,13 @@ export const simpanUpayaHarmonisasi = async (
 
     await sequelizeMonev.query(
       `INSERT INTO laporan_2023.upaya_harmonisasi (thang, semester, kdkanwil, nmkanwil, upaya, tgl_rekam) 
-       VALUES (:thang, :semester, :kdkanwil, :nmkanwil, :upaya, NOW())`,
+       VALUES (:thang, :semester, :kdkanwil, :nmkanwil, :upaya, NOW())
+       ON CONFLICT (kdkanwil, thang, semester) 
+       DO UPDATE SET 
+         nmkanwil = EXCLUDED.nmkanwil,
+         upaya = EXCLUDED.upaya,
+         tgl_rekam = EXCLUDED.tgl_rekam,
+         updatedat = NOW()`,
       {
         replacements: { thang, semester, kdkanwil, nmkanwil, upaya },
         type: QueryTypes.INSERT,
