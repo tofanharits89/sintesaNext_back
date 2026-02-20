@@ -31,6 +31,7 @@ import tpidRoutes from "../modules/tpid/route/tpid.route.js";
 import blokirRoutes from "../modules/blokir/index.js";
 import pnbpRoutes from "../modules/monev-pnbp/index.js";
 import kkpRoutes from "../modules/monev-kkp/index.js";
+import pengendalianBelanjaRoutes from "../modules/pengendalian-belanja/index.js";
 
 // ... (existing code)
 
@@ -125,6 +126,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/blokir`, blokirRoutes);
     app.use(`${apiPrefix}/monev-pnbp`, pnbpRoutes);
     app.use(`${apiPrefix}/monev-kkp`, kkpRoutes);
+    app.use(`${apiPrefix}/pengendalian-belanja`, pengendalianBelanjaRoutes);
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);
