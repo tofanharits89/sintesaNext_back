@@ -2,6 +2,9 @@ import express from "express";
 import { authenticate } from '../../../middleware/auth.js';
 import {
   getQuickStats,
+  getMbgQuickStats,
+  getMbgMapStats,
+  getMbgPenerimaRankings,
   getRealisasiPerJenisBelanja,
   getRealisasiKLPaguProgramTerbesar,
   getTrenRealisasiBulananPerJenisBelanja,
@@ -17,6 +20,14 @@ const router = express.Router();
 
 // All routes protected - 24h cache for daily data
 router.get("/quick-stats", authenticate, dailyPrivateAlignedCache(), getQuickStats);
+router.get("/mbg/quick-stats", authenticate, dailyPrivateAlignedCache(), getMbgQuickStats);
+router.get("/mbg/map-stats", authenticate, dailyPrivateAlignedCache(), getMbgMapStats);
+router.get(
+  "/mbg/penerima-rankings",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getMbgPenerimaRankings,
+);
 router.get(
   "/realisasi-per-jenis-belanja",
   authenticate,

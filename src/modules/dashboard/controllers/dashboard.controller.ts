@@ -21,6 +21,9 @@ import {
   fetchRealisasiKLPaguProgramTerbesar as fetchKLPaguProgramTerbesar,
   fetchPersentaseRealisasiKL as fetchPersenKL,
 } from "../services/kl.service.js";
+import { fetchMbgQuickStats } from "../services/mbgQuickStats.service.js";
+import { fetchMbgMapStats } from "../services/mbgMapStats.service.js";
+import { fetchMbgPenerimaRankings } from "../services/mbgPenerimaRankings.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -82,6 +85,79 @@ export const getQuickStats = async (req: Request, res: Response) => {
     logger.error(`Error fetching dashboard quick stats: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);
     // Do not return mock data; surface server error instead
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get MBG dashboard quick statistics
+ * Returns 6 summary metrics sourced from data_bgn_2025 schema in monev database.
+ */
+export const getMbgQuickStats = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching MBG quick stats for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+
+    const result = await fetchMbgQuickStats();
+    return sendSuccess(res, result, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG quick stats: ${error.message}`);
+    logger.error(`Error stack: ${error.stack}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get MBG map statistics for national/province/regency overlay.
+ * Source: data_bgn_2025.data_summary_prov.
+ */
+export const getMbgMapStats = async (req: Request, res: Response) => {
+  try {
+    const { scope, provinceName } = (req as any).query as {
+      scope?: "national" | "province" | "regency";
+      provinceName?: string;
+    };
+
+    const selectedScope =
+      scope === "province" || scope === "regency" || scope === "national" ? scope : "national";
+
+    logger.info(
+      `Fetching MBG map stats scope=${selectedScope}, provinceName=${provinceName || "-"} for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+
+    const stats = await fetchMbgMapStats(selectedScope, provinceName);
+    return sendSuccess(
+      res,
+      {
+        scope: selectedScope,
+        provinceName: provinceName || null,
+        stats,
+      },
+      "Success",
+      200,
+    );
+  } catch (error: any) {
+    logger.error(`Error fetching MBG map stats: ${error.message}`);
+    logger.error(`Error stack: ${error.stack}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get MBG ranking by penerima manfaat per province with percentage share.
+ */
+export const getMbgPenerimaRankings = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching MBG penerima rankings for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+
+    const rankings = await fetchMbgPenerimaRankings();
+    return sendSuccess(res, rankings, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG penerima rankings: ${error.message}`);
+    logger.error(`Error stack: ${error.stack}`);
     return sendServerError(res, "Database error");
   }
 };
