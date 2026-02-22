@@ -3,6 +3,8 @@ import { QueryTypes } from "sequelize";
 import logger from '../../../config/logger.js';
 import sequelizeMonev from '../../../config/sequelizeMonev.js';
 import NodeCache from "node-cache";
+import fs from "fs";
+import path from "path";
 
 // Initialize cache with 5 minute default TTL
 const cache = new NodeCache({ stdTTL: 300 });
@@ -65,6 +67,110 @@ interface KmkBody {
   status_cabut?: string;
   no_kmk_penundaan?: string;
 }
+
+interface UploadLaporanKppnRow {
+  id: number;
+  tahun: string | null;
+  kdkppn: string | null;
+  nmkppn: string | null;
+  jenis: string | null;
+  nmjenis: string | null;
+  periode: string | null;
+  nmperiode: string | null;
+  subperiode: string | null;
+  nmsubperiode: string | null;
+  periode_label: string | null;
+  uraian: string | null;
+  waktu_upload: string | null;
+  file: string | null;
+  fileasli: string | null;
+  filename: string | null;
+  tipe: string | null;
+  ukuran: string | null;
+}
+
+interface UploadLaporanKanwilRow {
+  id: number;
+  tahun: string | null;
+  kdkanwil: string | null;
+  nmkanwil: string | null;
+  jenis: string | null;
+  nmjenis: string | null;
+  periode: string | null;
+  nmperiode: string | null;
+  uraian: string | null;
+  waktu_upload: string | null;
+  file: string | null;
+  fileasli: string | null;
+  filename: string | null;
+  tipe: string | null;
+  ukuran: string | null;
+}
+
+const uploadDir = "./uploads/UploadKPPN";
+const uploadDirResolved = path.resolve(process.cwd(), "uploads", "UploadKPPN");
+const uploadDirLegacyResolved = path.resolve("D:/UploadKPPN");
+const uploadKanwilDir = "./uploads/UploadKanwil";
+const uploadKanwilDirResolved = path.resolve(process.cwd(), "uploads", "UploadKanwil");
+const uploadKanwilDirLegacyResolved = path.resolve("D:/UploadKanwil");
+
+const firstExistingFile = (paths: string[]): string | null => {
+  for (const p of paths) {
+    if (!p) continue;
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
+    } catch {
+      // Continue checking next candidate path.
+    }
+  }
+  return null;
+};
+
+const resolveUploadKppnFilePath = (
+  row: Pick<UploadLaporanKppnRow, "file" | "filename" | "fileasli">
+): string | null => {
+  const fileValue = (row.file || "").toString().trim();
+  const filename = (row.filename || "").toString().trim();
+  const fileAsli = (row.fileasli || "").toString().trim();
+  const baseFromFile = fileValue ? path.basename(fileValue) : "";
+  const names = [filename, baseFromFile, fileAsli].filter(Boolean);
+
+  const directCandidates = [
+    fileValue,
+    fileValue && !path.isAbsolute(fileValue) ? path.resolve(process.cwd(), fileValue) : "",
+  ].filter(Boolean) as string[];
+
+  const joinedCandidates: string[] = [];
+  for (const name of names) {
+    joinedCandidates.push(path.join(uploadDirResolved, name));
+    joinedCandidates.push(path.join(uploadDirLegacyResolved, name));
+  }
+
+  return firstExistingFile([...directCandidates, ...joinedCandidates]);
+};
+
+const resolveUploadKanwilFilePath = (
+  row: Pick<UploadLaporanKanwilRow, "file" | "filename" | "fileasli">
+): string | null => {
+  const fileValue = (row.file || "").toString().trim();
+  const filename = (row.filename || "").toString().trim();
+  const fileAsli = (row.fileasli || "").toString().trim();
+  const baseFromFile = fileValue ? path.basename(fileValue) : "";
+  const names = [filename, baseFromFile, fileAsli].filter(Boolean);
+
+  const directCandidates = [
+    fileValue,
+    fileValue && !path.isAbsolute(fileValue) ? path.resolve(process.cwd(), fileValue) : "",
+  ].filter(Boolean) as string[];
+
+  const joinedCandidates: string[] = [];
+  for (const name of names) {
+    joinedCandidates.push(path.join(uploadKanwilDirResolved, name));
+    joinedCandidates.push(path.join(uploadKanwilDirLegacyResolved, name));
+  }
+
+  return firstExistingFile([...directCandidates, ...joinedCandidates]);
+};
 
 /**
  * Get DAU Transaksi with pagination and filtering
@@ -1375,6 +1481,596 @@ export const getRefKodeAkunOptions = async (
     return res.json({ success: true, data: rows });
   } catch (error: any) {
     logger.error(`Error fetching reference kode akun options: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Get upload laporan KPPN (Laporan Keuangan only, jenis = '01')
+ */
+export const getUploadLaporanKeuanganKppn = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const tahun = ((req.query as any)?.tahun || "").toString().trim();
+    const kdkppn = ((req.query as any)?.kdkppn || "").toString().trim();
+    const cacheKey = `upload_laporan_keuangan_kppn_${tahun || "all"}_${kdkppn || "all"}`;
+    const cached = cache.get(cacheKey);
+
+    if (cached) {
+      return res.json({ success: true, data: cached });
+    }
+
+    const whereParts: string[] = [`TRIM(a.jenis) = '01'`];
+    const replacements: Record<string, any> = {};
+
+    if (tahun) {
+      whereParts.push("TRIM(a.tahun) = :tahun");
+      replacements.tahun = tahun;
+    }
+
+    if (kdkppn) {
+      whereParts.push("TRIM(a.kdkppn) = :kdkppn");
+      replacements.kdkppn = kdkppn;
+    }
+
+    const sql = `
+      SELECT
+        a.id,
+        TRIM(a.tahun) AS tahun,
+        TRIM(a.kdkppn) AS kdkppn,
+        TRIM(b.nmkppn) AS nmkppn,
+        TRIM(a.jenis) AS jenis,
+        TRIM(c.nmjenis) AS nmjenis,
+        TRIM(a.periode) AS periode,
+        COALESCE(NULLIF(TRIM(d.nmperiode), ''), TRIM(a.periode)) AS nmperiode,
+        TRIM(a.subperiode) AS subperiode,
+        COALESCE(NULLIF(TRIM(e.nmsubperiode), ''), TRIM(a.subperiode)) AS nmsubperiode,
+        CASE
+          WHEN COALESCE(NULLIF(TRIM(e.nmsubperiode), ''), '') <> ''
+            THEN CONCAT(COALESCE(NULLIF(TRIM(d.nmperiode), ''), TRIM(a.periode)), ' - ', TRIM(e.nmsubperiode))
+          ELSE COALESCE(NULLIF(TRIM(d.nmperiode), ''), TRIM(a.periode))
+        END AS periode_label,
+        COALESCE(NULLIF(a.catatan, ''), '') AS uraian,
+        a.file,
+        a.fileasli,
+        a.filename,
+        a.tipe,
+        a.ukuran,
+        COALESCE(a.waktu, a.created_at) AS waktu_upload
+      FROM ${tkdTable("upload_data_kppn")} a
+      LEFT JOIN dbref.t_kppn_2023 b
+        ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
+      LEFT JOIN ${tkdTable("ref_jenis_laporan")} c
+        ON TRIM(a.jenis) = TRIM(c.kdjenis)
+      LEFT JOIN ${tkdTable("ref_periode_kppn")} d
+        ON TRIM(a.periode) = TRIM(d.kdperiode)
+      LEFT JOIN ${tkdTable("ref_subperiode_kppn")} e
+        ON TRIM(a.periode) = TRIM(e.kdperiode)
+       AND TRIM(a.subperiode) = TRIM(e.subkdperiode)
+      WHERE ${whereParts.join(" AND ")}
+      ORDER BY COALESCE(a.waktu, a.created_at) DESC, a.id DESC
+    `;
+
+    logger.info("Executing upload laporan keuangan KPPN query", {
+      tahun: tahun || undefined,
+      kdkppn: kdkppn || undefined,
+    });
+
+    const rows = await sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching upload laporan keuangan KPPN: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Download uploaded laporan file by upload_data_kppn.id
+ */
+export const getUploadLaporanKeuanganKppnFile = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `
+      SELECT
+        a.id,
+        a.file,
+        a.fileasli,
+        a.filename
+      FROM ${tkdTable("upload_data_kppn")} a
+      WHERE a.id = :id
+        AND TRIM(a.jenis) = '01'
+      LIMIT 1
+    `;
+
+    const rows = await sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { id },
+    });
+
+    const row = rows?.[0];
+    if (!row) {
+      return res.status(404).json({ success: false, message: "Data tidak ditemukan" });
+    }
+
+    const resolvedPath = resolveUploadKppnFilePath(row);
+    if (!resolvedPath) {
+      logger.warn("File upload laporan KPPN tidak ditemukan di disk", {
+        id,
+        file: row.file,
+        filename: row.filename,
+        uploadDir,
+      });
+      return res.status(404).json({ success: false, message: "File tidak ditemukan" });
+    }
+
+    const downloadName =
+      (row.fileasli || "").toString().trim() ||
+      (row.filename || "").toString().trim() ||
+      path.basename(resolvedPath);
+
+    res.download(resolvedPath, downloadName);
+    return res;
+  } catch (error: any) {
+    logger.error(`Error downloading upload laporan keuangan KPPN file: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Delete upload laporan KPPN (Laporan Keuangan tab)
+ */
+export const deleteUploadLaporanKeuanganKppn = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `
+      DELETE FROM ${tkdTable("upload_data_kppn")}
+      WHERE id = :id
+        AND TRIM(jenis) = '01'
+    `;
+
+    await sequelizeMonev.query(sql, {
+      type: QueryTypes.DELETE,
+      replacements: { id },
+    });
+
+    cache.flushAll();
+
+    return res.json({
+      success: true,
+      message: "Laporan berhasil dihapus",
+      data: { id },
+    });
+  } catch (error: any) {
+    logger.error(`Error deleting upload laporan keuangan KPPN: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Get upload laporan Monev KPPN (jenis = '02')
+ */
+export const getUploadLaporanMonevKppn = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const tahun = ((req.query as any)?.tahun || "").toString().trim();
+    const kdkppn = ((req.query as any)?.kdkppn || "").toString().trim();
+    const periode = ((req.query as any)?.periode || "").toString().trim();
+    const cacheKey = `upload_laporan_monev_kppn_${tahun || "all"}_${kdkppn || "all"}_${periode || "all"}`;
+    const cached = cache.get(cacheKey);
+
+    if (cached) {
+      return res.json({ success: true, data: cached });
+    }
+
+    const whereParts: string[] = [`TRIM(a.jenis) = '02'`];
+    const replacements: Record<string, any> = {};
+
+    if (tahun) {
+      whereParts.push("TRIM(a.tahun) = :tahun");
+      replacements.tahun = tahun;
+    }
+
+    if (kdkppn) {
+      whereParts.push("TRIM(a.kdkppn) = :kdkppn");
+      replacements.kdkppn = kdkppn;
+    }
+
+    if (periode) {
+      whereParts.push("TRIM(a.periode) = :periode");
+      replacements.periode = periode;
+    }
+
+    const sql = `
+      SELECT
+        a.id,
+        TRIM(a.tahun) AS tahun,
+        TRIM(a.kdkppn) AS kdkppn,
+        TRIM(b.nmkppn) AS nmkppn,
+        TRIM(a.jenis) AS jenis,
+        TRIM(c.nmjenis) AS nmjenis,
+        TRIM(a.periode) AS periode,
+        COALESCE(NULLIF(TRIM(e.nmsubperiode), ''), TRIM(a.periode)) AS nmsubperiode,
+        COALESCE(NULLIF(a.catatan, ''), '') AS uraian,
+        a.file,
+        a.fileasli,
+        a.filename,
+        a.tipe,
+        a.ukuran,
+        COALESCE(a.waktu, a.created_at) AS waktu_upload
+      FROM ${tkdTable("upload_data_kppn")} a
+      LEFT JOIN dbref.t_kppn_2023 b
+        ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
+      LEFT JOIN ${tkdTable("ref_jenis_laporan")} c
+        ON TRIM(a.jenis) = TRIM(c.kdjenis)
+      LEFT JOIN (
+        SELECT
+          TRIM(jenis) AS jenis,
+          TRIM(subkdperiode) AS subkdperiode,
+          MAX(TRIM(nmsubperiode)) AS nmsubperiode
+        FROM ${tkdTable("ref_subperiode_kppn")}
+        GROUP BY TRIM(jenis), TRIM(subkdperiode)
+      ) e
+        ON TRIM(a.jenis) = e.jenis
+       AND TRIM(a.periode) = e.subkdperiode
+      WHERE ${whereParts.join(" AND ")}
+      ORDER BY COALESCE(a.waktu, a.created_at) DESC, a.id DESC
+    `;
+
+    logger.info("Executing upload laporan monev KPPN query", {
+      tahun: tahun || undefined,
+      kdkppn: kdkppn || undefined,
+      periode: periode || undefined,
+    });
+
+    const rows = await sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching upload laporan monev KPPN: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Download uploaded monev file by upload_data_kppn.id
+ */
+export const getUploadLaporanMonevKppnFile = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `
+      SELECT
+        a.id,
+        a.file,
+        a.fileasli,
+        a.filename
+      FROM ${tkdTable("upload_data_kppn")} a
+      WHERE a.id = :id
+        AND TRIM(a.jenis) = '02'
+      LIMIT 1
+    `;
+
+    const rows = await sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { id },
+    });
+
+    const row = rows?.[0];
+    if (!row) {
+      return res.status(404).json({ success: false, message: "Data tidak ditemukan" });
+    }
+
+    const resolvedPath = resolveUploadKppnFilePath(row);
+    if (!resolvedPath) {
+      logger.warn("File upload laporan monev KPPN tidak ditemukan di disk", {
+        id,
+        file: row.file,
+        filename: row.filename,
+        uploadDir,
+      });
+      return res.status(404).json({ success: false, message: "File tidak ditemukan" });
+    }
+
+    const downloadName =
+      (row.fileasli || "").toString().trim() ||
+      (row.filename || "").toString().trim() ||
+      path.basename(resolvedPath);
+
+    res.download(resolvedPath, downloadName);
+    return res;
+  } catch (error: any) {
+    logger.error(`Error downloading upload laporan monev KPPN file: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Delete upload laporan monev KPPN
+ */
+export const deleteUploadLaporanMonevKppn = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `
+      DELETE FROM ${tkdTable("upload_data_kppn")}
+      WHERE id = :id
+        AND TRIM(jenis) = '02'
+    `;
+
+    await sequelizeMonev.query(sql, {
+      type: QueryTypes.DELETE,
+      replacements: { id },
+    });
+
+    cache.flushAll();
+
+    return res.json({
+      success: true,
+      message: "Laporan berhasil dihapus",
+      data: { id },
+    });
+  } catch (error: any) {
+    logger.error(`Error deleting upload laporan monev KPPN: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Get upload laporan Monev Kanwil (jenis = '02')
+ */
+export const getUploadLaporanMonevKanwil = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const tahun = ((req.query as any)?.tahun || "").toString().trim();
+    const kdkanwil = ((req.query as any)?.kdkanwil || "").toString().trim();
+    const periode = ((req.query as any)?.periode || "").toString().trim();
+    const cacheKey = `upload_laporan_monev_kanwil_${tahun || "all"}_${kdkanwil || "all"}_${periode || "all"}`;
+    const cached = cache.get(cacheKey);
+
+    if (cached) {
+      return res.json({ success: true, data: cached });
+    }
+
+    const whereParts: string[] = [`TRIM(a.jenis) = '02'`];
+    const replacements: Record<string, any> = {};
+
+    if (tahun) {
+      whereParts.push("TRIM(a.tahun) = :tahun");
+      replacements.tahun = tahun;
+    }
+
+    if (kdkanwil) {
+      whereParts.push("TRIM(a.kdkanwil) = :kdkanwil");
+      replacements.kdkanwil = kdkanwil;
+    }
+
+    if (periode) {
+      whereParts.push("TRIM(a.periode) = :periode");
+      replacements.periode = periode;
+    }
+
+    const sql = `
+      SELECT
+        a.id,
+        TRIM(a.tahun) AS tahun,
+        TRIM(a.kdkanwil) AS kdkanwil,
+        TRIM(b.nmkanwil) AS nmkanwil,
+        TRIM(a.jenis) AS jenis,
+        TRIM(c.nmjenis) AS nmjenis,
+        TRIM(a.periode) AS periode,
+        COALESCE(NULLIF(TRIM(d.nmperiode), ''), TRIM(a.periode)) AS nmperiode,
+        COALESCE(NULLIF(a.catatan, ''), '') AS uraian,
+        a.file,
+        a.fileasli,
+        a.filename,
+        a.tipe,
+        a.ukuran,
+        COALESCE(a.waktu, a.created_at) AS waktu_upload
+      FROM ${tkdTable("upload_data_kanwil")} a
+      LEFT JOIN dbref.t_kanwil_2024 b
+        ON TRIM(a.kdkanwil) = TRIM(b.kdkanwil)
+      LEFT JOIN ${tkdTable("ref_jenis_laporan")} c
+        ON TRIM(a.jenis) = TRIM(c.kdjenis)
+      LEFT JOIN ${tkdTable("ref_periode_kanwil")} d
+        ON TRIM(a.periode) = TRIM(d.kdperiode)
+      WHERE ${whereParts.join(" AND ")}
+      ORDER BY COALESCE(a.waktu, a.created_at) DESC, a.id DESC
+    `;
+
+    logger.info("Executing upload laporan monev Kanwil query", {
+      tahun: tahun || undefined,
+      kdkanwil: kdkanwil || undefined,
+      periode: periode || undefined,
+    });
+
+    const rows = await sequelizeMonev.query<UploadLaporanKanwilRow>(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    cache.set(cacheKey, rows);
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching upload laporan monev Kanwil: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Download uploaded monev Kanwil file by upload_data_kanwil.id
+ */
+export const getUploadLaporanMonevKanwilFile = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `
+      SELECT
+        a.id,
+        a.file,
+        a.fileasli,
+        a.filename
+      FROM ${tkdTable("upload_data_kanwil")} a
+      WHERE a.id = :id
+        AND TRIM(a.jenis) = '02'
+      LIMIT 1
+    `;
+
+    const rows = await sequelizeMonev.query<UploadLaporanKanwilRow>(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { id },
+    });
+
+    const row = rows?.[0];
+    if (!row) {
+      return res.status(404).json({ success: false, message: "Data tidak ditemukan" });
+    }
+
+    const fileValue = (row.file || "").toString().trim();
+    if (/^https?:\/\//i.test(fileValue)) {
+      res.redirect(fileValue);
+      return res;
+    }
+
+    const resolvedPath = resolveUploadKanwilFilePath(row);
+    if (!resolvedPath) {
+      logger.warn("File upload laporan monev Kanwil tidak ditemukan di disk", {
+        id,
+        file: row.file,
+        filename: row.filename,
+        uploadKanwilDir,
+      });
+      return res.status(404).json({ success: false, message: "File tidak ditemukan" });
+    }
+
+    const downloadName =
+      (row.fileasli || "").toString().trim() ||
+      (row.filename || "").toString().trim() ||
+      path.basename(resolvedPath);
+
+    res.download(resolvedPath, downloadName);
+    return res;
+  } catch (error: any) {
+    logger.error(`Error downloading upload laporan monev Kanwil file: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Delete upload laporan monev Kanwil
+ */
+export const deleteUploadLaporanMonevKanwil = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, message: "Invalid id" });
+    }
+
+    const sql = `
+      DELETE FROM ${tkdTable("upload_data_kanwil")}
+      WHERE id = :id
+        AND TRIM(jenis) = '02'
+    `;
+
+    await sequelizeMonev.query(sql, {
+      type: QueryTypes.DELETE,
+      replacements: { id },
+    });
+
+    cache.flushAll();
+
+    return res.json({
+      success: true,
+      message: "Laporan berhasil dihapus",
+      data: { id },
+    });
+  } catch (error: any) {
+    logger.error(`Error deleting upload laporan monev Kanwil: ${error.message}`, {
       stack: error.stack,
     });
     return res

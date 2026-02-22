@@ -30,6 +30,15 @@ import {
   createDauDetailTransaksi,
   getDauRekapBulanan,
   getDauRekapByPemda,
+  getUploadLaporanKeuanganKppn,
+  getUploadLaporanKeuanganKppnFile,
+  deleteUploadLaporanKeuanganKppn,
+  getUploadLaporanMonevKppn,
+  getUploadLaporanMonevKppnFile,
+  deleteUploadLaporanMonevKppn,
+  getUploadLaporanMonevKanwil,
+  getUploadLaporanMonevKanwilFile,
+  deleteUploadLaporanMonevKanwil,
 } from '../controllers/transfer-daerah.controller.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -92,6 +101,15 @@ router.post("/dau/transaksi", createDauDetailTransaksi);
 router.get("/dau/rekap/bulanan", getDauRekapBulanan);
 router.get("/dau/penundaan-cabut", getDauPenundaanCabutByPemda);
 router.get("/dau/rekap", getDauRekapByPemda);
+router.get("/upload-laporan/kppn/keuangan", getUploadLaporanKeuanganKppn);
+router.get("/upload-laporan/kppn/keuangan/file/:id", getUploadLaporanKeuanganKppnFile);
+router.delete("/upload-laporan/kppn/keuangan/:id", deleteUploadLaporanKeuanganKppn);
+router.get("/upload-laporan/kppn/monev", getUploadLaporanMonevKppn);
+router.get("/upload-laporan/kppn/monev/file/:id", getUploadLaporanMonevKppnFile);
+router.delete("/upload-laporan/kppn/monev/:id", deleteUploadLaporanMonevKppn);
+router.get("/upload-laporan/kanwil/monev", getUploadLaporanMonevKanwil);
+router.get("/upload-laporan/kanwil/monev/file/:id", getUploadLaporanMonevKanwilFile);
+router.delete("/upload-laporan/kanwil/monev/:id", deleteUploadLaporanMonevKanwil);
 
 // OLD: Keep existing endpoints during migration
 router.get("/dau/ref/jenis", getRefJenisOptions);
