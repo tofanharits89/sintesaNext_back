@@ -119,6 +119,10 @@ interface ProyeksiTkdQuery {
   page?: string;
 }
 
+interface ProyeksiTkdRefSatkerQuery {
+  kdkppn?: string;
+}
+
 const uploadDir = "./uploads/UploadKPPN";
 const uploadDirResolved = path.resolve(process.cwd(), "uploads", "UploadKPPN");
 const uploadDirLegacyResolved = path.resolve("D:/UploadKPPN");
@@ -373,6 +377,180 @@ export const getProyeksiTkdList = async (
     });
   } catch (error: any) {
     logger.error(`Error fetching proyeksi TKD list: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Get reference KPPN options for Proyeksi TKD modal
+ */
+export const getProyeksiTkdRefKppnOptions = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    const effectiveKdkppn = isKppnUser
+      ? String(user.kdkppn || "").trim()
+      : "";
+    const effectiveKdkanwil = isKanwilUser
+      ? String(user.kdkanwil || "").trim()
+      : "";
+
+    if (isKppnUser && !effectiveKdkppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkppn is not set.",
+      });
+    }
+
+    if (isKanwilUser && !effectiveKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const cacheKey = `proyeksi_tkd_ref_kppn_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached });
+    }
+
+    const whereParts: string[] = [`TRIM(a.kdkppn) <> ''`];
+    const replacements: Record<string, any> = {};
+
+    if (effectiveKdkppn) {
+      whereParts.push("TRIM(a.kdkppn) = :kdkppn");
+      replacements.kdkppn = effectiveKdkppn;
+    }
+    if (effectiveKdkanwil) {
+      whereParts.push("TRIM(a.kdkanwil) = :kdkanwil");
+      replacements.kdkanwil = effectiveKdkanwil;
+    }
+
+    const whereSql = `WHERE ${whereParts.join(" AND ")}`;
+
+    const sql = `
+      SELECT DISTINCT
+        TRIM(a.kdkppn) AS kdkppn,
+        TRIM(a.nmkppn) AS nmkppn
+      FROM dbref.t_kppn_2024 a
+      ${whereSql}
+      ORDER BY TRIM(a.kdkppn)
+    `;
+
+    const rows = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    cache.set(cacheKey, rows, 3600);
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching proyeksi TKD KPPN options: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Get reference Satker options for Proyeksi TKD modal
+ */
+export const getProyeksiTkdRefSatkerOptions = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    const { kdkppn = "" } = req.query as ProyeksiTkdRefSatkerQuery;
+    const normalizedQueryKdkppn = String(kdkppn || "").trim();
+
+    const effectiveKdkppn = isKppnUser
+      ? String(user.kdkppn || "").trim()
+      : normalizedQueryKdkppn;
+    const effectiveKdkanwil = isKanwilUser
+      ? String(user.kdkanwil || "").trim()
+      : "";
+
+    if (isKppnUser && !effectiveKdkppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkppn is not set.",
+      });
+    }
+
+    if (isKanwilUser && !effectiveKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const cacheKey = `proyeksi_tkd_ref_satker_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached });
+    }
+
+    const whereParts: string[] = [`TRIM(a.kdsatker) <> ''`];
+    const replacements: Record<string, any> = {};
+
+    if (effectiveKdkppn) {
+      whereParts.push("TRIM(a.kdkppn) = :kdkppn");
+      replacements.kdkppn = effectiveKdkppn;
+    }
+    if (effectiveKdkanwil) {
+      whereParts.push("TRIM(b.kdkanwil) = :kdkanwil");
+      replacements.kdkanwil = effectiveKdkanwil;
+    }
+
+    const whereSql = `WHERE ${whereParts.join(" AND ")}`;
+
+    const sql = `
+      SELECT DISTINCT
+        TRIM(a.kdsatker) AS kdsatker,
+        TRIM(a.nmsatker) AS nmsatker,
+        TRIM(a.kdkppn) AS kdkppn,
+        TRIM(b.nmkppn) AS nmkppn
+      FROM dbref.t_satker_2024 a
+      LEFT JOIN dbref.t_kppn_2024 b ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
+      ${whereSql}
+      ORDER BY TRIM(a.kdsatker)
+    `;
+
+    const rows = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    cache.set(cacheKey, rows, 3600);
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching proyeksi TKD Satker options: ${error.message}`, {
       stack: error.stack,
     });
     return res

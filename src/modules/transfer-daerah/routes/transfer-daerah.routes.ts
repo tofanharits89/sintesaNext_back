@@ -7,6 +7,8 @@ import { authenticate } from '../../../middleware/auth.js';
 // Keep old imports for gradual migration
 import {
   getProyeksiTkdList,
+  getProyeksiTkdRefKppnOptions,
+  getProyeksiTkdRefSatkerOptions,
   getRefJenisOptions,
   getRefKriteriaByJenis,
   getRefDasarPemotonganByKriteria,
@@ -85,6 +87,8 @@ const router = express.Router();
 router.use(authenticate);
 
 router.get("/proyeksi-tkd", getProyeksiTkdList);
+router.get("/proyeksi-tkd/ref/kppn", getProyeksiTkdRefKppnOptions);
+router.get("/proyeksi-tkd/ref/satker", getProyeksiTkdRefSatkerOptions);
 
 // Serve uploaded KMK files
 router.get("/dau/kmk/file/:filename", (req, res) => {
