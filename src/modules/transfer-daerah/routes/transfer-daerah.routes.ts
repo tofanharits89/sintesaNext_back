@@ -6,6 +6,7 @@ import fs from "fs";
 import { authenticate } from '../../../middleware/auth.js';
 // Keep old imports for gradual migration
 import {
+  getProyeksiTkdList,
   getRefJenisOptions,
   getRefKriteriaByJenis,
   getRefDasarPemotonganByKriteria,
@@ -82,6 +83,8 @@ const upload = multer({
 const router = express.Router();
 
 router.use(authenticate);
+
+router.get("/proyeksi-tkd", getProyeksiTkdList);
 
 // Serve uploaded KMK files
 router.get("/dau/kmk/file/:filename", (req, res) => {

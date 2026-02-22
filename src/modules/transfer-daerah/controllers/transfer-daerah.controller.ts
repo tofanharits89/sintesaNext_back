@@ -107,6 +107,18 @@ interface UploadLaporanKanwilRow {
   ukuran: string | null;
 }
 
+interface ProyeksiTkdQuery {
+  thang?: string;
+  periode?: string;
+  kdkppn?: string;
+  kdsatker?: string;
+  jenis_tkd?: string;
+  keperluan?: string;
+  limit?: string;
+  offset?: string;
+  page?: string;
+}
+
 const uploadDir = "./uploads/UploadKPPN";
 const uploadDirResolved = path.resolve(process.cwd(), "uploads", "UploadKPPN");
 const uploadDirLegacyResolved = path.resolve("D:/UploadKPPN");
@@ -170,6 +182,203 @@ const resolveUploadKanwilFilePath = (
   }
 
   return firstExistingFile([...directCandidates, ...joinedCandidates]);
+};
+
+/**
+ * Get proyeksi TKD list with filtering and pagination
+ */
+export const getProyeksiTkdList = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    const {
+      thang = "",
+      periode = "",
+      kdkppn = "",
+      kdsatker = "",
+      jenis_tkd = "",
+      keperluan = "",
+      limit: limitParam = "30",
+      offset: offsetParam = "",
+      page: pageParam = "",
+    } = req.query as ProyeksiTkdQuery;
+
+    const parsedLimit = Number.parseInt(limitParam, 10);
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 30;
+
+    const parsedOffset = Number.parseInt(offsetParam, 10);
+    const parsedPage = Number.parseInt(pageParam, 10);
+    const offset =
+      Number.isFinite(parsedOffset) && parsedOffset >= 0
+        ? parsedOffset
+        : Number.isFinite(parsedPage) && parsedPage > 0
+          ? (parsedPage - 1) * limit
+          : 0;
+
+    const normalizedFromQuery = {
+      thang: thang.toString().trim(),
+      periode: periode.toString().trim(),
+      kdkppn: kdkppn.toString().trim(),
+      kdsatker: kdsatker.toString().trim(),
+      jenis_tkd: jenis_tkd.toString().trim(),
+      keperluan: keperluan.toString().trim(),
+    };
+
+    const effectiveKdkppn = isKppnUser
+      ? String(user.kdkppn || "").trim()
+      : normalizedFromQuery.kdkppn;
+    const effectiveKdkanwil = isKanwilUser
+      ? String(user.kdkanwil || "").trim()
+      : "";
+
+    if (isKppnUser && !effectiveKdkppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkppn is not set.",
+      });
+    }
+
+    if (isKanwilUser && !effectiveKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const normalized = {
+      ...normalizedFromQuery,
+      kdkppn: effectiveKdkppn,
+    };
+
+    const whereParts: string[] = [];
+    const replacements: Record<string, any> = { limit, offset };
+
+    if (normalized.thang) {
+      whereParts.push("TRIM(a.thang) = :thang");
+      replacements.thang = normalized.thang;
+    }
+    if (normalized.periode) {
+      whereParts.push("TRIM(a.periode) = :periode");
+      replacements.periode = normalized.periode;
+    }
+    if (normalized.kdkppn) {
+      whereParts.push("TRIM(a.kdkppn) = :kdkppn");
+      replacements.kdkppn = normalized.kdkppn;
+    }
+    if (effectiveKdkanwil) {
+      whereParts.push("TRIM(b.kdkanwil) = :rbac_kdkanwil");
+      replacements.rbac_kdkanwil = effectiveKdkanwil;
+    }
+    if (normalized.kdsatker) {
+      whereParts.push("TRIM(a.kdsatker) = :kdsatker");
+      replacements.kdsatker = normalized.kdsatker;
+    }
+    if (normalized.jenis_tkd) {
+      whereParts.push("TRIM(a.jenis_tkd) = :jenis_tkd");
+      replacements.jenis_tkd = normalized.jenis_tkd;
+    }
+    if (normalized.keperluan) {
+      whereParts.push("TRIM(a.keperluan) = :keperluan");
+      replacements.keperluan = normalized.keperluan;
+    }
+
+    const whereSql = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
+
+    const sql = `
+      SELECT
+        a.id,
+        a.keperluan,
+        a.thang,
+        a.periode,
+        a.kdkppn,
+        b.nmkppn,
+        a.kdsatker,
+        c.nmsatker,
+        a.jenis_tkd,
+        z.nmjenis,
+        a."updatedAt" AS "updatedAt",
+        a.jan, a.real_jan, a.dev_jan,
+        a.feb, a.real_feb, a.dev_feb,
+        a.mar, a.real_mar, a.dev_mar,
+        a.apr, a.real_apr, a.dev_apr,
+        a.mei, a.real_mei, a.dev_mei,
+        a.jun, a.real_jun, a.dev_jun,
+        a.jul, a.real_jul, a.dev_jul,
+        a.ags, a.real_ags, a.dev_ags,
+        a.sep, a.real_sep, a.dev_sep,
+        a.okt, a.real_okt, a.dev_okt,
+        a.nov, a.real_nov, a.dev_nov,
+        a.des, a.real_des, a.dev_des,
+        a.keterangan
+      FROM ${tkdTable("proyeksi")} a
+      LEFT JOIN dbref.t_kppn_2024 b ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
+      LEFT JOIN dbref.t_satker_2024 c ON TRIM(a.kdsatker) = TRIM(c.kdsatker)
+      LEFT JOIN ${tkdTable("jenis_tkd")} z ON TRIM(a.jenis_tkd) = TRIM(z.jenis)
+      ${whereSql}
+      ORDER BY a."updatedAt", a.kdkppn DESC
+      LIMIT :limit OFFSET :offset
+    `;
+
+    logger.info("Executing proyeksi TKD query", {
+      ...normalized,
+      roleScope: userRole || undefined,
+      rbac_kdkanwil: effectiveKdkanwil || undefined,
+      limit,
+      offset,
+    });
+
+    const rows = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    const countSql = `
+      SELECT COUNT(*)::int AS total
+      FROM ${tkdTable("proyeksi")} a
+      LEFT JOIN dbref.t_kppn_2024 b ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
+      ${whereSql}
+    `;
+    const countRows = await sequelizeMonev.query<{ total: number }>(countSql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+    const total = Number(countRows?.[0]?.total || 0);
+    const currentPage = Math.floor(offset / limit) + 1;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const hasNext = offset + rows.length < total;
+    const hasPrev = offset > 0;
+
+    return res.json({
+      success: true,
+      data: rows,
+      pagination: {
+        total,
+        limit,
+        offset,
+        currentPage,
+        totalPages,
+        hasPrev,
+        hasNext,
+      },
+    });
+  } catch (error: any) {
+    logger.error(`Error fetching proyeksi TKD list: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
 };
 
 /**
