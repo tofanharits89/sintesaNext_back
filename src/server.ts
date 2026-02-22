@@ -246,9 +246,20 @@ const initializeApp = async () => {
       throw securityError;
     }
 
-    // Check if port is available, find alternative if needed
+    // Check port availability.
+    // In production, fail fast so reverse-proxy upstreams stay deterministic.
     let serverPort: number = PORT;
     if (!(await isPortAvailable(PORT))) {
+      if (NODE_ENV === "production") {
+        logger.error(
+          `Port conflict in production: configured port ${PORT} is already in use. ` +
+          "Refusing automatic fallback port selection.",
+        );
+        throw new Error(
+          `Port ${PORT} is already in use. Fix the conflict or update reverse-proxy upstream config.`,
+        );
+      }
+
       logger.warn(`Port ${PORT} is already in use, searching for alternative...`);
       try {
         serverPort = await findAvailablePort(Number(PORT));
