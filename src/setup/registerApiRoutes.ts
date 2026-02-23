@@ -32,6 +32,7 @@ import blokirRoutes from "../modules/blokir/index.js";
 import pnbpRoutes from "../modules/monev-pnbp/index.js";
 import kkpRoutes from "../modules/monev-kkp/index.js";
 import pengendalianBelanjaRoutes from "../modules/pengendalian-belanja/index.js";
+import laporanRoutes from "../routes/laporanRoutes.js";
 
 // ... (existing code)
 
@@ -96,6 +97,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/supplier-analytics`, supplierAnalyticsRoutes);
     app.use(`${apiPrefix}/dashboard`, dashboardRoutes);
     app.use(`${apiPrefix}/transfer-daerah`, transferDaerahRoutes);
+    app.use(`${apiPrefix}/laporan`, laporanRoutes);
     app.use(`${apiPrefix}/epa/rekap`, epaRekapRoutes);
 
     app.use(

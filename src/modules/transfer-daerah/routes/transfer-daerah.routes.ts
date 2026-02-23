@@ -40,6 +40,7 @@ import {
   getUploadLaporanMonevKppnFile,
   deleteUploadLaporanMonevKppn,
   getUploadLaporanMonevKanwil,
+  getUploadLaporanRefKanwilOptions,
   getUploadLaporanMonevKanwilFile,
   deleteUploadLaporanMonevKanwil,
 } from '../controllers/transfer-daerah.controller.js';
@@ -115,6 +116,7 @@ router.get("/upload-laporan/kppn/monev", getUploadLaporanMonevKppn);
 router.get("/upload-laporan/kppn/monev/file/:id", getUploadLaporanMonevKppnFile);
 router.delete("/upload-laporan/kppn/monev/:id", deleteUploadLaporanMonevKppn);
 router.get("/upload-laporan/kanwil/monev", getUploadLaporanMonevKanwil);
+router.get("/upload-laporan/ref/kanwil", getUploadLaporanRefKanwilOptions);
 router.get("/upload-laporan/kanwil/monev/file/:id", getUploadLaporanMonevKanwilFile);
 router.delete("/upload-laporan/kanwil/monev/:id", deleteUploadLaporanMonevKanwil);
 

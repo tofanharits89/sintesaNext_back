@@ -1,8 +1,11 @@
 import { Request, Response } from "express";
-import { Op } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
+import fs from "fs/promises";
+import path from "path";
 import Carisatker from "../../../models/Carisatker.js";
 import logger from "../../../config/logger.js";
 import sequelize from "../../../config/sequelize.js";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { RbacQueryService } from "../../inquiry-data/services/rbac-query.service.js";
 
 // Dynamically detect available columns to maximize returned fields
@@ -35,6 +38,254 @@ async function getAvailableAttributes(): Promise<string[]> {
     CACHED_ATTRIBUTES = fallback;
     return CACHED_ATTRIBUTES;
   }
+}
+
+interface DipaDocumentRow {
+  kddept: string | null;
+  kdunit: string | null;
+  kdsatker: string | null;
+  kddekon: string | null;
+  norev: string | number | null;
+  tg: string | Date | null;
+  jam: string | null;
+  size: string | number | null;
+  nmfile: string | null;
+  folder: string | null;
+  fileorpdf: string | null;
+}
+
+interface DipaTableRow {
+  table_schema: string;
+  table_name: string;
+}
+
+const DIPA_MIN_YEAR = 2013;
+const DIPA_MAX_YEAR = 2100;
+const DIPA_SMB_ROOT = path.win32.normalize(
+  process.env.DIPA_SMB_ROOT || "\\\\10.216.208.137\\kumpulan_adk",
+);
+
+function normalizeYear(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const year = Number.parseInt(String(value), 10);
+  if (!Number.isFinite(year)) return null;
+  if (year < DIPA_MIN_YEAR || year > DIPA_MAX_YEAR) return null;
+  return year;
+}
+
+function isSafeFileName(fileName: string): boolean {
+  if (!fileName) return false;
+  if (fileName.includes("..")) return false;
+  if (fileName.includes("/") || fileName.includes("\\")) return false;
+  if (/[<>:"|?*]/.test(fileName)) return false;
+  return true;
+}
+
+function isSafeFolderPath(folder: string): boolean {
+  if (!folder) return true;
+  if (folder.includes("..")) return false;
+  if (/^[\\/]/.test(folder)) return false;
+  if (/[<>:"|?*]/.test(folder)) return false;
+
+  const parts = folder.split(/[\\/]+/).filter(Boolean);
+  return parts.every((segment) => segment !== "." && segment !== "..");
+}
+
+function normalizeFolderPath(folder: string): string {
+  return folder.replace(/[\\/]+/g, "\\").replace(/^\\+|\\+$/g, "").trim();
+}
+
+function formatFileSize(sizeValue: unknown): string {
+  const sizeNum = Number(sizeValue);
+  if (!Number.isFinite(sizeNum) || sizeNum < 0) {
+    const fallback = String(sizeValue ?? "").trim();
+    return fallback || "-";
+  }
+
+  if (sizeNum < 1024) return `${sizeNum} B`;
+  const kb = sizeNum / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  const gb = mb / 1024;
+  return `${gb.toFixed(2)} GB`;
+}
+
+function getYearRootFolder(year: number): string {
+  if (year >= 2013 && year <= 2018) {
+    return `ADK ${year} DIPA`;
+  }
+  return `ADK_${year}_DIPA`;
+}
+
+function normalizeCode(value: unknown, width: number): string | null {
+  const code = String(value ?? "").trim();
+  if (!code) return null;
+  const digitsOnly = code.replace(/\D/g, "");
+  if (!digitsOnly) return null;
+  return digitsOnly.padStart(width, "0").slice(-width);
+}
+
+function buildPatternSubfolder(row: DipaDocumentRow, year: number): string | null {
+  const threeDigitCode = normalizeCode(row.kddept, 3);
+  const twoDigitCode = normalizeCode(row.kdunit, 2);
+  if (!threeDigitCode || !twoDigitCode) return null;
+
+  if (year === 2023) {
+    return `${threeDigitCode}\\${twoDigitCode}`;
+  }
+
+  return `${twoDigitCode}\\${threeDigitCode}`;
+}
+
+function uniqueNonEmpty(values: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const trimmed = value.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+function buildDipaFileCandidates(row: DipaDocumentRow, year: number): string[] {
+  const fileName = String(row.nmfile ?? "").trim();
+  const rawFolder = String(row.folder ?? "").trim();
+  const normalizedFolder = rawFolder ? normalizeFolderPath(rawFolder) : "";
+  const rootFolder = getYearRootFolder(year);
+  const generatedSubfolder = buildPatternSubfolder(row, year);
+
+  const candidates = [
+    normalizedFolder ? path.win32.join(DIPA_SMB_ROOT, normalizedFolder, fileName) : "",
+    normalizedFolder ? path.win32.join(DIPA_SMB_ROOT, rootFolder, normalizedFolder, fileName) : "",
+    generatedSubfolder ? path.win32.join(DIPA_SMB_ROOT, rootFolder, generatedSubfolder, fileName) : "",
+    generatedSubfolder ? path.win32.join(DIPA_SMB_ROOT, generatedSubfolder, fileName) : "",
+    path.win32.join(DIPA_SMB_ROOT, rootFolder, fileName),
+  ];
+
+  return uniqueNonEmpty(candidates.map((item) => path.win32.normalize(item)));
+}
+
+async function getAvailableDipaYears(): Promise<number[]> {
+  const tableRows = await sequelizeMonev.query<DipaTableRow>(
+    `
+      SELECT table_schema, table_name
+      FROM information_schema.tables
+      WHERE table_type = 'BASE TABLE'
+        AND table_schema ~ '^monev[0-9]{4}$'
+        AND table_name ~ '^ftp_dipa_list_[0-9]{4}$'
+    `,
+    { type: QueryTypes.SELECT },
+  );
+
+  const years = new Set<number>();
+
+  for (const row of tableRows) {
+    const schemaYear = Number.parseInt(row.table_schema.replace("monev", ""), 10);
+    const tableYear = Number.parseInt(row.table_name.replace("ftp_dipa_list_", ""), 10);
+
+    if (!Number.isFinite(schemaYear) || !Number.isFinite(tableYear)) continue;
+    if (schemaYear !== tableYear) continue;
+    if (schemaYear < DIPA_MIN_YEAR || schemaYear > DIPA_MAX_YEAR) continue;
+
+    years.add(schemaYear);
+  }
+
+  return Array.from(years).sort((a, b) => b - a);
+}
+
+async function queryDipaDocumentsByYear(kdsatker: string, year: number): Promise<DipaDocumentRow[]> {
+  const sql = `
+    SELECT kddept, kdunit, kdsatker, kddekon, norev, tg, jam, size, nmfile, folder, fileorpdf
+    FROM monev${year}.ftp_dipa_list_${year}
+    WHERE TRIM(kdsatker) = :kdsatker
+    ORDER BY tg, nmfile ASC
+  `;
+
+  return sequelizeMonev.query<DipaDocumentRow>(sql, {
+    type: QueryTypes.SELECT,
+    replacements: { kdsatker },
+  });
+}
+
+function mapDipaDocument(row: DipaDocumentRow, year: number) {
+  const rawFolder = String(row.folder ?? "").trim();
+  return {
+    year,
+    kddept: String(row.kddept ?? "").trim(),
+    kdunit: String(row.kdunit ?? "").trim(),
+    kdsatker: String(row.kdsatker ?? "").trim(),
+    kddekon: String(row.kddekon ?? "").trim(),
+    norev: String(row.norev ?? "").trim(),
+    tg: row.tg,
+    jam: String(row.jam ?? "").trim(),
+    size: row.size,
+    sizeLabel: formatFileSize(row.size),
+    nmfile: String(row.nmfile ?? "").trim(),
+    folder: rawFolder,
+    fileorpdf: String(row.fileorpdf ?? "").trim(),
+    status: "available" as const,
+    download: {
+      year,
+      nmfile: String(row.nmfile ?? "").trim(),
+      folder: rawFolder,
+      norev: String(row.norev ?? "").trim(),
+    },
+  };
+}
+
+async function ensureSatkerAccess(
+  req: Request | any,
+  res: Response | any,
+  kdsatker: string,
+): Promise<boolean> {
+  const satkerRow = await (Carisatker as any).findOne({
+    attributes: ["kdsatker", "kdkanwil", "kdkppn"],
+    where: { kdsatker },
+  });
+
+  if (!satkerRow) {
+    res.status(404).json({
+      success: false,
+      message: "Carisatker not found",
+    });
+    return false;
+  }
+
+  const rbacService = new RbacQueryService();
+  const rbacCondition = rbacService.getRbacCondition((req as any).user);
+
+  if (rbacCondition) {
+    if ((rbacCondition as any).error) {
+      res.status(403).json({
+        success: false,
+        message: (rbacCondition as any).error,
+      });
+      return false;
+    }
+
+    const clause = (rbacCondition as any).clause;
+    if (clause) {
+      const match = clause.match(/main\.(\w+)\s*=\s*'(.+)'/);
+      if (match) {
+        const field = match[1];
+        const expectedValue = match[2];
+        const actualValue = String((satkerRow as any)[field] ?? "");
+
+        if (actualValue !== expectedValue) {
+          res.status(403).json({
+            success: false,
+            message: "Anda tidak memiliki akses untuk melihat data satker ini",
+          });
+          return false;
+        }
+      }
+    }
+  }
+
+  return true;
 }
 
 /**
@@ -191,6 +442,209 @@ export const getAllCarisatker = async (req: Request | any, res: Response | any) 
     return res.status(500).json({
       success: false,
       message: "Failed to retrieve carisatker data",
+      error: process.env.NODE_ENV === "development" ? error?.message : "Internal server error",
+    });
+  }
+};
+
+/**
+ * Get ADK/DIPA document list for a satker.
+ * GET /api/v1/carisatker/:kdsatker/dipa-documents
+ */
+export const getSatkerDipaDocuments = async (req: Request | any, res: Response | any) => {
+  try {
+    const kdsatker = String((req as any).params?.kdsatker ?? "").trim();
+    const requestedYear = normalizeYear((req as any).query?.year);
+
+    if ((req as any).query?.year !== undefined && requestedYear === null) {
+      return res.status(400).json({
+        success: false,
+        message: `Year must be between ${DIPA_MIN_YEAR} and ${DIPA_MAX_YEAR}`,
+      });
+    }
+
+    const hasAccess = await ensureSatkerAccess(req, res, kdsatker);
+    if (!hasAccess) return;
+
+    const availableYears = await getAvailableDipaYears();
+    const yearsToQuery = requestedYear
+      ? availableYears.includes(requestedYear)
+        ? [requestedYear]
+        : []
+      : availableYears;
+
+    if (requestedYear && yearsToQuery.length === 0) {
+      return res.json({
+        success: true,
+        data: [],
+        meta: {
+          availableYears,
+          yearsQueried: [requestedYear],
+          total: 0,
+        },
+      });
+    }
+
+    const perYearRows = await Promise.all(
+      yearsToQuery.map((year) => queryDipaDocumentsByYear(kdsatker, year)),
+    );
+
+    const documents = yearsToQuery.flatMap((year, index) =>
+      perYearRows[index].map((row) => mapDipaDocument(row, year)),
+    );
+
+    return res.json({
+      success: true,
+      data: documents,
+      meta: {
+        availableYears,
+        yearsQueried: yearsToQuery,
+        total: documents.length,
+      },
+    });
+  } catch (error: any) {
+    (logger as any).error("[carisatker] Failed to fetch DIPA documents", {
+      error: error?.message,
+      stack: error?.stack,
+      kdsatker: (req as any)?.params?.kdsatker,
+      year: (req as any)?.query?.year,
+      userId: (req as any)?.user?.id,
+    });
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve satker ADK/DIPA documents",
+      error: process.env.NODE_ENV === "development" ? error?.message : "Internal server error",
+    });
+  }
+};
+
+/**
+ * Download ADK/DIPA document file for a satker.
+ * GET /api/v1/carisatker/:kdsatker/dipa-documents/download
+ */
+export const downloadSatkerDipaDocument = async (req: Request | any, res: Response | any) => {
+  try {
+    const kdsatker = String((req as any).params?.kdsatker ?? "").trim();
+    const year = normalizeYear((req as any).query?.year);
+    const nmfile = String((req as any).query?.nmfile ?? "").trim();
+    const folder = String((req as any).query?.folder ?? "").trim();
+    const norev = String((req as any).query?.norev ?? "").trim();
+
+    if (year === null) {
+      return res.status(400).json({
+        success: false,
+        message: `Year must be between ${DIPA_MIN_YEAR} and ${DIPA_MAX_YEAR}`,
+      });
+    }
+
+    if (!isSafeFileName(nmfile)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid nmfile parameter",
+      });
+    }
+
+    if (!isSafeFolderPath(folder)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid folder parameter",
+      });
+    }
+
+    const hasAccess = await ensureSatkerAccess(req, res, kdsatker);
+    if (!hasAccess) return;
+
+    const availableYears = await getAvailableDipaYears();
+    if (!availableYears.includes(year)) {
+      return res.status(404).json({
+        success: false,
+        message: `No ftp_dipa_list table found for year ${year}`,
+      });
+    }
+
+    const rows = await queryDipaDocumentsByYear(kdsatker, year);
+    const normalizedFolder = normalizeFolderPath(folder);
+
+    const matchedRows = rows.filter((row) => {
+      const sameName = String(row.nmfile ?? "").trim() === nmfile;
+      if (!sameName) return false;
+
+      if (normalizedFolder) {
+        const rowFolder = normalizeFolderPath(String(row.folder ?? "").trim());
+        if (rowFolder !== normalizedFolder) return false;
+      }
+
+      if (norev) {
+        const rowNoRev = String(row.norev ?? "").trim();
+        if (rowNoRev !== norev) return false;
+      }
+
+      return true;
+    });
+
+    const selectedRow = matchedRows[0];
+    if (!selectedRow) {
+      return res.status(404).json({
+        success: false,
+        message: "Document metadata not found",
+      });
+    }
+
+    const selectedFileName = String(selectedRow.nmfile ?? "").trim();
+    const candidates = buildDipaFileCandidates(selectedRow, year);
+
+    let resolvedPath: string | null = null;
+    for (const candidate of candidates) {
+      try {
+        const stat = await fs.stat(candidate);
+        if (stat.isFile()) {
+          resolvedPath = candidate;
+          break;
+        }
+      } catch {
+        // Try next candidate.
+      }
+    }
+
+    if (!resolvedPath) {
+      (logger as any).warn("[carisatker] DIPA file not found in storage", {
+        kdsatker,
+        year,
+        nmfile: selectedFileName,
+        folder: selectedRow.folder,
+        norev: selectedRow.norev,
+        candidates,
+      });
+      return res.status(404).json({
+        success: false,
+        message: "File tidak ditemukan pada storage ADK/DIPA",
+      });
+    }
+
+    (logger as any).info("[carisatker] DIPA file download", {
+      userId: (req as any)?.user?.id,
+      kdsatker,
+      year,
+      nmfile: selectedFileName,
+      path: resolvedPath,
+    });
+
+    res.download(resolvedPath, selectedFileName);
+    return;
+  } catch (error: any) {
+    (logger as any).error("[carisatker] Failed to download DIPA document", {
+      error: error?.message,
+      stack: error?.stack,
+      kdsatker: (req as any)?.params?.kdsatker,
+      year: (req as any)?.query?.year,
+      nmfile: (req as any)?.query?.nmfile,
+      userId: (req as any)?.user?.id,
+    });
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to download satker ADK/DIPA document",
       error: process.env.NODE_ENV === "development" ? error?.message : "Internal server error",
     });
   }

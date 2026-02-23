@@ -123,6 +123,11 @@ interface ProyeksiTkdRefSatkerQuery {
   kdkppn?: string;
 }
 
+interface UploadLaporanRefKanwilRow {
+  kdkanwil: string | null;
+  nmkanwil: string | null;
+}
+
 const uploadDir = "./uploads/UploadKPPN";
 const uploadDirResolved = path.resolve(process.cwd(), "uploads", "UploadKPPN");
 const uploadDirLegacyResolved = path.resolve("D:/UploadKPPN");
@@ -551,6 +556,76 @@ export const getProyeksiTkdRefSatkerOptions = async (
     return res.json({ success: true, data: rows });
   } catch (error: any) {
     logger.error(`Error fetching proyeksi TKD Satker options: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Get reference Kanwil options for Upload Laporan modal
+ */
+export const getUploadLaporanRefKanwilOptions = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    const scopedKdkanwil =
+      isKppnUser || isKanwilUser ? String(user.kdkanwil || "").trim() : "";
+
+    if ((isKppnUser || isKanwilUser) && !scopedKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const cacheKey = `upload_laporan_ref_kanwil_${scopedKdkanwil || "all"}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached });
+    }
+
+    const whereParts: string[] = [
+      `TRIM(a.kdkanwil) <> ''`,
+      `COALESCE(TRIM(a.nmkanwil), '') <> ''`,
+    ];
+    const replacements: Record<string, any> = {};
+
+    if (scopedKdkanwil) {
+      whereParts.push("TRIM(a.kdkanwil) = :kdkanwil");
+      replacements.kdkanwil = scopedKdkanwil;
+    }
+
+    const sql = `
+      SELECT DISTINCT
+        TRIM(a.kdkanwil) AS kdkanwil,
+        TRIM(a.nmkanwil) AS nmkanwil
+      FROM dbref.t_kanwil_2024 a
+      WHERE ${whereParts.join(" AND ")}
+      ORDER BY TRIM(a.kdkanwil)
+    `;
+
+    const rows = await sequelizeMonev.query<UploadLaporanRefKanwilRow>(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    cache.set(cacheKey, rows, 3600);
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching upload laporan Kanwil options: ${error.message}`, {
       stack: error.stack,
     });
     return res

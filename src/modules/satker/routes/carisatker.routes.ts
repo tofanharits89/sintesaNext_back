@@ -1,9 +1,16 @@
 import express from "express";
-import { getAllCarisatker, getCarisatkerByCode } from '../controllers/carisatker.controller.js';
+import {
+  getAllCarisatker,
+  getCarisatkerByCode,
+  getSatkerDipaDocuments,
+  downloadSatkerDipaDocument,
+} from '../controllers/carisatker.controller.js';
 import { authenticate } from '../../../middleware/auth.js';
 import {
   validateGetAllCarisatker,
   validateGetCarisatkerByCode,
+  validateGetSatkerDipaDocuments,
+  validateDownloadSatkerDipaDocument,
   handleValidationErrors,
 } from '../../../validators/carisatkerValidator.js';
 
@@ -32,6 +39,30 @@ router.get("/debug/user", (req: any, res: any) => {
  * @query {number} limit - Optional limit for results (default: 20, max: 100)
  */
 router.get("/", validateGetAllCarisatker, handleValidationErrors, getAllCarisatker);
+
+/**
+ * @route GET /api/v1/carisatker/:kdsatker/dipa-documents
+ * @desc Get ADK/DIPA document metadata for a satker (all available years or one year)
+ * @access Private (requires authentication)
+ */
+router.get(
+  "/:kdsatker/dipa-documents",
+  validateGetSatkerDipaDocuments,
+  handleValidationErrors,
+  getSatkerDipaDocuments,
+);
+
+/**
+ * @route GET /api/v1/carisatker/:kdsatker/dipa-documents/download
+ * @desc Download ADK/DIPA file for a satker document row
+ * @access Private (requires authentication)
+ */
+router.get(
+  "/:kdsatker/dipa-documents/download",
+  validateDownloadSatkerDipaDocument,
+  handleValidationErrors,
+  downloadSatkerDipaDocument,
+);
 
 /**
  * @route GET /api/v1/carisatker/:kdsatker
