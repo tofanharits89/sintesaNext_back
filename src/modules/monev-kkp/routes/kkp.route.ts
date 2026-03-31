@@ -1,13 +1,18 @@
 import { Router } from "express";
-import { getKkpKppn, getKkpMonitoringKppn, getKkpMonitoringKanwil, saveKendala, getKendala } from "../controller/kkp.controller.js";
+import { getKkpKppn, getKkpMonitoringKppn, getKkpMonitoringKanwil, saveKendala, getKendala, kirimLaporan, kirimLaporanKanwil, getStatusLaporan, getStatusLaporanKanwil, getKkpRefKppn } from "../controller/kkp.controller.js";
 import { authenticate } from "../../../middleware/auth.js";
 
 const router = Router();
 
 router.get("/kppn", authenticate, getKkpKppn);
 router.get("/kanwil/monitoring-kppn", authenticate, getKkpMonitoringKppn);
+router.get("/kanwil/ref-kppn", authenticate, getKkpRefKppn);
 router.get("/direktorat/monitoring-kanwil", authenticate, getKkpMonitoringKanwil);
 router.get("/kendala", authenticate, getKendala);
 router.post("/kendala", authenticate, saveKendala);
+router.post("/kirim-laporan", authenticate, kirimLaporan);
+router.post("/kirim-laporan-kanwil", authenticate, kirimLaporanKanwil);
+router.get("/status-laporan", authenticate, getStatusLaporan);
+router.get("/status-laporan-kanwil", authenticate, getStatusLaporanKanwil);
 
 export default router;

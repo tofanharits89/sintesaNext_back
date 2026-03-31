@@ -29,12 +29,12 @@ export const saveKendala = async (req: Request, res: Response) => {
     // RBAC: Only KPPN users can save kendala for their KPPN
     const userRole = String(user.role || "").toLowerCase();
     const isKppn = userRole === "kppn" || userRole === "3";
-    
+
     if (isKppn) {
       const userKppn = String(user.kdkppn || "").trim();
       // Extract KPPN code from satker code (first 3 digits)
       const satkerKppn = kdsatker.substring(0, 3);
-      
+
       if (userKppn && userKppn !== satkerKppn) {
         logger.warn(`[KKP-Kendala] User ${user.username} attempted to save kendala for satker ${kdsatker} which belongs to KPPN ${satkerKppn}, but user is in KPPN ${userKppn}`);
         return res.status(403).json({
@@ -237,8 +237,15 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       }
     } else if (isKanwil) {
       filterKanwil = String(user.kdkanwil || "").trim() || null;
-      filterKppn = null; // Only filter by Kanwil, ignore any query kppn param
-      logger.info(`[KKP-RBAC] Kanwil user detected: ${user.username}, forcing kdkanwil=${filterKanwil}`);
+      // Allow Kanwil users to filter by specific KPPN if explicitly provided in query
+      // This enables drill-down functionality for Kanwil users
+      if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
+        filterKppn = String(kdkppn).trim();
+        logger.info(`[KKP-RBAC] Kanwil user ${user.username} filtering by specific KPPN: ${filterKppn}`);
+      } else {
+        filterKppn = null; // Show all KPPNs under this Kanwil
+      }
+      logger.info(`[KKP-RBAC] Kanwil user detected: ${user.username}, kdkanwil=${filterKanwil}, kdkppn=${filterKppn || "all"}`);
     }
 
     logger.info(`[KKP-RBAC-DEBUG] Final filters: filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`);
@@ -307,6 +314,15 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           ${triwulan ? `AND EXTRACT(QUARTER FROM c."TGSP2D") = :triwulan` : ""}
         GROUP BY
           TRIM(c."KDSATKER")
+      ),
+
+      kendala_agg AS (
+        SELECT
+          TRIM(k.kdsatker) as kdsatker,
+          k.kategori_kendala
+        FROM "laporan_2023"."monev_kkp_kendala" k
+        WHERE k.tahun = :tahun_kendala
+          AND k.triwulan = :triwulan_kendala
       )
 
       SELECT
@@ -324,14 +340,20 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         ROUND(COALESCE(r.nilai_up_kkp, 0) * 100.0 / NULLIF(COALESCE(r.nilai_total_up, 0), 0), 2) AS porsi_up_kkp_dari_total_up,
         m.total_trans,
         COALESCE(r.nilai_gup_kkp, 0) as nilai_gup_kkp,
-        COALESCE(s.nilai_trans_sp2d, 0) AS nilai_trans_sp2d
+        COALESCE(s.nilai_trans_sp2d, 0) AS nilai_trans_sp2d,
+        COALESCE(k.kategori_kendala, '') as kendala
       FROM monitoring_agg m
       LEFT JOIN rekap_agg r ON m.kdsatker = r.kdsatker
       LEFT JOIN sp2d_agg s ON m.kdsatker = s.kdsatker
+      LEFT JOIN kendala_agg k ON m.kdsatker = k.kdsatker
       ORDER BY m.kdkppn, m.kdsatker;
     `;
 
-    const replacements: any = { triwulan };
+    const replacements: any = {
+      tahun_kendala: String(tahun).padStart(4, "0"),
+      triwulan_kendala: String(triwulan).charAt(0)
+    };
+    if (triwulan) replacements.triwulan = triwulan;
     if (filterKppn) replacements.kdkppn = filterKppn;
     if (filterKanwil) replacements.kdkanwil = filterKanwil;
 
@@ -410,7 +432,9 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
         MAX(a.nmkppn) as nmkppn,
         COUNT(DISTINCT a.kdsatker) as jumlah_satker_up_kkp,
         COUNT(DISTINCT CASE WHEN s.nilai_trans_sp2d > 0 THEN a.kdsatker END) as jumlah_satker_transaksi,
-        SUM(COALESCE(s.nilai_trans_sp2d, 0)) as nilai_transaksi
+        SUM(COALESCE(s.nilai_trans_sp2d, 0)) as nilai_transaksi,
+        MAX(mk.sts_kirim_kppn) as sts_kirim_kppn,
+        MAX(mk.tgkirim_kppn) as tgkirim_kppn
       FROM "${schema}"."monitoring_kkp_${tahun}" a
       LEFT JOIN (
         SELECT
@@ -423,6 +447,10 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
         GROUP BY
           TRIM(c."KDSATKER")
       ) s ON TRIM(a.kdsatker) = s.kdsatker
+      LEFT JOIN "laporan_2023"."monev_kkp" mk
+        ON TRIM(mk.kdkppn) = TRIM(a.kdkppn)
+        AND mk.tahun = :tahun_status
+        ${triwulan ? `AND mk.triwulan = :triwulan` : ""}
       WHERE 1=1
       ${triwulanFilterMon}
       ${kanwilFilterMon}
@@ -433,7 +461,7 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
         a.kdkppn;
     `;
 
-    const replacements: any = { triwulan };
+    const replacements: any = { triwulan, tahun_status: String(tahun).padStart(4, "0") };
     if (filterKanwil) replacements.kdkanwil = filterKanwil;
     if (filterKppn) replacements.kdkppn = filterKppn;
 
@@ -497,7 +525,9 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
         COUNT(DISTINCT a.kdkppn) as jumlah_kppn,
         COUNT(DISTINCT a.kdsatker) as jumlah_satker_up_kkp,
         COUNT(DISTINCT CASE WHEN s.nilai_trans_sp2d > 0 THEN a.kdsatker END) as jumlah_satker_transaksi,
-        SUM(COALESCE(s.nilai_trans_sp2d, 0)) as nilai_transaksi
+        SUM(COALESCE(s.nilai_trans_sp2d, 0)) as nilai_transaksi,
+        MAX(mk.sts_kirim_kanwil) as sts_kirim_kanwil,
+        MAX(mk.tgkirim_kanwil) as tgkirim_kanwil
       FROM "${schema}"."monitoring_kkp_${tahun}" a
       LEFT JOIN (
         SELECT
@@ -510,6 +540,10 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
         GROUP BY
           TRIM(c."KDSATKER")
       ) s ON TRIM(a.kdsatker) = s.kdsatker
+      LEFT JOIN "laporan_2023"."monev_kkp" mk
+        ON TRIM(mk.kdkanwil) = TRIM(a.kdkanwil)
+        AND mk.tahun = :tahun_status
+        ${triwulan ? `AND mk.triwulan = :triwulan` : ""}
       WHERE 1=1
       ${triwulanFilterMon}
       ${kanwilFilterMon}
@@ -519,7 +553,7 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
         a.kdkanwil;
     `;
 
-    const replacements: any = { triwulan };
+    const replacements: any = { triwulan, tahun_status: String(tahun).padStart(4, "0") };
     if (filterKanwil) replacements.kdkanwil = filterKanwil;
 
     const data = await sequelizeMonev.query(sql, {
@@ -535,6 +569,571 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     logger.error("Error in getKkpMonitoringKanwil:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Submit KPPN report - sets sts_kirim_kppn and tgkirim_kppn
+ */
+export const kirimLaporan = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan } = req.body as any;
+    const user = (req as any).user;
+
+    if (!triwulan) {
+      return res.status(400).json({
+        success: false,
+        message: "Triwulan wajib diisi",
+      });
+    }
+
+    // RBAC: Only KPPN users can submit
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppn = userRole === "kppn" || userRole === "3";
+
+    if (!isKppn) {
+      return res.status(403).json({
+        success: false,
+        message: "Hanya user KPPN yang dapat mengirim laporan",
+      });
+    }
+
+    const userKppn = String(user.kdkppn || "").trim();
+    const userKanwil = String(user.kdkanwil || "").trim();
+
+    if (!userKppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User KPPN tidak memiliki kdkppn. Hubungi administrator.",
+      });
+    }
+
+    const schema = "laporan_2023";
+    const tahunPadded = String(tahun).padStart(4, "0");
+    const triwulanChar = String(triwulan).charAt(0);
+    const now = new Date();
+
+    // Check if record already exists
+    const checkSql = `
+      SELECT id, sts_kirim_kppn, tgkirim_kppn
+      FROM "${schema}"."monev_kkp"
+      WHERE TRIM(kdkppn) = :kdkppn
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+      LIMIT 1
+    `;
+
+    const existing = await sequelizeMonev.query(checkSql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdkppn: userKppn,
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+
+    if (existing && (existing as any[]).length > 0) {
+      const row = (existing as any[])[0];
+      if (String(row.sts_kirim_kppn || "").trim() === "1") {
+        return res.status(400).json({
+          success: false,
+          message: "Laporan sudah dikirim sebelumnya",
+          data: {
+            sts_kirim_kppn: row.sts_kirim_kppn,
+            tgkirim_kppn: row.tgkirim_kppn,
+          },
+        });
+      }
+
+      // Update existing record
+      const updateSql = `
+        UPDATE "${schema}"."monev_kkp"
+        SET sts_kirim_kppn = '1', tgkirim_kppn = :tgkirim
+        WHERE id = :id
+      `;
+      await sequelizeMonev.query(updateSql, {
+        type: QueryTypes.UPDATE,
+        replacements: { tgkirim: now, id: row.id },
+      });
+
+      logger.info(`[KKP-Kirim] Updated laporan status for KPPN ${userKppn}, tahun ${tahunPadded}, triwulan ${triwulanChar}`);
+    } else {
+      // Insert new record
+      const maxIdSql = `SELECT COALESCE(MAX(id), 0) + 1 as next_id FROM "${schema}"."monev_kkp"`;
+      const maxIdResult = await sequelizeMonev.query(maxIdSql, {
+        type: QueryTypes.SELECT,
+      });
+      const nextId = (maxIdResult as any[])[0]?.next_id || 1;
+
+      const insertSql = `
+        INSERT INTO "${schema}"."monev_kkp"
+          (id, tahun, triwulan, kdkanwil, kdkppn, sts_kirim_kppn, tgkirim_kppn)
+        VALUES
+          (:id, :tahun, :triwulan, :kdkanwil, :kdkppn, '1', :tgkirim)
+      `;
+      await sequelizeMonev.query(insertSql, {
+        type: QueryTypes.INSERT,
+        replacements: {
+          id: nextId,
+          tahun: tahunPadded,
+          triwulan: triwulanChar,
+          kdkanwil: userKanwil || null,
+          kdkppn: userKppn,
+          tgkirim: now,
+        },
+      });
+
+      logger.info(`[KKP-Kirim] Inserted laporan status for KPPN ${userKppn}, tahun ${tahunPadded}, triwulan ${triwulanChar}`);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Laporan berhasil dikirim",
+      data: {
+        sts_kirim_kppn: "1",
+        tgkirim_kppn: now,
+      },
+    });
+  } catch (error: any) {
+    logger.error("Error in kirimLaporan:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Get laporan status for a KPPN
+ */
+export const getStatusLaporan = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan } = req.query as any;
+    const user = (req as any).user;
+
+    if (!triwulan) {
+      return res.status(400).json({
+        success: false,
+        message: "Triwulan wajib diisi",
+      });
+    }
+
+    // RBAC: determine kdkppn based on user role
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppn = userRole === "kppn" || userRole === "3";
+    const userKppn = String(user.kdkppn || "").trim();
+
+    if (isKppn && !userKppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User KPPN tidak memiliki kdkppn. Hubungi administrator.",
+      });
+    }
+
+    const schema = "laporan_2023";
+
+    const sql = `
+      SELECT sts_kirim_kppn, tgkirim_kppn
+      FROM "${schema}"."monev_kkp"
+      WHERE TRIM(kdkppn) = :kdkppn
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+      LIMIT 1
+    `;
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdkppn: userKppn,
+        tahun: String(tahun).padStart(4, "0"),
+        triwulan: String(triwulan).charAt(0),
+      },
+    });
+
+    if (data && (data as any[]).length > 0) {
+      const row = (data as any[])[0];
+      return res.status(200).json({
+        success: true,
+        data: {
+          sts_kirim_kppn: String(row.sts_kirim_kppn || "").trim(),
+          tgkirim_kppn: row.tgkirim_kppn,
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        sts_kirim_kppn: "0",
+        tgkirim_kppn: null,
+      },
+    });
+  } catch (error: any) {
+    logger.error("Error in getStatusLaporan:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Submit Kanwil report - sets sts_kirim_kanwil and tgkirim_kanwil
+ * for ALL KPPN records under this kanwil for the given tahun+triwulan
+ */
+export const kirimLaporanKanwil = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan } = req.body as any;
+    const user = (req as any).user;
+
+    if (!triwulan) {
+      return res.status(400).json({
+        success: false,
+        message: "Triwulan wajib diisi",
+      });
+    }
+
+    // RBAC: Only Kanwil users can submit
+    const userRole = String(user.role || "").toLowerCase();
+    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+
+    if (!isKanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "Hanya user Kanwil yang dapat mengirim laporan",
+      });
+    }
+
+    const userKanwil = String(user.kdkanwil || "").trim();
+
+    if (!userKanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User Kanwil tidak memiliki kdkanwil. Hubungi administrator.",
+      });
+    }
+
+    const schema = "laporan_2023";
+    const tahunPadded = String(tahun).padStart(4, "0");
+    const triwulanChar = String(triwulan).charAt(0);
+    const now = new Date();
+
+    // 1. Check if kanwil already sent for this tahun+triwulan
+    const checkSql = `
+      SELECT id, sts_kirim_kanwil, tgkirim_kanwil
+      FROM "${schema}"."monev_kkp"
+      WHERE TRIM(kdkanwil) = :kdkanwil
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+        AND TRIM(sts_kirim_kanwil) = '1'
+      LIMIT 1
+    `;
+
+    const alreadySent = await sequelizeMonev.query(checkSql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdkanwil: userKanwil,
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+
+    if (alreadySent && (alreadySent as any[]).length > 0) {
+      const row = (alreadySent as any[])[0];
+      return res.status(400).json({
+        success: false,
+        message: "Laporan sudah dikirim sebelumnya",
+        data: {
+          sts_kirim_kanwil: row.sts_kirim_kanwil,
+          tgkirim_kanwil: row.tgkirim_kanwil,
+        },
+      });
+    }
+
+    // 2. Get all KPPNs under this kanwil from reference table
+    const kppnListSql = `
+      SELECT DISTINCT TRIM(kdkppn) as kdkppn
+      FROM dbref.t_kppn_2024
+      WHERE TRIM(kdkanwil) = :kdkanwil
+        AND TRIM(kdkppn) <> ''
+    `;
+    const kppnRows = await sequelizeMonev.query(kppnListSql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdkanwil: userKanwil },
+    });
+    const allKppns = (kppnRows as any[]).map((r: any) => String(r.kdkppn).trim());
+
+    logger.info(`[KKP-Kirim-Kanwil] Found ${allKppns.length} KPPNs under kanwil ${userKanwil}: ${allKppns.join(', ')}`);
+
+    // 3. Bulk update all existing records for this kanwil+tahun+triwulan
+    const bulkUpdateSql = `
+      UPDATE "${schema}"."monev_kkp"
+      SET sts_kirim_kanwil = '1', tgkirim_kanwil = :tgkirim
+      WHERE TRIM(kdkanwil) = :kdkanwil
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+    `;
+    await sequelizeMonev.query(bulkUpdateSql, {
+      type: QueryTypes.UPDATE,
+      replacements: {
+        tgkirim: now,
+        kdkanwil: userKanwil,
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+
+    // 4. Find KPPNs that don't have records yet and insert them
+    const existingKppnSql = `
+      SELECT DISTINCT TRIM(kdkppn) as kdkppn
+      FROM "${schema}"."monev_kkp"
+      WHERE TRIM(kdkanwil) = :kdkanwil
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+    `;
+    const existingKppnRows = await sequelizeMonev.query(existingKppnSql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdkanwil: userKanwil,
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+    const existingKppns = new Set((existingKppnRows as any[]).map((r: any) => String(r.kdkppn).trim()));
+    const missingKppns = allKppns.filter(kppn => !existingKppns.has(kppn));
+
+    if (missingKppns.length > 0) {
+      // Get next ID
+      const maxIdSql = `SELECT COALESCE(MAX(id), 0) as max_id FROM "${schema}"."monev_kkp"`;
+      const maxIdResult = await sequelizeMonev.query(maxIdSql, {
+        type: QueryTypes.SELECT,
+      });
+      let nextId = ((maxIdResult as any[])[0]?.max_id || 0) + 1;
+
+      for (const kdkppn of missingKppns) {
+        const insertSql = `
+          INSERT INTO "${schema}"."monev_kkp"
+            (id, tahun, triwulan, kdkanwil, kdkppn, sts_kirim_kanwil, tgkirim_kanwil)
+          VALUES
+            (:id, :tahun, :triwulan, :kdkanwil, :kdkppn, '1', :tgkirim)
+        `;
+        await sequelizeMonev.query(insertSql, {
+          type: QueryTypes.INSERT,
+          replacements: {
+            id: nextId,
+            tahun: tahunPadded,
+            triwulan: triwulanChar,
+            kdkanwil: userKanwil,
+            kdkppn: kdkppn,
+            tgkirim: now,
+          },
+        });
+        nextId++;
+      }
+
+      logger.info(`[KKP-Kirim-Kanwil] Inserted ${missingKppns.length} new records for KPPNs: ${missingKppns.join(', ')}`);
+    }
+
+    const totalUpdated = existingKppns.size;
+    const totalInserted = missingKppns.length;
+    logger.info(`[KKP-Kirim-Kanwil] Kanwil ${userKanwil}, tahun ${tahunPadded}, triwulan ${triwulanChar}: updated ${totalUpdated}, inserted ${totalInserted}`);
+
+    return res.status(200).json({
+      success: true,
+      message: "Laporan berhasil dikirim",
+      data: {
+        sts_kirim_kanwil: "1",
+        tgkirim_kanwil: now,
+        total_kppn_updated: totalUpdated + totalInserted,
+      },
+    });
+  } catch (error: any) {
+    logger.error("Error in kirimLaporanKanwil:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Get laporan status for a Kanwil
+ * Also returns KPPN completion status (how many KPPNs have sent their reports)
+ */
+export const getStatusLaporanKanwil = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan } = req.query as any;
+    const user = (req as any).user;
+
+    if (!triwulan) {
+      return res.status(400).json({
+        success: false,
+        message: "Triwulan wajib diisi",
+      });
+    }
+
+    const userRole = String(user.role || "").toLowerCase();
+    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+    const userKanwil = String(user.kdkanwil || "").trim();
+
+    if (isKanwil && !userKanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User Kanwil tidak memiliki kdkanwil. Hubungi administrator.",
+      });
+    }
+
+    const schema = "laporan_2023";
+    const tahunPadded = String(tahun).padStart(4, "0");
+    const triwulanChar = String(triwulan).charAt(0);
+
+    // 1. Get kanwil submission status
+    const kanwilSql = `
+      SELECT sts_kirim_kanwil, tgkirim_kanwil
+      FROM "${schema}"."monev_kkp"
+      WHERE TRIM(kdkanwil) = :kdkanwil
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+        AND TRIM(sts_kirim_kanwil) = '1'
+      LIMIT 1
+    `;
+
+    const kanwilData = await sequelizeMonev.query(kanwilSql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdkanwil: userKanwil,
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+
+    let stsKirimKanwil = "0";
+    let tgkirimKanwil = null;
+    if (kanwilData && (kanwilData as any[]).length > 0) {
+      const row = (kanwilData as any[])[0];
+      stsKirimKanwil = String(row.sts_kirim_kanwil || "").trim();
+      tgkirimKanwil = row.tgkirim_kanwil;
+    }
+
+    // 2. Check KPPN completion: count total KPPNs and how many have sent
+    const kppnCompletionSql = `
+      SELECT
+        COUNT(DISTINCT TRIM(a.kdkppn)) as total_kppn,
+        COUNT(DISTINCT CASE WHEN TRIM(mk.sts_kirim_kppn) = '1' THEN TRIM(a.kdkppn) END) as kppn_sent
+      FROM dbref.t_kppn_2024 a
+      LEFT JOIN "${schema}"."monev_kkp" mk
+        ON TRIM(mk.kdkppn) = TRIM(a.kdkppn)
+        AND mk.tahun = :tahun
+        AND mk.triwulan = :triwulan
+      WHERE TRIM(a.kdkanwil) = :kdkanwil
+        AND TRIM(a.kdkppn) <> ''
+    `;
+
+    const kppnData = await sequelizeMonev.query(kppnCompletionSql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdkanwil: userKanwil,
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+
+    const totalKppn = Number((kppnData as any[])[0]?.total_kppn || 0);
+    const kppnSent = Number((kppnData as any[])[0]?.kppn_sent || 0);
+    const allKppnSent = totalKppn > 0 && kppnSent >= totalKppn;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        sts_kirim_kanwil: stsKirimKanwil,
+        tgkirim_kanwil: tgkirimKanwil,
+        total_kppn: totalKppn,
+        kppn_sent: kppnSent,
+        all_kppn_sent: allKppnSent,
+      },
+    });
+  } catch (error: any) {
+    logger.error("Error in getStatusLaporanKanwil:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Get reference KPPN list for Kanwil page dropdown
+ * Returns all KPPNs under the authenticated Kanwil user's jurisdiction
+ */
+export const getKkpRefKppn = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    const effectiveKdkppn = isKppnUser
+      ? String(user.kdkppn || "").trim()
+      : "";
+    const effectiveKdkanwil = isKanwilUser
+      ? String(user.kdkanwil || "").trim()
+      : "";
+
+    if (isKppnUser && !effectiveKdkppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkppn is not set.",
+      });
+    }
+
+    if (isKanwilUser && !effectiveKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const whereParts: string[] = [`TRIM(a.kdkppn) <> ''`];
+    const replacements: Record<string, any> = {};
+
+    if (effectiveKdkppn) {
+      whereParts.push("TRIM(a.kdkppn) = :kdkppn");
+      replacements.kdkppn = effectiveKdkppn;
+    }
+    if (effectiveKdkanwil) {
+      whereParts.push("TRIM(a.kdkanwil) = :kdkanwil");
+      replacements.kdkanwil = effectiveKdkanwil;
+    }
+
+    const whereSql = `WHERE ${whereParts.join(" AND ")}`;
+
+    const sql = `
+      SELECT DISTINCT
+        TRIM(a.kdkppn) AS kdkppn,
+        TRIM(a.nmkppn) AS nmkppn
+      FROM dbref.t_kppn_2024 a
+      ${whereSql}
+      ORDER BY TRIM(a.kdkppn)
+    `;
+
+    const rows = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching KKP KPPN reference: ${error.message}`, {
+      stack: error.stack,
+    });
     return res.status(500).json({
       success: false,
       message: error.message || "Internal Server Error",
