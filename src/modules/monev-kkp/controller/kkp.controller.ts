@@ -8,7 +8,14 @@ import logger from "../../../config/logger.js";
  */
 export const saveKendala = async (req: Request, res: Response) => {
   try {
-    const { tahun = "2026", triwulan, kdsatker, kdba, kategori_kendala, detil_masukan_kendala } = req.body as any;
+    const {
+      tahun = "2026",
+      triwulan,
+      kdsatker,
+      kdba,
+      kategori_kendala,
+      detil_masukan_kendala,
+    } = req.body as any;
     const user = (req as any).user;
 
     // Validation
@@ -36,7 +43,9 @@ export const saveKendala = async (req: Request, res: Response) => {
       const satkerKppn = kdsatker.substring(0, 3);
 
       if (userKppn && userKppn !== satkerKppn) {
-        logger.warn(`[KKP-Kendala] User ${user.username} attempted to save kendala for satker ${kdsatker} which belongs to KPPN ${satkerKppn}, but user is in KPPN ${userKppn}`);
+        logger.warn(
+          `[KKP-Kendala] User ${user.username} attempted to save kendala for satker ${kdsatker} which belongs to KPPN ${satkerKppn}, but user is in KPPN ${userKppn}`,
+        );
         return res.status(403).json({
           success: false,
           message: "Anda tidak memiliki akses untuk menyimpan data satker ini",
@@ -91,7 +100,9 @@ export const saveKendala = async (req: Request, res: Response) => {
         },
       });
 
-      logger.info(`[KKP-Kendala] Updated kendala for satker ${kdsatker}, tahun ${tahun}, triwulan ${triwulan}`);
+      logger.info(
+        `[KKP-Kendala] Updated kendala for satker ${kdsatker}, tahun ${tahun}, triwulan ${triwulan}`,
+      );
       result = { id: existingId, action: "update" };
     } else {
       // Get next ID
@@ -124,7 +135,9 @@ export const saveKendala = async (req: Request, res: Response) => {
         },
       });
 
-      logger.info(`[KKP-Kendala] Created new kendala for satker ${kdsatker}, tahun ${tahun}, triwulan ${triwulan}`);
+      logger.info(
+        `[KKP-Kendala] Created new kendala for satker ${kdsatker}, tahun ${tahun}, triwulan ${triwulan}`,
+      );
       result = { id: nextId, action: "insert" };
     }
 
@@ -214,13 +227,19 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     // RBAC: Robust role detection
     const userRole = String(user.role || "").toLowerCase();
     const isKppn = userRole === "kppn" || userRole === "3";
-    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
 
     let filterKppn = kdkppn ? String(kdkppn).trim() : null;
     let filterKanwil = kdkanwil ? String(kdkanwil).trim() : null;
 
     // Debug: log user context before RBAC override
-    logger.info(`[KKP-RBAC-DEBUG] getKkpKppn called by user=${user.username}, role=${user.role}, userRole=${userRole}, isKppn=${isKppn}, isKanwil=${isKanwil}, user.kdkanwil=${user.kdkanwil}, user.kdkppn=${user.kdkppn}, query.kdkanwil=${kdkanwil}, query.kdkppn=${kdkppn}`);
+    logger.info(
+      `[KKP-RBAC-DEBUG] getKkpKppn called by user=${user.username}, role=${user.role}, userRole=${userRole}, isKppn=${isKppn}, isKanwil=${isKanwil}, user.kdkanwil=${user.kdkanwil}, user.kdkppn=${user.kdkppn}, query.kdkanwil=${kdkanwil}, query.kdkppn=${kdkppn}`,
+    );
 
     if (isKppn) {
       filterKppn = String(user.kdkppn || "").trim() || null;
@@ -229,10 +248,13 @@ export const getKkpKppn = async (req: Request, res: Response) => {
 
       // Defensive check: KPPN user must have kdkppn set
       if (!filterKppn) {
-        logger.error(`[KKP-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`);
+        logger.error(
+          `[KKP-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`,
+        );
         return res.status(403).json({
           success: false,
-          message: "User account configuration error: kdkppn is not set. Please contact administrator."
+          message:
+            "User account configuration error: kdkppn is not set. Please contact administrator.",
         });
       }
     } else if (isKanwil) {
@@ -241,14 +263,20 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       // This enables drill-down functionality for Kanwil users
       if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
         filterKppn = String(kdkppn).trim();
-        logger.info(`[KKP-RBAC] Kanwil user ${user.username} filtering by specific KPPN: ${filterKppn}`);
+        logger.info(
+          `[KKP-RBAC] Kanwil user ${user.username} filtering by specific KPPN: ${filterKppn}`,
+        );
       } else {
         filterKppn = null; // Show all KPPNs under this Kanwil
       }
-      logger.info(`[KKP-RBAC] Kanwil user detected: ${user.username}, kdkanwil=${filterKanwil}, kdkppn=${filterKppn || "all"}`);
+      logger.info(
+        `[KKP-RBAC] Kanwil user detected: ${user.username}, kdkanwil=${filterKanwil}, kdkppn=${filterKppn || "all"}`,
+      );
     }
 
-    logger.info(`[KKP-RBAC-DEBUG] Final filters: filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`);
+    logger.info(
+      `[KKP-RBAC-DEBUG] Final filters: filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`,
+    );
 
     const schema = `monev${tahun}`;
 
@@ -259,12 +287,15 @@ export const getKkpKppn = async (req: Request, res: Response) => {
 
     const triwulanFilterMon = triwulan ? `AND a.triwulan = :triwulan` : "";
     const triwulanFilterRek = triwulan ? `AND b.triwulan = :triwulan` : "";
+    const triwulanFilterTag = triwulan ? `AND t.triwulan = :triwulan` : "";
 
     const kppnFilterMon = filterKppn ? buildFilter("a.kdkppn", "kdkppn") : "";
     const kppnFilterRek = filterKppn ? buildFilter("b.kdkppn", "kdkppn") : "";
+    const kppnFilterTag = filterKppn ? buildFilter("t.kdkppn", "kdkppn") : "";
 
     const kanwilFilterMon = filterKanwil ? buildFilter("a.kdkanwil", "kdkanwil") : "";
     const kanwilFilterRek = filterKanwil ? buildFilter("b.kdkanwil", "kdkanwil") : "";
+    const kanwilFilterTag = filterKanwil ? buildFilter("t.kdkanwil", "kdkanwil") : "";
 
     const sql = `
       WITH monitoring_agg AS (
@@ -278,7 +309,6 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(a.nmkanwil) as nmkanwil,
           MAX(a.bank_penerbit) as bank_penerbit,
           MAX(a.jenis_kkp) as jenis_kkp,
-          COUNT(DISTINCT a.nomor_kartu) AS jumlah_kartu,
           SUM(a.total_transaksi) AS total_trans
         FROM "${schema}"."monitoring_kkp_${tahun}" a
         WHERE 1=1
@@ -288,7 +318,14 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         GROUP BY
           TRIM(a.kdsatker)
       ),
-
+      kartu_agg AS (
+        SELECT
+          TRIM(dk.kdsatker) AS kdsatker,
+          COUNT(DISTINCT dk.no_kartu) AS jumlah_kartu
+        FROM "${schema}"."data_kartu_kkp_${tahun}" dk
+        WHERE dk.tahun = :tahun
+        GROUP BY TRIM(dk.kdsatker)
+      ),
       rekap_agg AS (
         SELECT
           TRIM(b.kdsatker) as kdsatker,
@@ -306,14 +343,13 @@ export const getKkpKppn = async (req: Request, res: Response) => {
 
       sp2d_agg AS (
         SELECT
-          TRIM(c."KDSATKER") AS kdsatker,
-          SUM(c."RUPIAH") AS nilai_trans_sp2d
-        FROM "${schema}"."pa_realisasi_${tahun}" c
-        WHERE c."JENSPM" ILIKE '%KKP%'
-          AND EXTRACT(YEAR FROM c."TGSP2D") = ${tahun}
-          ${triwulan ? `AND EXTRACT(QUARTER FROM c."TGSP2D") = :triwulan` : ""}
+          TRIM(c.kdsatker) AS kdsatker,
+          SUM(c.nilai_akun) AS nilai_trans_sp2d
+        FROM "${schema}"."transaksi_kkp_${tahun}" c
+        WHERE 1=1
+          ${triwulan ? `AND c.triwulan = :triwulan` : ""}
         GROUP BY
-          TRIM(c."KDSATKER")
+          TRIM(c.kdsatker)
       ),
 
       kendala_agg AS (
@@ -323,6 +359,18 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         FROM "laporan_2023"."monev_kkp_kendala" k
         WHERE k.tahun = :tahun_kendala
           AND k.triwulan = :triwulan_kendala
+      ),
+
+      tagihan_agg AS (
+        SELECT
+          TRIM(t.kdsatker) AS kdsatker,
+          SUM(t.nilai_tagihan) AS nilai_tagihan
+        FROM "${schema}"."tagihan_kkp_${tahun}" t
+        WHERE 1=1
+        ${triwulanFilterTag}
+        ${kppnFilterTag}
+        ${kanwilFilterTag}
+        GROUP BY TRIM(t.kdsatker)
       )
 
       SELECT
@@ -335,23 +383,27 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         m.nmkanwil,
         m.bank_penerbit,
         m.jenis_kkp,
-        m.jumlah_kartu,
+        COALESCE(dk.jumlah_kartu, 0) AS jumlah_kartu,
         COALESCE(r.nilai_up_kkp, 0) as nilai_up_kkp,
         ROUND(COALESCE(r.nilai_up_kkp, 0) * 100.0 / NULLIF(COALESCE(r.nilai_total_up, 0), 0), 2) AS porsi_up_kkp_dari_total_up,
         m.total_trans,
         COALESCE(r.nilai_gup_kkp, 0) as nilai_gup_kkp,
         COALESCE(s.nilai_trans_sp2d, 0) AS nilai_trans_sp2d,
+        COALESCE(tg.nilai_tagihan, 0) AS nilai_tagihan,
         COALESCE(k.kategori_kendala, '') as kendala
       FROM monitoring_agg m
+      LEFT JOIN kartu_agg dk ON m.kdsatker = dk.kdsatker
       LEFT JOIN rekap_agg r ON m.kdsatker = r.kdsatker
       LEFT JOIN sp2d_agg s ON m.kdsatker = s.kdsatker
+      LEFT JOIN tagihan_agg tg ON m.kdsatker = tg.kdsatker
       LEFT JOIN kendala_agg k ON m.kdsatker = k.kdsatker
       ORDER BY m.kdkppn, m.kdsatker;
     `;
 
     const replacements: any = {
       tahun_kendala: String(tahun).padStart(4, "0"),
-      triwulan_kendala: String(triwulan).charAt(0)
+      triwulan_kendala: String(triwulan).charAt(0),
+      tahun: String(tahun),
     };
     if (triwulan) replacements.triwulan = triwulan;
     if (filterKppn) replacements.kdkppn = filterKppn;
@@ -362,10 +414,14 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       replacements,
     });
 
-    logger.info(`[KKP-RBAC-DEBUG] getKkpKppn returned ${data.length} rows for user=${user.username}, filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`);
+    logger.info(
+      `[KKP-RBAC-DEBUG] getKkpKppn returned ${data.length} rows for user=${user.username}, filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`,
+    );
     if (data.length > 0) {
       const firstRow = data[0] as any;
-      logger.info(`[KKP-RBAC-DEBUG] First row kdkanwil=${firstRow.kdkanwil}, kdkppn=${firstRow.kdkppn}`);
+      logger.info(
+        `[KKP-RBAC-DEBUG] First row kdkanwil=${firstRow.kdkanwil}, kdkppn=${firstRow.kdkppn}`,
+      );
     }
 
     return res.status(200).json({
@@ -392,39 +448,58 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
     // RBAC: Robust role detection
     const userRole = String(user.role || "").toLowerCase();
     const isKppn = userRole === "kppn" || userRole === "3";
-    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
 
     let filterKanwil = kdkanwil ? String(kdkanwil).trim() : null;
     let filterKppn = null;
 
     // Debug: log user context before RBAC override
-    logger.info(`[KKP-Mon-RBAC-DEBUG] getKkpMonitoringKppn called by user=${user.username}, role=${user.role}, isKanwil=${isKanwil}, isKppn=${isKppn}, user.kdkanwil=${user.kdkanwil}, query.kdkanwil=${kdkanwil}`);
+    logger.info(
+      `[KKP-Mon-RBAC-DEBUG] getKkpMonitoringKppn called by user=${user.username}, role=${user.role}, isKanwil=${isKanwil}, isKppn=${isKppn}, user.kdkanwil=${user.kdkanwil}, query.kdkanwil=${kdkanwil}`,
+    );
 
     if (isKppn) {
       filterKppn = String(user.kdkppn || "").trim() || null;
       filterKanwil = null;
-      logger.info(`[KKP-Mon-RBAC] KPPN user detected: ${user.username}, forcing kdkppn=${filterKppn}`);
+      logger.info(
+        `[KKP-Mon-RBAC] KPPN user detected: ${user.username}, forcing kdkppn=${filterKppn}`,
+      );
 
       // Defensive check: KPPN user must have kdkppn set
       if (!filterKppn) {
-        logger.error(`[KKP-Mon-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`);
+        logger.error(
+          `[KKP-Mon-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`,
+        );
         return res.status(403).json({
           success: false,
-          message: "User account configuration error: kdkppn is not set. Please contact administrator."
+          message:
+            "User account configuration error: kdkppn is not set. Please contact administrator.",
         });
       }
     } else if (isKanwil) {
       filterKanwil = String(user.kdkanwil || "").trim() || null;
-      logger.info(`[KKP-Mon-RBAC] Kanwil user detected: ${user.username}, forcing kdkanwil=${filterKanwil}`);
+      logger.info(
+        `[KKP-Mon-RBAC] Kanwil user detected: ${user.username}, forcing kdkanwil=${filterKanwil}`,
+      );
     }
 
-    logger.info(`[KKP-Mon-RBAC-DEBUG] Final filters: filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`);
+    logger.info(
+      `[KKP-Mon-RBAC-DEBUG] Final filters: filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`,
+    );
 
     const schema = `monev${tahun}`;
 
     const triwulanFilterMon = triwulan ? `AND a.triwulan = :triwulan` : "";
-    const kanwilFilterMon = filterKanwil ? `AND (TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))` : "";
-    const kppnFilterMon = filterKppn ? `AND (TRIM(a.kdkppn) = :kdkppn OR TRIM(LEADING '0' FROM a.kdkppn) = TRIM(LEADING '0' FROM :kdkppn))` : "";
+    const kanwilFilterMon = filterKanwil
+      ? `AND (TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))`
+      : "";
+    const kppnFilterMon = filterKppn
+      ? `AND (TRIM(a.kdkppn) = :kdkppn OR TRIM(LEADING '0' FROM a.kdkppn) = TRIM(LEADING '0' FROM :kdkppn))`
+      : "";
 
     const sql = `
       SELECT
@@ -438,14 +513,13 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
       FROM "${schema}"."monitoring_kkp_${tahun}" a
       LEFT JOIN (
         SELECT
-          TRIM(c."KDSATKER") AS kdsatker,
-          SUM(c."RUPIAH") AS nilai_trans_sp2d
-        FROM "${schema}"."pa_realisasi_${tahun}" c
-        WHERE c."JENSPM" ILIKE '%KKP%'
-          AND EXTRACT(YEAR FROM c."TGSP2D") = ${tahun}
-          ${triwulan ? `AND EXTRACT(QUARTER FROM c."TGSP2D") = :triwulan` : ""}
+          TRIM(c.kdsatker) AS kdsatker,
+          SUM(c.nilai_akun) AS nilai_trans_sp2d
+        FROM "${schema}"."transaksi_kkp_${tahun}" c
+        WHERE 1=1
+          ${triwulan ? `AND c.triwulan = :triwulan` : ""}
         GROUP BY
-          TRIM(c."KDSATKER")
+          TRIM(c.kdsatker)
       ) s ON TRIM(a.kdsatker) = s.kdsatker
       LEFT JOIN "laporan_2023"."monev_kkp" mk
         ON TRIM(mk.kdkppn) = TRIM(a.kdkppn)
@@ -470,9 +544,14 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
       replacements,
     });
 
-    logger.info(`[KKP-Mon-RBAC-DEBUG] getKkpMonitoringKppn returned ${data.length} rows for user=${user.username}, filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`);
+    logger.info(
+      `[KKP-Mon-RBAC-DEBUG] getKkpMonitoringKppn returned ${data.length} rows for user=${user.username}, filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`,
+    );
     if (data.length > 0) {
-      const sample = (data as any[]).slice(0, 3).map((r: any) => r.kdkppn).join(', ');
+      const sample = (data as any[])
+        .slice(0, 3)
+        .map((r: any) => r.kdkppn)
+        .join(", ");
       logger.info(`[KKP-Mon-RBAC-DEBUG] Sample kdkppn values: ${sample}`);
     }
 
@@ -500,23 +579,33 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
     const userRole = String(user.role || "").toLowerCase();
     // ditpa, super_admin, co_admin get unfiltered nationwide data
     const isDitpa = userRole === "ditpa" || userRole === "super_admin" || userRole === "co_admin";
-    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
 
     let filterKanwil: string | null = null;
 
     if (isDitpa) {
       // Allow optional kdkanwil query param for dropdown filtering
       filterKanwil = kdkanwil ? String(kdkanwil).trim() : null;
-      logger.info(`[KKP-DitPA] Direktorat PA user: ${user.username}, optional kdkanwil filter=${filterKanwil}`);
+      logger.info(
+        `[KKP-DitPA] Direktorat PA user: ${user.username}, optional kdkanwil filter=${filterKanwil}`,
+      );
     } else if (isKanwil) {
       filterKanwil = String(user.kdkanwil || "").trim() || null;
-      logger.info(`[KKP-DitPA] Kanwil user detected: ${user.username}, forcing kdkanwil=${filterKanwil}`);
+      logger.info(
+        `[KKP-DitPA] Kanwil user detected: ${user.username}, forcing kdkanwil=${filterKanwil}`,
+      );
     }
 
     const schema = `monev${tahun}`;
 
     const triwulanFilterMon = triwulan ? `AND a.triwulan = :triwulan` : "";
-    const kanwilFilterMon = filterKanwil ? `AND (TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))` : "";
+    const kanwilFilterMon = filterKanwil
+      ? `AND (TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))`
+      : "";
 
     const sql = `
       SELECT
@@ -531,14 +620,13 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
       FROM "${schema}"."monitoring_kkp_${tahun}" a
       LEFT JOIN (
         SELECT
-          TRIM(c."KDSATKER") AS kdsatker,
-          SUM(c."RUPIAH") AS nilai_trans_sp2d
-        FROM "${schema}"."pa_realisasi_${tahun}" c
-        WHERE c."JENSPM" ILIKE '%KKP%'
-          AND EXTRACT(YEAR FROM c."TGSP2D") = ${tahun}
-          ${triwulan ? `AND EXTRACT(QUARTER FROM c."TGSP2D") = :triwulan` : ""}
+          TRIM(c.kdsatker) AS kdsatker,
+          SUM(c.nilai_akun) AS nilai_trans_sp2d
+        FROM "${schema}"."transaksi_kkp_${tahun}" c
+        WHERE 1=1
+          ${triwulan ? `AND c.triwulan = :triwulan` : ""}
         GROUP BY
-          TRIM(c."KDSATKER")
+          TRIM(c.kdsatker)
       ) s ON TRIM(a.kdsatker) = s.kdsatker
       LEFT JOIN "laporan_2023"."monev_kkp" mk
         ON TRIM(mk.kdkanwil) = TRIM(a.kdkanwil)
@@ -561,7 +649,9 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
       replacements,
     });
 
-    logger.info(`[KKP-DitPA] getKkpMonitoringKanwil returned ${data.length} rows for user=${user.username}`);
+    logger.info(
+      `[KKP-DitPA] getKkpMonitoringKanwil returned ${data.length} rows for user=${user.username}`,
+    );
 
     return res.status(200).json({
       success: true,
@@ -660,7 +750,9 @@ export const kirimLaporan = async (req: Request, res: Response) => {
         replacements: { tgkirim: now, id: row.id },
       });
 
-      logger.info(`[KKP-Kirim] Updated laporan status for KPPN ${userKppn}, tahun ${tahunPadded}, triwulan ${triwulanChar}`);
+      logger.info(
+        `[KKP-Kirim] Updated laporan status for KPPN ${userKppn}, tahun ${tahunPadded}, triwulan ${triwulanChar}`,
+      );
     } else {
       // Insert new record
       const maxIdSql = `SELECT COALESCE(MAX(id), 0) + 1 as next_id FROM "${schema}"."monev_kkp"`;
@@ -687,7 +779,9 @@ export const kirimLaporan = async (req: Request, res: Response) => {
         },
       });
 
-      logger.info(`[KKP-Kirim] Inserted laporan status for KPPN ${userKppn}, tahun ${tahunPadded}, triwulan ${triwulanChar}`);
+      logger.info(
+        `[KKP-Kirim] Inserted laporan status for KPPN ${userKppn}, tahun ${tahunPadded}, triwulan ${triwulanChar}`,
+      );
     }
 
     return res.status(200).json({
@@ -799,7 +893,11 @@ export const kirimLaporanKanwil = async (req: Request, res: Response) => {
 
     // RBAC: Only Kanwil users can submit
     const userRole = String(user.role || "").toLowerCase();
-    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
 
     if (!isKanwil) {
       return res.status(403).json({
@@ -867,7 +965,9 @@ export const kirimLaporanKanwil = async (req: Request, res: Response) => {
     });
     const allKppns = (kppnRows as any[]).map((r: any) => String(r.kdkppn).trim());
 
-    logger.info(`[KKP-Kirim-Kanwil] Found ${allKppns.length} KPPNs under kanwil ${userKanwil}: ${allKppns.join(', ')}`);
+    logger.info(
+      `[KKP-Kirim-Kanwil] Found ${allKppns.length} KPPNs under kanwil ${userKanwil}: ${allKppns.join(", ")}`,
+    );
 
     // 3. Bulk update all existing records for this kanwil+tahun+triwulan
     const bulkUpdateSql = `
@@ -903,8 +1003,10 @@ export const kirimLaporanKanwil = async (req: Request, res: Response) => {
         triwulan: triwulanChar,
       },
     });
-    const existingKppns = new Set((existingKppnRows as any[]).map((r: any) => String(r.kdkppn).trim()));
-    const missingKppns = allKppns.filter(kppn => !existingKppns.has(kppn));
+    const existingKppns = new Set(
+      (existingKppnRows as any[]).map((r: any) => String(r.kdkppn).trim()),
+    );
+    const missingKppns = allKppns.filter((kppn) => !existingKppns.has(kppn));
 
     if (missingKppns.length > 0) {
       // Get next ID
@@ -935,12 +1037,16 @@ export const kirimLaporanKanwil = async (req: Request, res: Response) => {
         nextId++;
       }
 
-      logger.info(`[KKP-Kirim-Kanwil] Inserted ${missingKppns.length} new records for KPPNs: ${missingKppns.join(', ')}`);
+      logger.info(
+        `[KKP-Kirim-Kanwil] Inserted ${missingKppns.length} new records for KPPNs: ${missingKppns.join(", ")}`,
+      );
     }
 
     const totalUpdated = existingKppns.size;
     const totalInserted = missingKppns.length;
-    logger.info(`[KKP-Kirim-Kanwil] Kanwil ${userKanwil}, tahun ${tahunPadded}, triwulan ${triwulanChar}: updated ${totalUpdated}, inserted ${totalInserted}`);
+    logger.info(
+      `[KKP-Kirim-Kanwil] Kanwil ${userKanwil}, tahun ${tahunPadded}, triwulan ${triwulanChar}: updated ${totalUpdated}, inserted ${totalInserted}`,
+    );
 
     return res.status(200).json({
       success: true,
@@ -977,7 +1083,11 @@ export const getStatusLaporanKanwil = async (req: Request, res: Response) => {
     }
 
     const userRole = String(user.role || "").toLowerCase();
-    const isKanwil = userRole === "kanwil_djpb" || userRole === "kanwil" || userRole === "2" || userRole.includes("kanwil");
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
     const userKanwil = String(user.kdkanwil || "").trim();
 
     if (isKanwil && !userKanwil) {
@@ -1080,12 +1190,8 @@ export const getKkpRefKppn = async (req: Request, res: Response): Promise<Respon
       userRole === "2" ||
       userRole.includes("kanwil");
 
-    const effectiveKdkppn = isKppnUser
-      ? String(user.kdkppn || "").trim()
-      : "";
-    const effectiveKdkanwil = isKanwilUser
-      ? String(user.kdkanwil || "").trim()
-      : "";
+    const effectiveKdkppn = isKppnUser ? String(user.kdkppn || "").trim() : "";
+    const effectiveKdkanwil = isKanwilUser ? String(user.kdkanwil || "").trim() : "";
 
     if (isKppnUser && !effectiveKdkppn) {
       return res.status(403).json({
@@ -1134,6 +1240,159 @@ export const getKkpRefKppn = async (req: Request, res: Response): Promise<Respon
     logger.error(`Error fetching KKP KPPN reference: ${error.message}`, {
       stack: error.stack,
     });
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Get raw tagihan KKP rows for a single satker (drill-down)
+ */
+export const getTagihanKkp = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan, kdsatker } = req.query as any;
+
+    if (!kdsatker) {
+      return res.status(400).json({ success: false, message: "kdsatker is required" });
+    }
+
+    const schema = `monev${tahun}`;
+    const triwulanNum = String(triwulan || "1").charAt(0);
+
+    const sql = `
+      SELECT
+        tahun,
+        bulan,
+        triwulan,
+        kdsatker,
+        nmsatker,
+        kddept,
+        nmdept,
+        kdkppn,
+        nmkppn,
+        kdkanwil,
+        nmkanwil,
+        nmbank,
+        no_kartu,
+        nilai_tagihan
+      FROM "${schema}"."tagihan_kkp_${tahun}"
+      WHERE TRIM(kdsatker) = :kdsatker
+        AND triwulan = :triwulan
+      ORDER BY bulan, no_kartu
+    `;
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdsatker: String(kdsatker).trim(),
+        triwulan: triwulanNum,
+      },
+    });
+
+    return res.status(200).json({ success: true, data });
+  } catch (error: any) {
+    logger.error("Error in getTagihanKkp:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Get raw transaksi KKP rows for a single satker (drill-down)
+ */
+export const getTransaksiKkp = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan, kdsatker } = req.query as any;
+
+    if (!kdsatker) {
+      return res.status(400).json({ success: false, message: "kdsatker is required" });
+    }
+
+    const schema = `monev${tahun}`;
+    const triwulanNum = String(triwulan || "1").charAt(0);
+
+    const sql = `
+      SELECT
+        kddept,
+        nmdept,
+        kdsatker,
+        nmsatker,
+        tg_sp2d,
+        no_sp2d,
+        nilai_sp2d,
+        jns_kkp_prinsipal,
+        jml_transaksi,
+        kdakun,
+        nmakun,
+        nilai_akun
+      FROM "${schema}"."transaksi_kkp_${tahun}"
+      WHERE TRIM(kdsatker) = :kdsatker
+        AND triwulan = :triwulan
+      ORDER BY tg_sp2d, no_sp2d, kdakun
+    `;
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdsatker: String(kdsatker).trim(),
+        triwulan: triwulanNum,
+      },
+    });
+
+    return res.status(200).json({ success: true, data });
+  } catch (error: any) {
+    logger.error("Error in getTransaksiKkp:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Get kartu KKP detail for a single satker (drill-down)
+ */
+export const getKartuKkp = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", kdsatker } = req.query as any;
+
+    if (!kdsatker) {
+      return res.status(400).json({ success: false, message: "kdsatker is required" });
+    }
+
+    const schema = `monev${tahun}`;
+
+    const sql = `
+      SELECT DISTINCT
+        a.kddept, a.nmdept,
+        a.kdsatker, a.nmsatker,
+        a.no_kartu,
+        b.bank_penerbit,
+        a.jns_kkp_belanja,
+        a.jns_kkp_prinsipal,
+        a.nilai_limit
+      FROM "${schema}"."data_kartu_kkp_${tahun}" a
+      INNER JOIN "${schema}"."monitoring_kkp_${tahun}" b ON a.no_kartu = b.nomor_kartu
+      WHERE TRIM(a.kdsatker) = :kdsatker
+        AND a.tahun = :tahun
+      ORDER BY a.no_kartu
+    `;
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdsatker: String(kdsatker).trim(),
+        tahun: String(tahun),
+      },
+    });
+
+    return res.status(200).json({ success: true, data });
+  } catch (error: any) {
+    logger.error("Error in getKartuKkp:", error);
     return res.status(500).json({
       success: false,
       message: error.message || "Internal Server Error",

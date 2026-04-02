@@ -1,5 +1,19 @@
 import { Router } from "express";
-import { getKkpKppn, getKkpMonitoringKppn, getKkpMonitoringKanwil, saveKendala, getKendala, kirimLaporan, kirimLaporanKanwil, getStatusLaporan, getStatusLaporanKanwil, getKkpRefKppn } from "../controller/kkp.controller.js";
+import {
+  getKkpKppn,
+  getKkpMonitoringKppn,
+  getKkpMonitoringKanwil,
+  saveKendala,
+  getKendala,
+  kirimLaporan,
+  kirimLaporanKanwil,
+  getStatusLaporan,
+  getStatusLaporanKanwil,
+  getKkpRefKppn,
+  getTransaksiKkp,
+  getTagihanKkp,
+  getKartuKkp,
+} from "../controller/kkp.controller.js";
 import { authenticate } from "../../../middleware/auth.js";
 
 const router = Router();
@@ -7,6 +21,9 @@ const router = Router();
 router.get("/kppn", authenticate, getKkpKppn);
 router.get("/kanwil/monitoring-kppn", authenticate, getKkpMonitoringKppn);
 router.get("/kanwil/ref-kppn", authenticate, getKkpRefKppn);
+router.get("/transaksi-kkp", authenticate, getTransaksiKkp);
+router.get("/tagihan-kkp", authenticate, getTagihanKkp);
+router.get("/kartu-kkp", authenticate, getKartuKkp);
 router.get("/direktorat/monitoring-kanwil", authenticate, getKkpMonitoringKanwil);
 router.get("/kendala", authenticate, getKendala);
 router.post("/kendala", authenticate, saveKendala);
