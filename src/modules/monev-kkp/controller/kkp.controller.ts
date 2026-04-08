@@ -1399,3 +1399,213 @@ export const getKartuKkp = async (req: Request, res: Response) => {
     });
   }
 };
+
+/**
+ * Get detailed information for a single satker, including manual inputs and reference data
+ */
+export const getKkpSatkerDetail = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", kdsatker } = req.query as any;
+
+    if (!kdsatker) {
+      return res.status(400).json({ success: false, message: "kdsatker is required" });
+    }
+
+    const schemaMonev = `monev${tahun}`;
+    const schemaLaporan = "laporan_2023";
+
+    const sql = `
+      SELECT 
+        m.kddept, m.nmdept, m.kdsatker, m.nmsatker, m.kdkanwil, m.nmkanwil, m.kdkppn, m.nmkppn,
+        s.nomor_pks, s.tanggal_pks, s.nomor_dispen, s.tanggal_dispen,
+        s.jml_kartu_usul, s.tanggal_ctk_tagihan, s.tanggal_jth_tempo,
+        b.nmbank AS bank_penerbit,
+        p.no_surat AS nomor_surat_up, p.tg_surat AS tanggal_surat_up,
+        r.nilai_total_up, r.nilai_up_kkp
+      FROM "${schemaMonev}"."monitoring_kkp_${tahun}" m
+      LEFT JOIN "${schemaLaporan}"."monev_kkp_satker" s 
+        ON TRIM(m.kdsatker) = TRIM(s.kdsatker) AND s.tahun = :tahun_pad
+      LEFT JOIN "${schemaMonev}"."monitoring_bank_kkp_${tahun}" b
+        ON TRIM(m.kdsatker) = TRIM(b.kdsatker)
+      LEFT JOIN "${schemaMonev}"."persetujuan_kkp_${tahun}" p
+        ON TRIM(m.kdsatker) = TRIM(p.kdsatker)
+      LEFT JOIN "${schemaMonev}"."rekap_kkp_${tahun}" r
+        ON TRIM(m.kdsatker) = TRIM(r.kdsatker)
+      WHERE TRIM(m.kdsatker) = :kdsatker
+      LIMIT 1
+    `;
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdsatker: String(kdsatker).trim(),
+        tahun_pad: String(tahun).padStart(4, "0"),
+      },
+    });
+
+    if (data && data.length > 0) {
+      return res.status(200).json({ success: true, data: data[0] });
+    }
+
+    return res.status(404).json({ success: false, message: "Data satker tidak ditemukan" });
+  } catch (error: any) {
+    logger.error("Error in getKkpSatkerDetail:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Save or update manual satker details (PKS and Dispensasi)
+ */
+export const saveKkpSatkerDetail = async (req: Request, res: Response) => {
+  try {
+    const { 
+      tahun = "2026", 
+      kdsatker,
+      nomor_pks,
+      tanggal_pks,
+      nomor_dispen,
+      tanggal_dispen,
+      jml_kartu_usul,
+      tanggal_ctk_tagihan,
+      tanggal_jth_tempo
+    } = req.body as any;
+
+    if (!kdsatker) {
+      return res.status(400).json({ success: false, message: "kdsatker is required" });
+    }
+
+    const schemaMonev = `monev${tahun}`;
+    const schemaLaporan = "laporan_2023";
+    const tahunPad = String(tahun).padStart(4, "0");
+
+    // 1. Fetch reference info from monitoring table to ensure it's up to date
+    const refSql = `
+      SELECT kdkanwil, nmkanwil, kdkppn, nmkppn, kddept, nmdept, nmsatker
+      FROM "${schemaMonev}"."monitoring_kkp_${tahun}"
+      WHERE TRIM(kdsatker) = :kdsatker
+      LIMIT 1
+    `;
+
+    const refData: any = await sequelizeMonev.query(refSql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdsatker: String(kdsatker).trim() },
+    });
+
+    if (!refData || refData.length === 0) {
+      return res.status(404).json({ success: false, message: "Satker reference data not found" });
+    }
+
+    const satkerInfo = refData[0];
+
+    // 2. Check if record exists in monev_kkp_satker
+    const checkSql = `
+      SELECT id FROM "${schemaLaporan}"."monev_kkp_satker"
+      WHERE TRIM(kdsatker) = :kdsatker AND tahun = :tahun
+      LIMIT 1
+    `;
+
+    const existing = await sequelizeMonev.query(checkSql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdsatker: String(kdsatker).trim(), tahun: tahunPad },
+    });
+
+    if (existing && existing.length > 0) {
+      // Update
+      const updateSql = `
+        UPDATE "${schemaLaporan}"."monev_kkp_satker"
+        SET 
+          nomor_pks = :nomor_pks,
+          tanggal_pks = :tanggal_pks,
+          nomor_dispen = :nomor_dispen,
+          tanggal_dispen = :tanggal_dispen,
+          jml_kartu_usul = :jml_kartu_usul,
+          tanggal_ctk_tagihan = :tanggal_ctk_tagihan,
+          tanggal_jth_tempo = :tanggal_jth_tempo,
+          kdkanwil = :kdkanwil,
+          nmkanwil = :nmkanwil,
+          kdkppn = :kdkppn,
+          nmkppn = :nmkppn,
+          kddept = :kddept,
+          nmdept = :nmdept,
+          nmsatker = :nmsatker,
+          updated_at = NOW()
+        WHERE id = :id
+      `;
+
+      await sequelizeMonev.query(updateSql, {
+        type: QueryTypes.UPDATE,
+        replacements: {
+          nomor_pks: nomor_pks || null,
+          tanggal_pks: tanggal_pks || null,
+          nomor_dispen: nomor_dispen || null,
+          tanggal_dispen: tanggal_dispen || null,
+          jml_kartu_usul: jml_kartu_usul || null,
+          tanggal_ctk_tagihan: tanggal_ctk_tagihan || null,
+          tanggal_jth_tempo: tanggal_jth_tempo || null,
+          kdkanwil: satkerInfo.kdkanwil,
+          nmkanwil: satkerInfo.nmkanwil,
+          kdkppn: satkerInfo.kdkppn,
+          nmkppn: satkerInfo.nmkppn,
+          kddept: satkerInfo.kddept,
+          nmdept: satkerInfo.nmdept,
+          nmsatker: satkerInfo.nmsatker,
+          id: (existing[0] as any).id
+        }
+      });
+    } else {
+      // Insert
+      const maxIdSql = `SELECT COALESCE(MAX(id), 0) + 1 as next_id FROM "${schemaLaporan}"."monev_kkp_satker"`;
+      const maxIdResult: any = await sequelizeMonev.query(maxIdSql, { type: QueryTypes.SELECT });
+      const nextId = maxIdResult[0].next_id;
+
+      const insertSql = `
+        INSERT INTO "${schemaLaporan}"."monev_kkp_satker" (
+          id, tahun, kdsatker, nmsatker, kddept, nmdept, kdkanwil, nmkanwil, kdkppn, nmkppn,
+          nomor_pks, tanggal_pks, nomor_dispen, tanggal_dispen, 
+          jml_kartu_usul, tanggal_ctk_tagihan, tanggal_jth_tempo,
+          created_at, updated_at
+        ) VALUES (
+          :id, :tahun, :kdsatker, :nmsatker, :kddept, :nmdept, :kdkanwil, :nmkanwil, :kdkppn, :nmkppn,
+          :nomor_pks, :tanggal_pks, :nomor_dispen, :tanggal_dispen,
+          :jml_kartu_usul, :tanggal_ctk_tagihan, :tanggal_jth_tempo,
+          NOW(), NOW()
+        )
+      `;
+
+      await sequelizeMonev.query(insertSql, {
+        type: QueryTypes.INSERT,
+        replacements: {
+          id: nextId,
+          tahun: tahunPad,
+          kdsatker: String(kdsatker).trim(),
+          nmsatker: satkerInfo.nmsatker,
+          kddept: satkerInfo.kddept,
+          nmdept: satkerInfo.nmdept,
+          kdkanwil: satkerInfo.kdkanwil,
+          nmkanwil: satkerInfo.nmkanwil,
+          kdkppn: satkerInfo.kdkppn,
+          nmkppn: satkerInfo.nmkppn,
+          nomor_pks: nomor_pks || null,
+          tanggal_pks: tanggal_pks || null,
+          nomor_dispen: nomor_dispen || null,
+          tanggal_dispen: tanggal_dispen || null,
+          jml_kartu_usul: jml_kartu_usul || null,
+          tanggal_ctk_tagihan: tanggal_ctk_tagihan || null,
+          tanggal_jth_tempo: tanggal_jth_tempo || null
+        }
+      });
+    }
+
+    return res.status(200).json({ success: true, message: "Data satker berhasil disimpan" });
+  } catch (error: any) {
+    logger.error("Error in saveKkpSatkerDetail:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};

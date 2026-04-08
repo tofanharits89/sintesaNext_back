@@ -13,6 +13,8 @@ import {
   getTransaksiKkp,
   getTagihanKkp,
   getKartuKkp,
+  getKkpSatkerDetail,
+  saveKkpSatkerDetail,
 } from "../controller/kkp.controller.js";
 import { authenticate } from "../../../middleware/auth.js";
 
@@ -31,5 +33,7 @@ router.post("/kirim-laporan", authenticate, kirimLaporan);
 router.post("/kirim-laporan-kanwil", authenticate, kirimLaporanKanwil);
 router.get("/status-laporan", authenticate, getStatusLaporan);
 router.get("/status-laporan-kanwil", authenticate, getStatusLaporanKanwil);
+router.get("/satker-detail", authenticate, getKkpSatkerDetail);
+router.post("/satker-detail", authenticate, saveKkpSatkerDetail);
 
 export default router;
