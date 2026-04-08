@@ -285,9 +285,9 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       return `AND (TRIM(${column}) = :${paramName} OR TRIM(LEADING '0' FROM ${column}) = TRIM(LEADING '0' FROM :${paramName}))`;
     };
 
-    const triwulanFilterMon = triwulan ? `AND a.triwulan = :triwulan` : "";
-    const triwulanFilterRek = triwulan ? `AND b.triwulan = :triwulan` : "";
-    const triwulanFilterTag = triwulan ? `AND t.triwulan = :triwulan` : "";
+    const triwulanFilterMon = triwulan ? `AND a.triwulan <= :triwulan` : "";
+    const triwulanFilterRek = triwulan ? `AND b.triwulan <= :triwulan` : "";
+    const triwulanFilterTag = triwulan ? `AND t.triwulan <= :triwulan` : "";
 
     const kppnFilterMon = filterKppn ? buildFilter("a.kdkppn", "kdkppn") : "";
     const kppnFilterRek = filterKppn ? buildFilter("b.kdkppn", "kdkppn") : "";
@@ -347,7 +347,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           SUM(c.nilai_akun) AS nilai_trans_sp2d
         FROM "${schema}"."transaksi_kkp_${tahun}" c
         WHERE 1=1
-          ${triwulan ? `AND c.triwulan = :triwulan` : ""}
+          ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
         GROUP BY
           TRIM(c.kdsatker)
       ),
@@ -493,7 +493,7 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
 
     const schema = `monev${tahun}`;
 
-    const triwulanFilterMon = triwulan ? `AND a.triwulan = :triwulan` : "";
+    const triwulanFilterMon = triwulan ? `AND a.triwulan <= :triwulan` : "";
     const kanwilFilterMon = filterKanwil
       ? `AND (TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))`
       : "";
@@ -517,7 +517,7 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
           SUM(c.nilai_akun) AS nilai_trans_sp2d
         FROM "${schema}"."transaksi_kkp_${tahun}" c
         WHERE 1=1
-          ${triwulan ? `AND c.triwulan = :triwulan` : ""}
+          ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
         GROUP BY
           TRIM(c.kdsatker)
       ) s ON TRIM(a.kdsatker) = s.kdsatker
@@ -602,7 +602,7 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
 
     const schema = `monev${tahun}`;
 
-    const triwulanFilterMon = triwulan ? `AND a.triwulan = :triwulan` : "";
+    const triwulanFilterMon = triwulan ? `AND a.triwulan <= :triwulan` : "";
     const kanwilFilterMon = filterKanwil
       ? `AND (TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))`
       : "";
@@ -624,7 +624,7 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
           SUM(c.nilai_akun) AS nilai_trans_sp2d
         FROM "${schema}"."transaksi_kkp_${tahun}" c
         WHERE 1=1
-          ${triwulan ? `AND c.triwulan = :triwulan` : ""}
+          ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
         GROUP BY
           TRIM(c.kdsatker)
       ) s ON TRIM(a.kdsatker) = s.kdsatker
@@ -1279,7 +1279,7 @@ export const getTagihanKkp = async (req: Request, res: Response) => {
         nilai_tagihan
       FROM "${schema}"."tagihan_kkp_${tahun}"
       WHERE TRIM(kdsatker) = :kdsatker
-        AND triwulan = :triwulan
+        AND triwulan <= :triwulan
       ORDER BY bulan, no_kartu
     `;
 
@@ -1331,7 +1331,7 @@ export const getTransaksiKkp = async (req: Request, res: Response) => {
         nilai_akun
       FROM "${schema}"."transaksi_kkp_${tahun}"
       WHERE TRIM(kdsatker) = :kdsatker
-        AND triwulan = :triwulan
+        AND triwulan <= :triwulan
       ORDER BY tg_sp2d, no_sp2d, kdakun
     `;
 
