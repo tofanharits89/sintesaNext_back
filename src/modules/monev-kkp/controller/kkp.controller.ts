@@ -14,6 +14,7 @@ export const saveKendala = async (req: Request, res: Response) => {
       kdsatker,
       kdba,
       kategori_kendala,
+      detil_kendala,
       detil_masukan_kendala,
     } = req.body as any;
     const user = (req as any).user;
@@ -84,6 +85,7 @@ export const saveKendala = async (req: Request, res: Response) => {
         SET 
           kdba = :kdba,
           kategori_kendala = :kategori_kendala,
+          detil_kendala = :detil_kendala,
           detil_masukan_kendala = :detil_masukan_kendala,
           updated_at = :updated_at
         WHERE id = :id
@@ -94,6 +96,7 @@ export const saveKendala = async (req: Request, res: Response) => {
         replacements: {
           kdba: kdba || null,
           kategori_kendala,
+          detil_kendala: detil_kendala || null,
           detil_masukan_kendala: detil_masukan_kendala || null,
           updated_at: now,
           id: existingId,
@@ -115,9 +118,9 @@ export const saveKendala = async (req: Request, res: Response) => {
       // Insert new record
       const insertSql = `
         INSERT INTO "${schema}"."monev_kkp_kendala"
-          (id, tahun, triwulan, kdsatker, kdba, kategori_kendala, detil_masukan_kendala, created_at, updated_at)
+          (id, tahun, triwulan, kdsatker, kdba, kategori_kendala, detil_kendala, detil_masukan_kendala, created_at, updated_at)
         VALUES
-          (:id, :tahun, :triwulan, :kdsatker, :kdba, :kategori_kendala, :detil_masukan_kendala, :created_at, :updated_at)
+          (:id, :tahun, :triwulan, :kdsatker, :kdba, :kategori_kendala, :detil_kendala, :detil_masukan_kendala, :created_at, :updated_at)
       `;
 
       await sequelizeMonev.query(insertSql, {
@@ -129,6 +132,7 @@ export const saveKendala = async (req: Request, res: Response) => {
           kdsatker,
           kdba: kdba || null,
           kategori_kendala,
+          detil_kendala: detil_kendala || null,
           detil_masukan_kendala: detil_masukan_kendala || null,
           created_at: now,
           updated_at: now,
@@ -180,6 +184,7 @@ export const getKendala = async (req: Request, res: Response) => {
         kdsatker,
         kdba,
         kategori_kendala,
+        detil_kendala,
         detil_masukan_kendala,
         created_at,
         updated_at
