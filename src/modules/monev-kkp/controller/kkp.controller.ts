@@ -360,7 +360,9 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       kendala_agg AS (
         SELECT
           TRIM(k.kdsatker) as kdsatker,
-          k.kategori_kendala
+          k.kategori_kendala,
+          k.detil_kendala,
+          k.detil_masukan_kendala
         FROM "laporan_2023"."monev_kkp_kendala" k
         WHERE k.tahun = :tahun_kendala
           AND k.triwulan = :triwulan_kendala
@@ -395,7 +397,9 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         COALESCE(r.nilai_gup_kkp, 0) as nilai_gup_kkp,
         COALESCE(s.nilai_trans_sp2d, 0) AS nilai_trans_sp2d,
         COALESCE(tg.nilai_tagihan, 0) AS nilai_tagihan,
-        COALESCE(k.kategori_kendala, '') as kendala
+        COALESCE(k.kategori_kendala, '') as kendala,
+        COALESCE(k.detil_kendala, '') as detil_kendala,
+        COALESCE(k.detil_masukan_kendala, '') as detil_masukan_kendala
       FROM monitoring_agg m
       LEFT JOIN kartu_agg dk ON m.kdsatker = dk.kdsatker
       LEFT JOIN rekap_agg r ON m.kdsatker = r.kdsatker
