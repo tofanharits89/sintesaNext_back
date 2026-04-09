@@ -349,7 +349,10 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       sp2d_agg AS (
         SELECT
           TRIM(c.kdsatker) AS kdsatker,
-          SUM(c.nilai_akun) AS nilai_trans_sp2d
+          SUM(c.nilai_akun) AS nilai_trans_sp2d,
+          STRING_AGG(DISTINCT c.no_sp2d, ', ') AS nomor_sp2d_list,
+          STRING_AGG(DISTINCT TO_CHAR(c.tg_sp2d, 'DD-MM-YYYY'), ', ') AS tanggal_sp2d_list,
+          STRING_AGG(DISTINCT c.nmakun, ', ') AS jenis_belanja_list
         FROM "${schema}"."transaksi_kkp_${tahun}" c
         WHERE 1=1
           ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
@@ -396,16 +399,29 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         m.total_trans,
         COALESCE(r.nilai_gup_kkp, 0) as nilai_gup_kkp,
         COALESCE(s.nilai_trans_sp2d, 0) AS nilai_trans_sp2d,
+        COALESCE(s.nomor_sp2d_list, '') AS nomor_sp2d_list,
+        COALESCE(s.tanggal_sp2d_list, '') AS tanggal_sp2d_list,
+        COALESCE(s.jenis_belanja_list, '') AS jenis_belanja_list,
         COALESCE(tg.nilai_tagihan, 0) AS nilai_tagihan,
         COALESCE(k.kategori_kendala, '') as kendala,
         COALESCE(k.detil_kendala, '') as detil_kendala,
-        COALESCE(k.detil_masukan_kendala, '') as detil_masukan_kendala
+        COALESCE(k.detil_masukan_kendala, '') as detil_masukan_kendala,
+        sat.nomor_pks,
+        sat.tanggal_pks,
+        sat.tanggal_ctk_tagihan,
+        sat.tanggal_jth_tempo,
+        p.no_surat AS nomor_surat_up,
+        p.tg_surat AS tanggal_surat_up
       FROM monitoring_agg m
       LEFT JOIN kartu_agg dk ON m.kdsatker = dk.kdsatker
       LEFT JOIN rekap_agg r ON m.kdsatker = r.kdsatker
       LEFT JOIN sp2d_agg s ON m.kdsatker = s.kdsatker
       LEFT JOIN tagihan_agg tg ON m.kdsatker = tg.kdsatker
       LEFT JOIN kendala_agg k ON m.kdsatker = k.kdsatker
+      LEFT JOIN "laporan_2023"."monev_kkp_satker" sat 
+        ON TRIM(m.kdsatker) = TRIM(sat.kdsatker) AND sat.tahun = :tahun_kendala
+      LEFT JOIN "${schema}"."persetujuan_kkp_${tahun}" p
+        ON TRIM(m.kdsatker) = TRIM(p.kdsatker)
       ORDER BY m.kdkppn, m.kdsatker;
     `;
 
