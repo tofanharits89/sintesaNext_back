@@ -1,8 +1,14 @@
 import { Router } from "express";
-import { getIkuKontrak } from "../controllers/iku-pa.controller.js";
+import {
+  getIkuKontrak,
+  getIkuKontrakSummary,
+  getIkuKontrakHeaderAverages,
+} from "../controllers/iku-pa.controller.js";
 
 const router = Router();
 
+router.get("/kontrak/header-averages", getIkuKontrakHeaderAverages);
+router.get("/kontrak/summary", getIkuKontrakSummary);
 router.get("/kontrak", getIkuKontrak);
 
 export default router;

@@ -12,7 +12,17 @@ import {
 
 // Generate list of all monev schemas from 2014 to 2026
 const monevSchemas = Array.from({ length: 13 }, (_, i) => `monev${2014 + i}`);
-const fullSearchPath = [...monevSchemas, "monev", "tkd", "dbref", "ikpa", "prognosis", "public", "laporan_2023"];
+const fullSearchPath = [
+  ...monevSchemas,
+  "monev",
+  "tkd",
+  "dbref",
+  "ikpa",
+  "iku",
+  "prognosis",
+  "public",
+  "laporan_2023",
+];
 
 // Dedicated Sequelize instance for monev database
 // Contains both 'monev' and 'tkd' schemas
@@ -70,29 +80,24 @@ const sequelizeMonev: Sequelize = new Sequelize(
 export const testConnectionMonev2025 = async (): Promise<boolean> => {
   try {
     const dbName = process.env.MONEV_DB_NAME || "monev";
-    const connectionResult = await testConnection(
-      sequelizeMonev,
-      "monev",
-      dbName
-    );
+    const connectionResult = await testConnection(sequelizeMonev, "monev", dbName);
 
     // Set search path to include monev, tkd, and dbref schemas
     try {
       // Include all schemas: monev (main data), tkd (regional transfer), dbref (references)
       await setPostgresSearchPath(sequelizeMonev, fullSearchPath);
       logger.info(
-        `[Database] monev connection established - available schemas: monev2014-monev2026, monev, tkd, dbref, prognosis, laporan_2023`
+        `[Database] monev connection established - available schemas: monev2014-monev2026, monev, tkd, dbref, prognosis, laporan_2023`,
       );
     } catch (schemaError: any) {
-      logger.error(
-        "❌ Critical: Could not set up search path for schemas:",
-        schemaError.message,
-      );
+      logger.error("❌ Critical: Could not set up search path for schemas:", schemaError.message);
 
       // Try fallback with just monev and public schemas
       try {
         await setPostgresSearchPath(sequelizeMonev, ["monev", "public"]);
-        logger.warn("⚠️  Fallback: Using only monev schema - tkd and dbref data may not be accessible");
+        logger.warn(
+          "⚠️  Fallback: Using only monev schema - tkd and dbref data may not be accessible",
+        );
       } catch (fallbackError: any) {
         logger.error("❌ Even fallback search path failed:", fallbackError.message);
       }

@@ -1,5 +1,16 @@
 import { IkuKontrakModel } from "../../../models/Iku-kontrak.js";
 
+export type IkuKontrakSummaryRow = {
+  kddept: string;
+  nmdept: string;
+  subdit: string;
+  periode: string;
+  kontrak: number;
+  pagu: number;
+  persentase: number;
+  indeks?: number;
+};
+
 export type IkuKontrakQuery = {
   subdit?: string;
   seksi?: string;
