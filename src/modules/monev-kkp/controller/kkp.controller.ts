@@ -40,12 +40,29 @@ export const saveKendala = async (req: Request, res: Response) => {
 
     if (isKppn) {
       const userKppn = String(user.kdkppn || "").trim();
-      // Extract KPPN code from satker code (first 3 digits)
-      const satkerKppn = kdsatker.substring(0, 3);
+      const monSchema = `monev${tahun}`;
+      const monTable = `monitoring_kkp_${tahun}`;
 
-      if (userKppn && userKppn !== satkerKppn) {
+      // Check if satker belongs to this KPPN in monitoring table
+      const checkSatkerKppnSql = `
+        SELECT kdkppn 
+        FROM "${monSchema}"."${monTable}"
+        WHERE TRIM(kdsatker) = :kdsatker
+          AND (TRIM(kdkppn) = :userKppn OR TRIM(LEADING '0' FROM kdkppn) = TRIM(LEADING '0' FROM :userKppn))
+        LIMIT 1
+      `;
+
+      const satkerMatch = await sequelizeMonev.query(checkSatkerKppnSql, {
+        type: QueryTypes.SELECT,
+        replacements: {
+          kdsatker: String(kdsatker).trim(),
+          userKppn: userKppn,
+        },
+      });
+
+      if (userKppn && (!satkerMatch || (satkerMatch as any[]).length === 0)) {
         logger.warn(
-          `[KKP-Kendala] User ${user.username} attempted to save kendala for satker ${kdsatker} which belongs to KPPN ${satkerKppn}, but user is in KPPN ${userKppn}`,
+          `[KKP-Kendala] User ${user.username} (KPPN ${userKppn}) attempted to save kendala for satker ${kdsatker} but satker was not found or belongs to different KPPN in ${monTable}`,
         );
         return res.status(403).json({
           success: false,
@@ -1487,8 +1504,8 @@ export const getKkpSatkerDetail = async (req: Request, res: Response) => {
  */
 export const saveKkpSatkerDetail = async (req: Request, res: Response) => {
   try {
-    const { 
-      tahun = "2026", 
+    const {
+      tahun = "2026",
       kdsatker,
       nomor_pks,
       tanggal_pks,
@@ -1496,8 +1513,9 @@ export const saveKkpSatkerDetail = async (req: Request, res: Response) => {
       tanggal_dispen,
       jml_kartu_usul,
       tanggal_ctk_tagihan,
-      tanggal_jth_tempo
+      tanggal_jth_tempo,
     } = req.body as any;
+    const user = (req as any).user;
 
     if (!kdsatker) {
       return res.status(400).json({ success: false, message: "kdsatker is required" });
@@ -1525,6 +1543,26 @@ export const saveKkpSatkerDetail = async (req: Request, res: Response) => {
     }
 
     const satkerInfo = refData[0];
+
+    // RBAC: Only KPPN users can save details for their KPPN
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppn = userRole === "kppn" || userRole === "3";
+
+    if (isKppn) {
+      const userKppn = String(user.kdkppn || "").trim();
+      const satkerKppn = String(satkerInfo.kdkppn || "").trim();
+
+      const normalize = (val: string) => val.replace(/^0+/, "");
+      if (userKppn && normalize(userKppn) !== normalize(satkerKppn)) {
+        logger.warn(
+          `[KKP-SatkerDetail] User ${user.username} (KPPN ${userKppn}) attempted to save details for satker ${kdsatker} (KPPN ${satkerKppn})`,
+        );
+        return res.status(403).json({
+          success: false,
+          message: "Anda tidak memiliki akses untuk menyimpan data satker ini",
+        });
+      }
+    }
 
     // 2. Check if record exists in monev_kkp_satker
     const checkSql = `
