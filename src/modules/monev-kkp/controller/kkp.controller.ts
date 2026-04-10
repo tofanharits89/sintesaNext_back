@@ -311,7 +311,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(a.kdkppn) as kdkppn,
           MAX(a.nmkppn) as nmkppn,
           MAX(a.kdkanwil) as kdkanwil,
-          MAX(a.nmkanwil) as nmkanwil,
+          MAX(a.nmlokasi) as nmlokasi,
           MAX(a.bank_penerbit) as bank_penerbit,
           MAX(a.jenis_kkp) as jenis_kkp,
           SUM(a.total_transaksi) AS total_trans
@@ -390,7 +390,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         m.kdkppn,
         m.nmkppn,
         m.kdkanwil,
-        m.nmkanwil,
+        m.nmlokasi,
         m.bank_penerbit,
         m.jenis_kkp,
         COALESCE(dk.jumlah_kartu, 0) AS jumlah_kartu,
@@ -467,7 +467,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
  */
 export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
   try {
-    const { tahun = "2026", triwulan, kdkanwil } = req.query as any;
+    const { tahun = "2026", triwulan, kdkanwil, kdkppn } = req.query as any;
     const user = (req as any).user;
 
     // RBAC: Robust role detection
@@ -480,7 +480,7 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
       userRole.includes("kanwil");
 
     let filterKanwil = kdkanwil ? String(kdkanwil).trim() : null;
-    let filterKppn = null;
+    let filterKppn = kdkppn ? String(kdkppn).trim() : null;
 
     // Debug: log user context before RBAC override
     logger.info(
@@ -635,7 +635,7 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
     const sql = `
       SELECT
         a.kdkanwil,
-        MAX(a.nmkanwil) as nmkanwil,
+        MAX(a.nmlokasi) as nmlokasi,
         COUNT(DISTINCT a.kdkppn) as jumlah_kppn,
         COUNT(DISTINCT a.kdsatker) as jumlah_satker_up_kkp,
         COUNT(DISTINCT CASE WHEN s.nilai_trans_sp2d > 0 THEN a.kdsatker END) as jumlah_satker_transaksi,
@@ -1440,8 +1440,8 @@ export const getKkpSatkerDetail = async (req: Request, res: Response) => {
     const schemaLaporan = "laporan_2023";
 
     const sql = `
-      SELECT 
-        m.kddept, m.nmdept, m.kdsatker, m.nmsatker, m.kdkanwil, m.nmkanwil, m.kdkppn, m.nmkppn,
+      SELECT
+        m.kddept, m.nmdept, m.kdsatker, m.nmsatker, m.kdkanwil, m.nmlokasi as nmkanwil, m.kdkppn, m.nmkppn,
         s.nomor_pks, s.tanggal_pks, s.nomor_dispen, s.tanggal_dispen,
         s.jml_kartu_usul, s.tanggal_ctk_tagihan, s.tanggal_jth_tempo,
         b.nmbank AS bank_penerbit,
