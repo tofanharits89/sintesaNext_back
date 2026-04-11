@@ -343,7 +343,11 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       kartu_agg AS (
         SELECT
           TRIM(dk.kdsatker) AS kdsatker,
-          COUNT(DISTINCT dk.no_kartu) AS jumlah_kartu
+          COUNT(DISTINCT dk.no_kartu) AS jumlah_kartu,
+          COUNT(DISTINCT CASE WHEN dk.jns_kkp_belanja = 'Belanja Barang Operasional atau Belanja Modal' THEN dk.no_kartu END) AS jml_kartu_opr,
+          SUM(CASE WHEN dk.jns_kkp_belanja = 'Belanja Barang Operasional atau Belanja Modal' THEN COALESCE(dk.nilai_limit, 0) ELSE 0 END) AS limit_opr,
+          COUNT(DISTINCT CASE WHEN dk.jns_kkp_belanja = 'Perjalanan Dinas' THEN dk.no_kartu END) AS jml_kartu_pd,
+          SUM(CASE WHEN dk.jns_kkp_belanja = 'Perjalanan Dinas' THEN COALESCE(dk.nilai_limit, 0) ELSE 0 END) AS limit_pd
         FROM "${schema}"."data_kartu_kkp_${tahun}" dk
         WHERE dk.tahun = :tahun
         GROUP BY TRIM(dk.kdsatker)
@@ -411,6 +415,10 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         m.bank_penerbit,
         m.jenis_kkp,
         COALESCE(dk.jumlah_kartu, 0) AS jumlah_kartu,
+        COALESCE(dk.jml_kartu_opr, 0) AS jml_kartu_opr,
+        COALESCE(dk.limit_opr, 0) AS limit_opr,
+        COALESCE(dk.jml_kartu_pd, 0) AS jml_kartu_pd,
+        COALESCE(dk.limit_pd, 0) AS limit_pd,
         COALESCE(r.nilai_up_kkp, 0) as nilai_up_kkp,
         ROUND(COALESCE(r.nilai_up_kkp, 0) * 100.0 / NULLIF(COALESCE(r.nilai_total_up, 0), 0), 2) AS porsi_up_kkp_dari_total_up,
         m.total_trans,
