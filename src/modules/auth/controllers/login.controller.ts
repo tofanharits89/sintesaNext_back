@@ -104,24 +104,34 @@ export const login = async (req: Request, res: Response) => {
       try { (user as any).login_attempts = 0; (user as any).locked_until = null; await (user as any).save(); } catch {}
     } catch {}
 
-    // Enforce single session per user
-    await destroyUserSession(user.id);
+    // Check multi-session preference
+    if (!(user as any).allow_multi_session) {
+      // Enforce single session per user
+      await destroyUserSession(user.id);
+    }
 
     const remember = Boolean(rememberMe);
-    const { session, csrfToken } = await createSession(user.id, user.role, remember);
+    const { session, csrfToken } = await createSession(
+      user.id, 
+      user.role, 
+      remember,
+      (user as any).allow_multi_session
+    );
 
     // Disconnect old sockets AFTER new session is created
     // Pass current session ID to exclude it from disconnect
-    try {
-      setTimeout(async () => {
-        try {
-          await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE", session.sid);
-        } catch (e) {
-          logger.warn(`[LOGIN] Socket disconnect failed: ${(e as any)?.message}`);
-        }
-      }, 3000);
-    } catch (e) {
-      logger.warn(`[LOGIN] Socket disconnect scheduling failed: ${(e as any)?.message}`);
+    if (!(user as any).allow_multi_session) {
+      try {
+        setTimeout(async () => {
+          try {
+            await SocketManager.disconnectUserSockets(user.id, "LOGGED_IN_ELSEWHERE", session.sid);
+          } catch (e) {
+            logger.warn(`[LOGIN] Socket disconnect failed: ${(e as any)?.message}`);
+          }
+        }, 3000);
+      } catch (e) {
+        logger.warn(`[LOGIN] Socket disconnect scheduling failed: ${(e as any)?.message}`);
+      }
     }
 
     // Set cookie Max-Age to ABSOLUTE timeout to prevent phantom sessions

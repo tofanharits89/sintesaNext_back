@@ -78,7 +78,7 @@ function recordToSessionAttributes(record: SessionRecord): SessionAttributes {
   };
 }
 
-export async function createSession(userId: string, role: string, rememberMe = false): Promise<{ session: SessionRecord; csrfToken: string }> {
+export async function createSession(userId: string, role: string, rememberMe = false, allowMultiSession = false): Promise<{ session: SessionRecord; csrfToken: string }> {
   const cfg = getSessionConfig(role, rememberMe);
   const absoluteMs = nowMs() + cfg.absoluteTimeout;
 
@@ -123,8 +123,10 @@ export async function createSession(userId: string, role: string, rememberMe = f
       csrfTokenVersion = (existingSession.csrfTokenVersion || 0) + 1;
     }
 
-    // Destroy old session within same transaction
-    await Session.destroy({ where: { userId }, transaction });
+    if (!allowMultiSession) {
+      // Destroy old session within same transaction
+      await Session.destroy({ where: { userId }, transaction });
+    }
 
     const sid = generateSid();
     const record: SessionRecord = {

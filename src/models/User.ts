@@ -32,6 +32,7 @@ interface UserModel extends Model<InferAttributes<UserModel>, InferCreationAttri
   nmkppn?: string | null;
   last_login?: Date | null;
   locked_until?: Date | null;
+  allow_multi_session: CreationOptional<boolean>;
 
   // Timestamps (added by Sequelize automatically)
   createdAt: CreationOptional<Date>;
@@ -115,6 +116,10 @@ const User = sequelize.define<UserModel>(
     locked_until: {
       type: DataTypes.DATE,
       allowNull: true,
+    },
+    allow_multi_session: {
+      type: DataTypes.BOOLEAN,
+      defaultValue: false,
     },
     createdAt: {
       type: DataTypes.DATE,
