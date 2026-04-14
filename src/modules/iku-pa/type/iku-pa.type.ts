@@ -4,6 +4,7 @@ export type IkuKontrakSummaryRow = {
   kddept: string;
   nmdept: string;
   subdit: string;
+  jenbel: string;
   periode: string;
   kontrak: number;
   pagu: number;

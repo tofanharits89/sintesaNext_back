@@ -47,6 +47,7 @@ export const getIkuKontrakSummary = async (req: Request, res: Response) => {
         kddept,
         nmdept,
         subdit,
+        jenbel,
         periode,
         SUM(kontrak)::numeric  AS kontrak,
         SUM(pagu)::numeric     AS pagu,
@@ -56,8 +57,8 @@ export const getIkuKontrakSummary = async (req: Request, res: Response) => {
       FROM iku.iku_kontrak
       WHERE subdit = :subdit
         AND periode IN (:periodes)
-      GROUP BY kddept, nmdept, subdit, periode
-      ORDER BY kddept ASC
+      GROUP BY kddept, nmdept, subdit, jenbel, periode
+      ORDER BY kddept ASC, jenbel ASC
     `;
 
     const rows = await sequelize.query<IkuKontrakSummaryRow>(query, {
@@ -197,6 +198,44 @@ export const getIkuKontrak = async (req: Request, res: Response) => {
     return res.json(response);
   } catch (error: unknown) {
     console.error("[IKU-PA] Error fetching iku_kontrak:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
+/**
+ * Detail per K/L: SELECT * FROM iku.iku_kontrak WHERE kddept AND periode AND jenbel
+ */
+export const getIkuKontrakDetail = async (req: Request, res: Response) => {
+  try {
+    const kddept = (req.query.kddept as string) || "";
+    const periode = (req.query.periode as string) || "";
+    const jenbel = (req.query.jenbel as string) || "";
+
+    if (!kddept || !periode || !jenbel) {
+      return res.status(400).json({ error: "Parameter kddept, periode, dan jenbel wajib diisi." });
+    }
+
+    const query = `
+      SELECT
+        id, kddept, nmdept, kdunit, nmunit,
+        kdsatker, nmsatker, subdit, seksi, jenbel, periode,
+        kontrak::numeric AS kontrak,
+        pagu::numeric    AS pagu
+      FROM iku.iku_kontrak
+      WHERE kddept  = :kddept
+        AND periode = :periode
+        AND jenbel  = :jenbel
+      ORDER BY kdsatker ASC
+    `;
+
+    const rows = await sequelize.query(query, {
+      type: QueryTypes.SELECT,
+      replacements: { kddept, periode, jenbel },
+    });
+
+    return res.json({ result: rows });
+  } catch (error: unknown) {
+    console.error("[IKU-PA] Error in getIkuKontrakDetail:", error);
     return res.status(500).json({ error: "Internal Server Error" });
   }
 };
