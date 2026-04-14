@@ -757,6 +757,40 @@ export const kirimLaporan = async (req: Request, res: Response) => {
     const triwulanChar = String(triwulan).charAt(0);
     const now = new Date();
 
+    // Validate if previous quarter has been sent (only for Q2, Q3, Q4)
+    const triwulanInt = parseInt(triwulanChar);
+    if (triwulanInt > 1) {
+      const prevTriwulan = String(triwulanInt - 1);
+      const checkPrevSql = `
+        SELECT id, sts_kirim_kppn
+        FROM "${schema}"."monev_kkp"
+        WHERE TRIM(kdkppn) = :kdkppn
+          AND tahun = :tahun
+          AND triwulan = :prevTriwulan
+        LIMIT 1
+      `;
+      const prevExisting = await sequelizeMonev.query(checkPrevSql, {
+        type: QueryTypes.SELECT,
+        replacements: {
+          kdkppn: userKppn,
+          tahun: tahunPadded,
+          prevTriwulan: prevTriwulan,
+        },
+      });
+
+      const isPrevSent =
+        prevExisting &&
+        (prevExisting as any[]).length > 0 &&
+        String((prevExisting as any[])[0].sts_kirim_kppn || "").trim() === "1";
+
+      if (!isPrevSent) {
+        return res.status(400).json({
+          success: false,
+          message: `Laporan Triwulan ${prevTriwulan} belum dikirim. Harap kirim Laporan Triwulan ${prevTriwulan} terlebih dahulu.`,
+        });
+      }
+    }
+
     // Check if record already exists
     const checkSql = `
       SELECT id, sts_kirim_kppn, tgkirim_kppn
