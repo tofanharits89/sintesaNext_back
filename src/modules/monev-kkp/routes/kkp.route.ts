@@ -3,20 +3,24 @@ import {
   getKkpKppn,
   getKkpMonitoringKppn,
   getKkpMonitoringKanwil,
-  saveKendala,
-  getKendala,
-  kirimLaporan,
-  kirimLaporanKanwil,
-  getStatusLaporan,
-  getStatusLaporanKanwil,
   getKkpRefKppn,
   getKkpRefKanwil,
   getTransaksiKkp,
   getTagihanKkp,
   getKartuKkp,
+} from "../controller/kkp.monitoring.controller.js";
+import {
+  kirimLaporan,
+  kirimLaporanKanwil,
+  getStatusLaporan,
+  getStatusLaporanKanwil,
+} from "../controller/kkp.submission.controller.js";
+import {
+  saveKendala,
+  getKendala,
   getKkpSatkerDetail,
   saveKkpSatkerDetail,
-} from "../controller/kkp.controller.js";
+} from "../controller/kkp.satker.controller.js";
 import { authenticate } from "../../../middleware/auth.js";
 
 const router = Router();
