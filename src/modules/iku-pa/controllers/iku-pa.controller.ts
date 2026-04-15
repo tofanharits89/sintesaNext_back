@@ -4,6 +4,33 @@ import sequelize from "../../../config/sequelizeMonev.js";
 import IkuKontrak from "../../../models/Iku-kontrak.js";
 import { IkuKontrakQuery, IkuKontrakResponse, IkuKontrakSummaryRow } from "../type/iku-pa.type.js";
 
+// ─── Indeks APBD (capaian_persen = % remaining = (PAD+TKD-Belanja)/(PAD+TKD)*100) ─────
+function hitungIndeksApbd(capaian: number, triwulan: number): number {
+  if (triwulan === 4) {
+    if (capaian <= 2.25) return 5;
+    if (capaian < 2.4) return 4.75;
+    if (capaian < 2.55) return 4.5;
+    if (capaian < 2.7) return 4.25;
+    if (capaian <= 3.3) return 4;
+    if (capaian < 3.6) return 3.75;
+    if (capaian < 3.9) return 3.5;
+    if (capaian < 4.2) return 3.25;
+    if (capaian < 4.5) return 3;
+    return 2.75;
+  } else {
+    if (capaian <= 22.5) return 5;
+    if (capaian < 24.0) return 4.75;
+    if (capaian < 25.5) return 4.5;
+    if (capaian < 27.0) return 4.25;
+    if (capaian <= 33.0) return 4;
+    if (capaian < 36.0) return 3.75;
+    if (capaian < 39.0) return 3.5;
+    if (capaian < 42.0) return 3.25;
+    if (capaian < 45.0) return 3;
+    return 2.75;
+  }
+}
+
 // Mapping triwulan number to periode codes
 const triwulanPeriodeMap: Record<string, string[]> = {
   "1": ["01", "02", "03"],
@@ -236,6 +263,170 @@ export const getIkuKontrakDetail = async (req: Request, res: Response) => {
     return res.json({ result: rows });
   } catch (error: unknown) {
     console.error("[IKU-PA] Error in getIkuKontrakDetail:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
+/**
+ * APBD Map data per kanwil per triwulan.
+ * Query param: triwulan = 1|2|3|4 (default 1)
+ */
+export const getApbdMapData = async (req: Request, res: Response) => {
+  try {
+    const triwulan = Math.min(4, Math.max(1, parseInt((req.query.triwulan as string) || "1") || 1));
+
+    // Cumulative real columns (real1=Q1, real2=Q2, real3=Q3, real4=Q4)
+    const realCols = (max: number) =>
+      Array.from({ length: max }, (_, i) => `COALESCE(real${i + 1}, 0)`).join(" + ");
+
+    const expr = realCols(triwulan);
+
+    const query = `
+      WITH rekap_keuangan AS (
+        SELECT
+          kdkanwil,
+          nmkanwil,
+          SUM(CASE WHEN akun2 = '41' THEN (${expr}) ELSE 0 END)::numeric AS pad,
+          SUM(CASE WHEN akun2 = '42' THEN (${expr}) ELSE 0 END)::numeric AS tkd,
+          SUM(CASE WHEN akun1 = '5'  THEN (${expr}) ELSE 0 END)::numeric AS belanja_daerah
+        FROM iku.apbd2
+        GROUP BY kdkanwil, nmkanwil
+      )
+      SELECT
+        kdkanwil,
+        nmkanwil,
+        pad,
+        tkd,
+        belanja_daerah,
+        ROUND(
+          (((pad + tkd) - belanja_daerah) / NULLIF((pad + tkd), 0)) * 100
+        , 2) AS capaian_persen
+      FROM rekap_keuangan
+      ORDER BY nmkanwil
+    `;
+
+    const rows = await sequelize.query<{
+      kdkanwil: string;
+      nmkanwil: string;
+      pad: number;
+      tkd: number;
+      belanja_daerah: number;
+      capaian_persen: number;
+    }>(query, { type: QueryTypes.SELECT });
+
+    const result = rows.map((r) => ({
+      ...r,
+      indeks: hitungIndeksApbd(Number(r.capaian_persen ?? 0), triwulan),
+    }));
+
+    return res.json({ result, triwulan });
+  } catch (error: unknown) {
+    console.error("[IKU-PA] Error in getApbdMapData:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
+/**
+ * Detail data per pemda untuk satu kanwil — menampilkan real1..real12 per baris.
+ * Query param: kdkanwil (wajib), triwulan = 1|2|3|4 (default 1)
+ */
+export const getApbdDetailByKanwil = async (req: Request, res: Response) => {
+  try {
+    const kdkanwil = (req.query.kdkanwil as string)?.trim();
+    if (!kdkanwil) {
+      return res.status(400).json({ error: "Parameter kdkanwil wajib diisi." });
+    }
+
+    const triwulan = Math.min(4, Math.max(1, parseInt((req.query.triwulan as string) || "1") || 1));
+    const maxMonth = triwulan * 3; // Tw1→3, Tw2→6, Tw3→9, Tw4→12
+
+    const query = `
+      SELECT
+        kdpemda,
+        nmpemda,
+        akun1,
+        nmakun1,
+        akun2,
+        nmakun2,
+        SUM(pagu)::numeric                  AS pagu,
+        SUM(COALESCE(real1,  0))::numeric   AS real1,
+        SUM(COALESCE(real2,  0))::numeric   AS real2,
+        SUM(COALESCE(real3,  0))::numeric   AS real3,
+        SUM(COALESCE(real4,  0))::numeric   AS real4,
+        SUM(COALESCE(real5,  0))::numeric   AS real5,
+        SUM(COALESCE(real6,  0))::numeric   AS real6,
+        SUM(COALESCE(real7,  0))::numeric   AS real7,
+        SUM(COALESCE(real8,  0))::numeric   AS real8,
+        SUM(COALESCE(real9,  0))::numeric   AS real9,
+        SUM(COALESCE(real10, 0))::numeric   AS real10,
+        SUM(COALESCE(real11, 0))::numeric   AS real11,
+        SUM(COALESCE(real12, 0))::numeric   AS real12
+      FROM iku.apbd2
+      WHERE TRIM(kdkanwil) = TRIM(:kdkanwil)
+      GROUP BY kdpemda, nmpemda, akun1, nmakun1, akun2, nmakun2
+      ORDER BY nmpemda, akun1, akun2
+    `;
+
+    type RawRow = {
+      kdpemda: string;
+      nmpemda: string;
+      akun1: string;
+      nmakun1: string;
+      akun2: string;
+      nmakun2: string;
+      pagu: number;
+      real1: number;
+      real2: number;
+      real3: number;
+      real4: number;
+      real5: number;
+      real6: number;
+      real7: number;
+      real8: number;
+      real9: number;
+      real10: number;
+      real11: number;
+      real12: number;
+    };
+
+    const rows = await sequelize.query<RawRow>(query, {
+      type: QueryTypes.SELECT,
+      replacements: { kdkanwil },
+    });
+
+    const result = rows.map((r) => {
+      let realisasi = 0;
+      for (let i = 1; i <= maxMonth; i++) {
+        realisasi += Number((r as Record<string, unknown>)[`real${i}`] ?? 0);
+      }
+      return {
+        kdpemda: r.kdpemda,
+        nmpemda: r.nmpemda,
+        akun1: r.akun1,
+        nmakun1: r.nmakun1,
+        akun2: r.akun2,
+        nmakun2: r.nmakun2,
+        pagu: Number(r.pagu),
+        real1: Number(r.real1),
+        real2: Number(r.real2),
+        real3: Number(r.real3),
+        real4: Number(r.real4),
+        real5: Number(r.real5),
+        real6: Number(r.real6),
+        real7: Number(r.real7),
+        real8: Number(r.real8),
+        real9: Number(r.real9),
+        real10: Number(r.real10),
+        real11: Number(r.real11),
+        real12: Number(r.real12),
+        realisasi,
+        persen: Number(r.pagu) > 0 ? Math.round((realisasi / Number(r.pagu)) * 10000) / 100 : 0,
+      };
+    });
+
+    return res.json({ result, kdkanwil, triwulan, maxMonth });
+  } catch (error: unknown) {
+    console.error("[IKU-PA] Error in getApbdDetailByKanwil:", error);
     return res.status(500).json({ error: "Internal Server Error" });
   }
 };
