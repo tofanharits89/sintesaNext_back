@@ -718,7 +718,6 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
 
     const replacements: any = { triwulan, tahun_status: String(tahun).padStart(4, "0") };
     if (filterKanwil) replacements.kdkanwil = filterKanwil;
-    if (filterKppn) replacements.kdkppn = filterKppn;
 
     const data = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
