@@ -10,6 +10,7 @@ import {
   getStatusLaporan,
   getStatusLaporanKanwil,
   getKkpRefKppn,
+  getKkpRefKanwil,
   getTransaksiKkp,
   getTagihanKkp,
   getKartuKkp,
@@ -23,6 +24,7 @@ const router = Router();
 router.get("/kppn", authenticate, getKkpKppn);
 router.get("/kanwil/monitoring-kppn", authenticate, getKkpMonitoringKppn);
 router.get("/kanwil/ref-kppn", authenticate, getKkpRefKppn);
+router.get("/kanwil/ref-kanwil", authenticate, getKkpRefKanwil);
 router.get("/transaksi-kkp", authenticate, getTransaksiKkp);
 router.get("/tagihan-kkp", authenticate, getTagihanKkp);
 router.get("/kartu-kkp", authenticate, getKartuKkp);

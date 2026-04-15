@@ -1299,8 +1299,13 @@ export const getKkpRefKppn = async (req: Request, res: Response): Promise<Respon
       userRole === "2" ||
       userRole.includes("kanwil");
 
+    const { kdkanwil } = req.query as any;
     const effectiveKdkppn = isKppnUser ? String(user.kdkppn || "").trim() : "";
-    const effectiveKdkanwil = isKanwilUser ? String(user.kdkanwil || "").trim() : "";
+    const effectiveKdkanwil = isKanwilUser
+      ? String(user.kdkanwil || "").trim()
+      : kdkanwil && kdkanwil !== "all"
+        ? String(kdkanwil).trim()
+        : "";
 
     if (isKppnUser && !effectiveKdkppn) {
       return res.status(403).json({
@@ -1353,6 +1358,56 @@ export const getKkpRefKppn = async (req: Request, res: Response): Promise<Respon
       success: false,
       message: error.message || "Internal Server Error",
     });
+  }
+};
+
+/**
+ * Get KKP Kanwil reference list
+ */
+export const getKkpRefKanwil = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const user = (req as any).user || {};
+    const { tahun } = req.query as any;
+    const selectedYear = tahun || "2026";
+    const userRole = String(user.role || "").toLowerCase();
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    const effectiveKdkanwil = isKanwilUser ? String(user.kdkanwil || "").trim() : "";
+
+    const whereParts: string[] = [`TRIM(a.kdkanwil) <> ''`];
+    const replacements: Record<string, any> = {};
+
+    if (effectiveKdkanwil) {
+      whereParts.push("TRIM(a.kdkanwil) = :kdkanwil");
+      replacements.kdkanwil = effectiveKdkanwil;
+    }
+
+    const whereSql = `WHERE ${whereParts.join(" AND ")}`;
+
+    const sql = `
+      SELECT DISTINCT
+        TRIM(a.kdkanwil) AS kdkanwil,
+        TRIM(a.nmlokasi) AS nmlokasi
+      FROM monitoring_kkp_${selectedYear} a
+      ${whereSql}
+      ORDER BY TRIM(a.kdkanwil)
+    `;
+
+    const rows = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching KKP Kanwil reference: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
