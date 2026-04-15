@@ -331,7 +331,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(a.nmlokasi) as nmlokasi,
           MAX(a.bank_penerbit) as bank_penerbit,
           MAX(a.jenis_kkp) as jenis_kkp,
-          SUM(a.total_transaksi) AS total_trans
+          SUM(COALESCE(a.total_transaksi, 0)) AS total_trans
         FROM "${schema}"."monitoring_kkp_${tahun}" a
         WHERE 1=1
         ${triwulanFilterMon}
@@ -384,12 +384,13 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       kendala_agg AS (
         SELECT
           TRIM(k.kdsatker) as kdsatker,
-          k.kategori_kendala,
-          k.detil_kendala,
-          k.detil_masukan_kendala
+          MAX(k.kategori_kendala) as kategori_kendala,
+          MAX(k.detil_kendala) as detil_kendala,
+          MAX(k.detil_masukan_kendala) as detil_masukan_kendala
         FROM "laporan_2023"."monev_kkp_kendala" k
         WHERE k.tahun = :tahun_kendala
           AND k.triwulan = :triwulan_kendala
+        GROUP BY TRIM(k.kdsatker)
       ),
 
       tagihan_agg AS (
@@ -402,6 +403,15 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         ${kppnFilterTag}
         ${kanwilFilterTag}
         GROUP BY TRIM(t.kdsatker)
+      ),
+
+      persetujuan_agg AS (
+        SELECT
+          TRIM(p.kdsatker) as kdsatker,
+          MAX(p.no_surat) as no_surat,
+          MAX(p.tg_surat) as tg_surat
+        FROM "${schema}"."persetujuan_kkp_${tahun}" p
+        GROUP BY TRIM(p.kdsatker)
       )
 
       SELECT
@@ -445,8 +455,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       LEFT JOIN kendala_agg k ON m.kdsatker = k.kdsatker
       LEFT JOIN "laporan_2023"."monev_kkp_satker" sat 
         ON TRIM(m.kdsatker) = TRIM(sat.kdsatker) AND sat.tahun = :tahun_kendala
-      LEFT JOIN "${schema}"."persetujuan_kkp_${tahun}" p
-        ON TRIM(m.kdsatker) = TRIM(p.kdsatker)
+      LEFT JOIN persetujuan_agg p ON m.kdsatker = p.kdsatker
       ORDER BY m.kdkppn, m.kdsatker;
     `;
 
@@ -552,6 +561,29 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
       : "";
 
     const sql = `
+      WITH monitoring_agg AS (
+        SELECT
+          TRIM(a.kdsatker) as kdsatker,
+          TRIM(a.kdkppn) as kdkppn,
+          MAX(a.nmkppn) as nmkppn,
+          MAX(a.kdkanwil) as kdkanwil
+        FROM "${schema}"."monitoring_kkp_${tahun}" a
+        WHERE 1=1
+        ${triwulanFilterMon}
+        ${kanwilFilterMon}
+        ${kppnFilterMon}
+        GROUP BY TRIM(a.kdkppn), TRIM(a.kdsatker)
+      ),
+      sp2d_agg AS (
+        SELECT
+          TRIM(c.kdsatker) AS kdsatker,
+          TRIM(c.kdkppn) AS kdkppn,
+          SUM(c.nilai_akun) AS nilai_trans_sp2d
+        FROM "${schema}"."transaksi_kkp_${tahun}" c
+        WHERE 1=1
+          ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
+        GROUP BY TRIM(c.kdkppn), TRIM(c.kdsatker)
+      )
       SELECT
         a.kdkppn,
         MAX(a.nmkppn) as nmkppn,
@@ -560,29 +592,14 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
         SUM(COALESCE(s.nilai_trans_sp2d, 0)) as nilai_transaksi,
         MAX(mk.sts_kirim_kppn) as sts_kirim_kppn,
         MAX(mk.tgkirim_kppn) as tgkirim_kppn
-      FROM "${schema}"."monitoring_kkp_${tahun}" a
-      LEFT JOIN (
-        SELECT
-          TRIM(c.kdsatker) AS kdsatker,
-          SUM(c.nilai_akun) AS nilai_trans_sp2d
-        FROM "${schema}"."transaksi_kkp_${tahun}" c
-        WHERE 1=1
-          ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
-        GROUP BY
-          TRIM(c.kdsatker)
-      ) s ON TRIM(a.kdsatker) = s.kdsatker
+      FROM monitoring_agg a
+      LEFT JOIN sp2d_agg s ON a.kdsatker = s.kdsatker AND a.kdkppn = s.kdkppn
       LEFT JOIN "laporan_2023"."monev_kkp" mk
         ON TRIM(mk.kdkppn) = TRIM(a.kdkppn)
         AND mk.tahun = :tahun_status
         ${triwulan ? `AND mk.triwulan = :triwulan` : ""}
-      WHERE 1=1
-      ${triwulanFilterMon}
-      ${kanwilFilterMon}
-      ${kppnFilterMon}
-      GROUP BY
-        a.kdkppn
-      ORDER BY
-        a.kdkppn;
+      GROUP BY a.kdkppn
+      ORDER BY a.kdkppn;
     `;
 
     const replacements: any = { triwulan, tahun_status: String(tahun).padStart(4, "0") };
@@ -658,6 +675,28 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
       : "";
 
     const sql = `
+      WITH monitoring_agg AS (
+        SELECT
+          TRIM(a.kdsatker) as kdsatker,
+          TRIM(a.kdkanwil) as kdkanwil,
+          MAX(a.nmlokasi) as nmlokasi,
+          MAX(a.kdkppn) as kdkppn
+        FROM "${schema}"."monitoring_kkp_${tahun}" a
+        WHERE 1=1
+        ${triwulanFilterMon}
+        ${kanwilFilterMon}
+        GROUP BY TRIM(a.kdkanwil), TRIM(a.kdsatker)
+      ),
+      sp2d_agg AS (
+        SELECT
+          TRIM(c.kdsatker) AS kdsatker,
+          TRIM(c.kdkanwil) AS kdkanwil,
+          SUM(c.nilai_akun) AS nilai_trans_sp2d
+        FROM "${schema}"."transaksi_kkp_${tahun}" c
+        WHERE 1=1
+          ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
+        GROUP BY TRIM(c.kdkanwil), TRIM(c.kdsatker)
+      )
       SELECT
         a.kdkanwil,
         MAX(a.nmlokasi) as nmlokasi,
@@ -667,32 +706,19 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
         SUM(COALESCE(s.nilai_trans_sp2d, 0)) as nilai_transaksi,
         MAX(mk.sts_kirim_kanwil) as sts_kirim_kanwil,
         MAX(mk.tgkirim_kanwil) as tgkirim_kanwil
-      FROM "${schema}"."monitoring_kkp_${tahun}" a
-      LEFT JOIN (
-        SELECT
-          TRIM(c.kdsatker) AS kdsatker,
-          SUM(c.nilai_akun) AS nilai_trans_sp2d
-        FROM "${schema}"."transaksi_kkp_${tahun}" c
-        WHERE 1=1
-          ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
-        GROUP BY
-          TRIM(c.kdsatker)
-      ) s ON TRIM(a.kdsatker) = s.kdsatker
+      FROM monitoring_agg a
+      LEFT JOIN sp2d_agg s ON a.kdsatker = s.kdsatker AND a.kdkanwil = s.kdkanwil
       LEFT JOIN "laporan_2023"."monev_kkp" mk
         ON TRIM(mk.kdkanwil) = TRIM(a.kdkanwil)
         AND mk.tahun = :tahun_status
         ${triwulan ? `AND mk.triwulan = :triwulan` : ""}
-      WHERE 1=1
-      ${triwulanFilterMon}
-      ${kanwilFilterMon}
-      GROUP BY
-        a.kdkanwil
-      ORDER BY
-        a.kdkanwil;
+      GROUP BY a.kdkanwil
+      ORDER BY a.kdkanwil;
     `;
 
     const replacements: any = { triwulan, tahun_status: String(tahun).padStart(4, "0") };
     if (filterKanwil) replacements.kdkanwil = filterKanwil;
+    if (filterKppn) replacements.kdkppn = filterKppn;
 
     const data = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
