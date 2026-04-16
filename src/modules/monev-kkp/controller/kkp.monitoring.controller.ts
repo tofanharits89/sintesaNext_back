@@ -79,32 +79,77 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     const kppnFilterMon = filterKppn ? buildFilter("a.kdkppn", "kdkppn") : "";
     const kppnFilterRek = filterKppn ? buildFilter("b.kdkppn", "kdkppn") : "";
     const kppnFilterTag = filterKppn ? buildFilter("t.kdkppn", "kdkppn") : "";
+    const kppnFilterPer = filterKppn ? buildFilter("p.kdkppn", "kdkppn") : "";
 
     const kanwilFilterMon = filterKanwil ? buildFilter("a.kdkanwil", "kdkanwil") : "";
     const kanwilFilterRek = filterKanwil ? buildFilter("b.kdkanwil", "kdkanwil") : "";
     const kanwilFilterTag = filterKanwil ? buildFilter("t.kdkanwil", "kdkanwil") : "";
+    const kanwilFilterPer = filterKanwil ? buildFilter("p.kdkanwil", "kdkanwil") : "";
 
     const sql = `
-      WITH monitoring_agg AS (
+      WITH satker_universe AS (
+        -- Combine all possible satkers with their available metadata from all sources
+        SELECT 
+          TRIM(kdsatker) as kdsatker,
+          MAX(kddept) as kddept,
+          MAX(nmsatker) as nmsatker,
+          MAX(kdkppn) as kdkppn,
+          MAX(nmkppn) as nmkppn,
+          MAX(kdkanwil) as kdkanwil,
+          MAX(nmlokasi) as nmlokasi
+        FROM (
+          -- Part 1: From Monitoring table
+          SELECT TRIM(kdsatker) as kdsatker, kddept, nmsatker, kdkppn, nmkppn, kdkanwil, nmlokasi FROM "${schema}"."monitoring_kkp_${tahun}" a
+          WHERE 1=1 ${kppnFilterMon} ${kanwilFilterMon} ${triwulanFilterMon}
+          
+          UNION ALL
+          
+          -- Part 2: From Rekap table (for satkers that haven't transacted yet but have UP KKP)
+          SELECT TRIM(kdsatker) as kdsatker, kddept, nmsatker, kdkppn, nmkppn, kdkanwil, nmkanwil as nmlokasi FROM "${schema}"."rekap_kkp_${tahun}" b
+          WHERE 1=1 ${kppnFilterRek} ${kanwilFilterRek} ${triwulanFilterRek}
+          
+          UNION ALL
+          
+          -- Part 3: From Persetujuan table (fallback via monev_kkp_satker metadata)
+          SELECT TRIM(p.kdsatker) as kdsatker, s.kddept, s.nmsatker, s.kdkppn, s.nmkppn, s.kdkanwil, s.nmkanwil as nmlokasi FROM "${schema}"."persetujuan_kkp_${tahun}" p
+          JOIN "laporan_2023"."monev_kkp_satker" s ON TRIM(p.kdsatker) = TRIM(s.kdsatker) AND s.tahun = :tahun_kendala
+          WHERE 1=1
+          ${filterKppn ? `AND (TRIM(s.kdkppn) = :kdkppn OR TRIM(LEADING '0' FROM s.kdkppn) = TRIM(LEADING '0' FROM :kdkppn))` : ""}
+          ${filterKanwil ? `AND (TRIM(s.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM s.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))` : ""}
+        ) AS metadata_sources
+        GROUP BY TRIM(kdsatker)
+      ),
+      
+      monitoring_agg AS (
         SELECT
           TRIM(a.kdsatker) as kdsatker,
-          MAX(a.kddept) as kddept,
-          MAX(a.nmsatker) as nmsatker,
-          MAX(a.kdkppn) as kdkppn,
-          MAX(a.nmkppn) as nmkppn,
-          MAX(a.kdkanwil) as kdkanwil,
-          MAX(a.nmlokasi) as nmlokasi,
+          SUM(COALESCE(a.total_transaksi, 0)) AS total_trans,
           MAX(a.bank_penerbit) as bank_penerbit,
-          MAX(a.jenis_kkp) as jenis_kkp,
-          SUM(COALESCE(a.total_transaksi, 0)) AS total_trans
+          MAX(a.jenis_kkp) as jenis_kkp
         FROM "${schema}"."monitoring_kkp_${tahun}" a
         WHERE 1=1
         ${triwulanFilterMon}
         ${kppnFilterMon}
         ${kanwilFilterMon}
-        GROUP BY
-          TRIM(a.kdsatker)
+        GROUP BY TRIM(a.kdsatker)
       ),
+
+      monitoring_final AS (
+        SELECT 
+          u.kdsatker,
+          u.kddept,
+          u.nmsatker,
+          u.kdkppn,
+          u.nmkppn,
+          u.kdkanwil,
+          u.nmlokasi,
+          m.bank_penerbit,
+          m.jenis_kkp,
+          COALESCE(m.total_trans, 0) as total_trans
+        FROM satker_universe u
+        LEFT JOIN monitoring_agg m ON u.kdsatker = m.kdsatker
+      ),
+
       kartu_agg AS (
         SELECT
           TRIM(dk.kdsatker) AS kdsatker,
@@ -177,6 +222,14 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(p.tg_surat) as tg_surat
         FROM "${schema}"."persetujuan_kkp_${tahun}" p
         GROUP BY TRIM(p.kdsatker)
+      ),
+
+      bank_agg AS (
+        SELECT
+          TRIM(b.kdsatker) as kdsatker,
+          MAX(b.nmbank) as bank_penerbit
+        FROM "${schema}"."monitoring_bank_kkp_${tahun}" b
+        GROUP BY TRIM(b.kdsatker)
       )
 
       SELECT
@@ -187,7 +240,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         m.nmkppn,
         m.kdkanwil,
         m.nmlokasi,
-        m.bank_penerbit,
+        COALESCE(b.bank_penerbit, m.bank_penerbit) as bank_penerbit,
         m.jenis_kkp,
         COALESCE(dk.jumlah_kartu, 0) AS jumlah_kartu,
         COALESCE(dk.jml_kartu_opr, 0) AS jml_kartu_opr,
@@ -212,7 +265,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         sat.tanggal_jth_tempo,
         p.no_surat AS nomor_surat_up,
         p.tg_surat AS tanggal_surat_up
-      FROM monitoring_agg m
+      FROM monitoring_final m
       LEFT JOIN kartu_agg dk ON m.kdsatker = dk.kdsatker
       LEFT JOIN rekap_agg r ON m.kdsatker = r.kdsatker
       LEFT JOIN sp2d_agg s ON m.kdsatker = s.kdsatker
@@ -221,6 +274,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       LEFT JOIN "laporan_2023"."monev_kkp_satker" sat 
         ON TRIM(m.kdsatker) = TRIM(sat.kdsatker) AND sat.tahun = :tahun_kendala
       LEFT JOIN persetujuan_agg p ON m.kdsatker = p.kdsatker
+      LEFT JOIN bank_agg b ON m.kdsatker = b.kdsatker
+      WHERE COALESCE(r.nilai_up_kkp, 0) > 0
       ORDER BY m.kdkppn, m.kdsatker;
     `;
 
@@ -766,12 +821,13 @@ export const getKartuKkp = async (req: Request, res: Response) => {
         a.kddept, a.nmdept,
         a.kdsatker, a.nmsatker,
         a.no_kartu,
-        b.bank_penerbit,
+        COALESCE(b.nmbank, m.bank_penerbit) as bank_penerbit,
         a.jns_kkp_belanja,
         a.jns_kkp_prinsipal,
         a.nilai_limit
       FROM "${schema}"."data_kartu_kkp_${tahun}" a
-      INNER JOIN "${schema}"."monitoring_kkp_${tahun}" b ON a.no_kartu = b.nomor_kartu
+      LEFT JOIN "${schema}"."monitoring_kkp_${tahun}" m ON a.no_kartu = m.nomor_kartu
+      LEFT JOIN "${schema}"."monitoring_bank_kkp_${tahun}" b ON TRIM(a.kdsatker) = TRIM(b.kdsatker)
       WHERE TRIM(a.kdsatker) = :kdsatker
         AND a.tahun = :tahun
       ORDER BY a.no_kartu

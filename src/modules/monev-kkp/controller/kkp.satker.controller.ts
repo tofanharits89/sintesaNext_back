@@ -256,23 +256,35 @@ export const getKkpSatkerDetail = async (req: Request, res: Response) => {
     const schemaLaporan = "laporan_2023";
 
     const sql = `
+      WITH satker_base AS (
+        -- Get metadata from any available source for this specific satker
+        SELECT 
+          kdsatker, kddept, nmdept, nmsatker, kdkanwil, nmlokasi, kdkppn, nmkppn
+        FROM (
+          SELECT TRIM(kdsatker) as kdsatker, kddept, nmdept, nmsatker, kdkanwil, nmlokasi, kdkppn, nmkppn FROM "${schemaMonev}"."monitoring_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+          UNION ALL
+          SELECT TRIM(kdsatker) as kdsatker, kddept, nmdept, nmsatker, kdkanwil, nmkanwil as nmlokasi, kdkppn, nmkppn FROM "${schemaMonev}"."rekap_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+          UNION ALL
+          SELECT TRIM(kdsatker) as kdsatker, kddept, nmdept, nmsatker, kdkanwil, nmkanwil as nmlokasi, kdkppn, nmkppn FROM "${schemaLaporan}"."monev_kkp_satker" WHERE TRIM(kdsatker) = :kdsatker AND tahun = :tahun_pad
+        ) AS sources
+        LIMIT 1
+      )
       SELECT
-        m.kddept, m.nmdept, m.kdsatker, m.nmsatker, m.kdkanwil, m.nmlokasi as nmkanwil, m.kdkppn, m.nmkppn,
+        sb.kddept, sb.nmdept, sb.kdsatker, sb.nmsatker, sb.kdkanwil, sb.nmlokasi as nmkanwil, sb.kdkppn, sb.nmkppn,
         s.nomor_pks, s.tanggal_pks, s.nomor_dispen, s.tanggal_dispen,
         s.jml_kartu_usul, s.tanggal_ctk_tagihan, s.tanggal_jth_tempo,
         b.nmbank AS bank_penerbit,
         p.no_surat AS nomor_surat_up, p.tg_surat AS tanggal_surat_up,
         r.nilai_total_up, r.nilai_up_kkp
-      FROM "${schemaMonev}"."monitoring_kkp_${tahun}" m
+      FROM satker_base sb
       LEFT JOIN "${schemaLaporan}"."monev_kkp_satker" s 
-        ON TRIM(m.kdsatker) = TRIM(s.kdsatker) AND s.tahun = :tahun_pad
+        ON TRIM(sb.kdsatker) = TRIM(s.kdsatker) AND s.tahun = :tahun_pad
       LEFT JOIN "${schemaMonev}"."monitoring_bank_kkp_${tahun}" b
-        ON TRIM(m.kdsatker) = TRIM(b.kdsatker)
+        ON TRIM(sb.kdsatker) = TRIM(b.kdsatker)
       LEFT JOIN "${schemaMonev}"."persetujuan_kkp_${tahun}" p
-        ON TRIM(m.kdsatker) = TRIM(p.kdsatker)
+        ON TRIM(sb.kdsatker) = TRIM(p.kdsatker)
       LEFT JOIN "${schemaMonev}"."rekap_kkp_${tahun}" r
-        ON TRIM(m.kdsatker) = TRIM(r.kdsatker)
-      WHERE TRIM(m.kdsatker) = :kdsatker
+        ON TRIM(sb.kdsatker) = TRIM(r.kdsatker)
       LIMIT 1
     `;
 
@@ -324,17 +336,25 @@ export const saveKkpSatkerDetail = async (req: Request, res: Response) => {
     const schemaLaporan = "laporan_2023";
     const tahunPad = String(tahun).padStart(4, "0");
 
-    // 1. Fetch reference info from monitoring table to ensure it's up to date
+    // 1. Fetch reference info from multiple possible sources to ensure it's found even if not in monitoring
     const refSql = `
       SELECT kdkanwil, nmkanwil, kdkppn, nmkppn, kddept, nmdept, nmsatker
-      FROM "${schemaMonev}"."monitoring_kkp_${tahun}"
-      WHERE TRIM(kdsatker) = :kdsatker
+      FROM (
+        SELECT kdkanwil, nmkanwil, kdkppn, nmkppn, kddept, nmdept, nmsatker FROM "${schemaMonev}"."monitoring_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+        UNION ALL
+        SELECT kdkanwil, nmkanwil as nmkanwil, kdkppn, nmkppn, kddept, nmdept, nmsatker FROM "${schemaMonev}"."rekap_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+        UNION ALL
+        SELECT kdkanwil, nmkanwil as nmkanwil, kdkppn, nmkppn, kddept, nmdept, nmsatker FROM "${schemaLaporan}"."monev_kkp_satker" WHERE TRIM(kdsatker) = :kdsatker AND tahun = :tahun_pad
+      ) AS sources
       LIMIT 1
     `;
 
     const refData: any = await sequelizeMonev.query(refSql, {
       type: QueryTypes.SELECT,
-      replacements: { kdsatker: String(kdsatker).trim() },
+      replacements: { 
+        kdsatker: String(kdsatker).trim(),
+        tahun_pad: tahunPad
+      },
     });
 
     if (!refData || refData.length === 0) {
