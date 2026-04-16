@@ -513,6 +513,8 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
 export const getKkpRefKppn = async (req: Request, res: Response): Promise<Response> => {
   try {
     const user = (req as any).user || {};
+    const { kdkanwil, tahun = "2026" } = req.query as any;
+    
     const userRole = String(user.role || "").toLowerCase();
     const isKppnUser = userRole === "kppn" || userRole === "3";
     const isKanwilUser =
@@ -521,13 +523,16 @@ export const getKkpRefKppn = async (req: Request, res: Response): Promise<Respon
       userRole === "2" ||
       userRole.includes("kanwil");
 
-    const { kdkanwil } = req.query as any;
     const effectiveKdkppn = isKppnUser ? String(user.kdkppn || "").trim() : "";
     const effectiveKdkanwil = isKanwilUser
       ? String(user.kdkanwil || "").trim()
       : kdkanwil && kdkanwil !== "all"
         ? String(kdkanwil).trim()
         : "";
+
+    logger.info(
+      `[KKP-RefKPPN] User=${user.username}, Role=${userRole}, isKanwil=${isKanwilUser}, isKppn=${isKppnUser}, effectiveKdkanwil=${effectiveKdkanwil}, effectiveKdkppn=${effectiveKdkppn}`,
+    );
 
     if (isKppnUser && !effectiveKdkppn) {
       return res.status(403).json({
@@ -544,24 +549,26 @@ export const getKkpRefKppn = async (req: Request, res: Response): Promise<Respon
     }
 
     const whereParts: string[] = [`TRIM(a.kdkppn) <> ''`];
-    const replacements: Record<string, any> = {};
+    const replacements: Record<string, any> = { tahun };
 
     if (effectiveKdkppn) {
-      whereParts.push("TRIM(a.kdkppn) = :kdkppn");
+      whereParts.push("(TRIM(a.kdkppn) = :kdkppn OR TRIM(LEADING '0' FROM a.kdkppn) = TRIM(LEADING '0' FROM :kdkppn))");
       replacements.kdkppn = effectiveKdkppn;
     }
+    
     if (effectiveKdkanwil) {
-      whereParts.push("TRIM(a.kdkanwil) = :kdkanwil");
+      whereParts.push("(TRIM(a.kdkanwil) = :kdkanwil OR TRIM(LEADING '0' FROM a.kdkanwil) = TRIM(LEADING '0' FROM :kdkanwil))");
       replacements.kdkanwil = effectiveKdkanwil;
     }
 
     const whereSql = `WHERE ${whereParts.join(" AND ")}`;
 
+    const schema = `monev${tahun}`;
     const sql = `
       SELECT DISTINCT
         TRIM(a.kdkppn) AS kdkppn,
         TRIM(a.nmkppn) AS nmkppn
-      FROM dbref.t_kppn_2024 a
+      FROM "${schema}"."monitoring_kkp_${tahun}" a
       ${whereSql}
       ORDER BY TRIM(a.kdkppn)
     `;
@@ -570,6 +577,8 @@ export const getKkpRefKppn = async (req: Request, res: Response): Promise<Respon
       type: QueryTypes.SELECT,
       replacements,
     });
+
+    logger.info(`[KKP-RefKPPN] Returning ${rows.length} KPPNs for kdkanwil=${effectiveKdkanwil}`);
 
     return res.json({ success: true, data: rows });
   } catch (error: any) {
