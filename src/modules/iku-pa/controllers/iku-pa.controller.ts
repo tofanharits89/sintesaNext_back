@@ -275,11 +275,12 @@ export const getApbdMapData = async (req: Request, res: Response) => {
   try {
     const triwulan = Math.min(4, Math.max(1, parseInt((req.query.triwulan as string) || "1") || 1));
 
-    // Cumulative real columns (real1=Q1, real2=Q2, real3=Q3, real4=Q4)
+    // Cumulative real columns: real1=Jan, real2=Feb, ..., real12=Des
+    // Tw1 = real1..real3, Tw2 = real1..real6, Tw3 = real1..real9, Tw4 = real1..real12
     const realCols = (max: number) =>
       Array.from({ length: max }, (_, i) => `COALESCE(real${i + 1}, 0)`).join(" + ");
 
-    const expr = realCols(triwulan);
+    const expr = realCols(triwulan * 3);
 
     const query = `
       WITH rekap_keuangan AS (
