@@ -204,19 +204,23 @@ export const getStatusLaporan = async (req: Request, res: Response) => {
     const sql = `
       SELECT sts_kirim_kppn, tgkirim_kppn
       FROM "${schema}"."monev_kkp"
-      WHERE TRIM(kdkppn) = :kdkppn
+      WHERE (TRIM(kdkppn) = :kdkppn OR TRIM(kdkppn) = :kdkppn_unpadded OR TRIM(kdkppn) = :kdkppn_padded)
         AND tahun = :tahun
         AND triwulan = :triwulan
       LIMIT 1
     `;
 
+    const replacements: any = {
+      kdkppn: userKppn,
+      kdkppn_unpadded: userKppn.replace(/^0+/, ""),
+      kdkppn_padded: userKppn.padStart(3, "0"),
+      tahun: String(tahun).padStart(4, "0"),
+      triwulan: String(triwulan).charAt(0),
+    };
+
     const data = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
-      replacements: {
-        kdkppn: userKppn,
-        tahun: String(tahun).padStart(4, "0"),
-        triwulan: String(triwulan).charAt(0),
-      },
+      replacements,
     });
 
     if (data && (data as any[]).length > 0) {
@@ -295,20 +299,24 @@ export const kirimLaporanKanwil = async (req: Request, res: Response) => {
     const checkSql = `
       SELECT id, sts_kirim_kanwil, tgkirim_kanwil
       FROM "${schema}"."monev_kkp"
-      WHERE TRIM(kdkanwil) = :kdkanwil
+      WHERE (TRIM(kdkanwil) = :kdkanwil OR TRIM(kdkanwil) = :kdkanwil_unpadded OR TRIM(kdkanwil) = :kdkanwil_padded)
         AND tahun = :tahun
         AND triwulan = :triwulan
         AND TRIM(sts_kirim_kanwil) = '1'
       LIMIT 1
     `;
 
+    const replacements: any = {
+      kdkanwil: userKanwil,
+      kdkanwil_unpadded: userKanwil.replace(/^0+/, ""),
+      kdkanwil_padded: userKanwil.padStart(2, "0"),
+      tahun: tahunPadded,
+      triwulan: triwulanChar,
+    };
+
     const alreadySent = await sequelizeMonev.query(checkSql, {
       type: QueryTypes.SELECT,
-      replacements: {
-        kdkanwil: userKanwil,
-        tahun: tahunPadded,
-        triwulan: triwulanChar,
-      },
+      replacements,
     });
 
     if (alreadySent && (alreadySent as any[]).length > 0) {
@@ -344,7 +352,7 @@ export const kirimLaporanKanwil = async (req: Request, res: Response) => {
     const bulkUpdateSql = `
       UPDATE "${schema}"."monev_kkp"
       SET sts_kirim_kanwil = '1', tgkirim_kanwil = :tgkirim
-      WHERE TRIM(kdkanwil) = :kdkanwil
+      WHERE (TRIM(kdkanwil) = :kdkanwil OR TRIM(kdkanwil) = :kdkanwil_unpadded OR TRIM(kdkanwil) = :kdkanwil_padded)
         AND tahun = :tahun
         AND triwulan = :triwulan
     `;
@@ -353,6 +361,8 @@ export const kirimLaporanKanwil = async (req: Request, res: Response) => {
       replacements: {
         tgkirim: now,
         kdkanwil: userKanwil,
+        kdkanwil_unpadded: userKanwil.replace(/^0+/, ""),
+        kdkanwil_padded: userKanwil.padStart(2, "0"),
         tahun: tahunPadded,
         triwulan: triwulanChar,
       },
@@ -476,20 +486,24 @@ export const getStatusLaporanKanwil = async (req: Request, res: Response) => {
     const kanwilSql = `
       SELECT sts_kirim_kanwil, tgkirim_kanwil
       FROM "${schema}"."monev_kkp"
-      WHERE TRIM(kdkanwil) = :kdkanwil
+      WHERE (TRIM(kdkanwil) = :kdkanwil OR TRIM(kdkanwil) = :kdkanwil_unpadded OR TRIM(kdkanwil) = :kdkanwil_padded)
         AND tahun = :tahun
         AND triwulan = :triwulan
         AND TRIM(sts_kirim_kanwil) = '1'
       LIMIT 1
     `;
 
+    const kanwilReplacements: any = {
+      kdkanwil: userKanwil,
+      kdkanwil_unpadded: userKanwil.replace(/^0+/, ""),
+      kdkanwil_padded: userKanwil.padStart(2, "0"),
+      tahun: tahunPadded,
+      triwulan: triwulanChar,
+    };
+
     const kanwilData = await sequelizeMonev.query(kanwilSql, {
       type: QueryTypes.SELECT,
-      replacements: {
-        kdkanwil: userKanwil,
-        tahun: tahunPadded,
-        triwulan: triwulanChar,
-      },
+      replacements: kanwilReplacements,
     });
 
     let stsKirimKanwil = "0";
@@ -500,27 +514,25 @@ export const getStatusLaporanKanwil = async (req: Request, res: Response) => {
       tgkirimKanwil = row.tgkirim_kanwil;
     }
 
-    // 2. Check KPPN completion: count total KPPNs and how many have sent
+    // 2. Check KPPN completion based on rekap_kkp data
+    // This ensures consistency with what is shown on the dashboard
+    const rekapSchema = `monev${tahun}`;
     const kppnCompletionSql = `
       SELECT
-        COUNT(DISTINCT TRIM(a.kdkppn)) as total_kppn,
-        COUNT(DISTINCT CASE WHEN TRIM(mk.sts_kirim_kppn) = '1' THEN TRIM(a.kdkppn) END) as kppn_sent
-      FROM dbref.t_kppn_2024 a
+        COUNT(DISTINCT TRIM(r.kdkppn)) as total_kppn,
+        COUNT(DISTINCT CASE WHEN TRIM(mk.sts_kirim_kppn) = '1' THEN TRIM(r.kdkppn) END) as kppn_sent
+      FROM "${rekapSchema}"."rekap_kkp_${tahun}" r
       LEFT JOIN "${schema}"."monev_kkp" mk
-        ON TRIM(mk.kdkppn) = TRIM(a.kdkppn)
+        ON TRIM(mk.kdkppn) = TRIM(r.kdkppn)
         AND mk.tahun = :tahun
         AND mk.triwulan = :triwulan
-      WHERE TRIM(a.kdkanwil) = :kdkanwil
-        AND TRIM(a.kdkppn) <> ''
+      WHERE (TRIM(r.kdkanwil) = :kdkanwil OR TRIM(r.kdkanwil) = :kdkanwil_unpadded OR TRIM(r.kdkanwil) = :kdkanwil_padded)
+        AND r.nilai_up_kkp > 0
     `;
 
     const kppnData = await sequelizeMonev.query(kppnCompletionSql, {
       type: QueryTypes.SELECT,
-      replacements: {
-        kdkanwil: userKanwil,
-        tahun: tahunPadded,
-        triwulan: triwulanChar,
-      },
+      replacements: kanwilReplacements,
     });
 
     const totalKppn = Number((kppnData as any[])[0]?.total_kppn || 0);
