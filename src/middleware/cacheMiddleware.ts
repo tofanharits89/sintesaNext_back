@@ -142,11 +142,28 @@ export const cacheInvalidation = {
   // IMPORTANT: scope user invalidation to response cache only to avoid nuking sessions
   // Cached response keys are formatted as: cache:METHOD:originalUrl:userId
   invalidateUserCache: async (userId: string) => await cache.clearPattern(`cache:*:*:${userId}`),
-  invalidateDashboardCache: async () => await cache.clearPattern('dashboard*'),
-  invalidateFinancialCache: async () => await cache.clearPattern('financial*'),
+  invalidateDashboardCache: async () => {
+    const patterns = [
+      "*dashboard*",
+      "quickStats*",
+      "realisasiPerJenisBelanja*",
+      "realisasiKLPaguProgramTerbesar*",
+      "trenRealisasiBulananPerJenisBelanja*",
+      "realisasiKLPaguTerbesar*",
+      "persentaseRealisasiKL*",
+      "realisasiKLPerFungsi*",
+      "programData*",
+      "efisiensi*",
+    ];
+    const results = await Promise.all(patterns.map((p) => cache.clearPattern(p)));
+    return results.reduce((sum, count) => sum + count, 0);
+  },
+  invalidateFinancialCache: async () => await cache.clearPattern("*financial*"),
   invalidateMessagingCache: async (conversationId?: string) => {
-    return await cache.clearPattern(conversationId ? `conversation:${conversationId}*` : 'conversation*');
-  }
+    return await cache.clearPattern(
+      conversationId ? `*conversation*${conversationId}*` : "*conversation*",
+    );
+  },
 };
 
 // Additional exports for compatibility
