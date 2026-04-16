@@ -20,6 +20,7 @@ import {
   getKendala,
   getKkpSatkerDetail,
   saveKkpSatkerDetail,
+  deleteKendala,
 } from "../controller/kkp.satker.controller.js";
 import { authenticate } from "../../../middleware/auth.js";
 
@@ -35,6 +36,7 @@ router.get("/kartu-kkp", authenticate, getKartuKkp);
 router.get("/direktorat/monitoring-kanwil", authenticate, getKkpMonitoringKanwil);
 router.get("/kendala", authenticate, getKendala);
 router.post("/kendala", authenticate, saveKendala);
+router.delete("/kendala", authenticate, deleteKendala);
 router.post("/kirim-laporan", authenticate, kirimLaporan);
 router.post("/kirim-laporan-kanwil", authenticate, kirimLaporanKanwil);
 router.get("/status-laporan", authenticate, getStatusLaporan);

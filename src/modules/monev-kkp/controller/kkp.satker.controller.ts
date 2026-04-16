@@ -493,3 +493,90 @@ export const saveKkpSatkerDetail = async (req: Request, res: Response) => {
     });
   }
 };
+
+/**
+ * Delete kendala/hambatan data for a satker
+ */
+export const deleteKendala = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan, kdsatker } = req.query as any;
+    const user = (req as any).user;
+
+    if (!kdsatker || !triwulan) {
+      return res.status(400).json({
+        success: false,
+        message: "Kode Satker dan Triwulan wajib diisi",
+      });
+    }
+
+    // RBAC: Only KPPN users can delete kendala for their KPPN
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppn = userRole === "kppn" || userRole === "3";
+
+    if (isKppn) {
+      const userKppn = String(user.kdkppn || "").trim();
+      const monSchema = `monev${tahun}`;
+
+      const checkSatkerKppnSql = `
+        SELECT kdkppn FROM (
+          SELECT kdkppn FROM "${monSchema}"."monitoring_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+          UNION ALL
+          SELECT kdkppn FROM "${monSchema}"."rekap_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+        ) AS sources
+        WHERE (TRIM(kdkppn) = :userKppn OR TRIM(LEADING '0' FROM kdkppn) = TRIM(LEADING '0' FROM :userKppn))
+        LIMIT 1
+      `;
+
+      const satkerMatch = await sequelizeMonev.query(checkSatkerKppnSql, {
+        type: QueryTypes.SELECT,
+        replacements: {
+          kdsatker: String(kdsatker).trim(),
+          userKppn: userKppn,
+        },
+      });
+
+      if (userKppn && (!satkerMatch || (satkerMatch as any[]).length === 0)) {
+        logger.warn(
+          `[KKP-Kendala] User ${user.username} (KPPN ${userKppn}) attempted to delete kendala for satker ${kdsatker} but satker was not found or belongs to different KPPN`,
+        );
+        return res.status(403).json({
+          success: false,
+          message: "Anda tidak memiliki akses untuk menghapus data satker ini",
+        });
+      }
+    }
+
+    const schema = "laporan_2023";
+    const deleteSql = `
+      DELETE FROM "${schema}"."monev_kkp_kendala"
+      WHERE tahun = :tahun
+        AND triwulan = :triwulan
+        AND kdsatker = :kdsatker
+    `;
+
+    await sequelizeMonev.query(deleteSql, {
+      type: QueryTypes.DELETE,
+      replacements: {
+        tahun: String(tahun).padStart(4, "0"),
+        triwulan: String(triwulan).charAt(0),
+        kdsatker: kdsatker,
+      },
+    });
+
+    logger.info(
+      `[KKP-Kendala] Deleted kendala for satker ${kdsatker}, tahun ${tahun}, triwulan ${triwulan} by user ${user.username}`,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Data kendala berhasil dihapus",
+    });
+  } catch (error: any) {
+    logger.error("Error in deleteKendala:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
