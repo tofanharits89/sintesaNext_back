@@ -14,6 +14,7 @@ import {
   kirimLaporanKanwil,
   getStatusLaporan,
   getStatusLaporanKanwil,
+  resetLaporanKppn,
 } from "../controller/kkp.submission.controller.js";
 import {
   saveKendala,
@@ -41,6 +42,7 @@ router.post("/kirim-laporan", authenticate, kirimLaporan);
 router.post("/kirim-laporan-kanwil", authenticate, kirimLaporanKanwil);
 router.get("/status-laporan", authenticate, getStatusLaporan);
 router.get("/status-laporan-kanwil", authenticate, getStatusLaporanKanwil);
+router.post("/reset-laporan-kppn", authenticate, resetLaporanKppn);
 router.get("/satker-detail", authenticate, getKkpSatkerDetail);
 router.post("/satker-detail", authenticate, saveKkpSatkerDetail);
 

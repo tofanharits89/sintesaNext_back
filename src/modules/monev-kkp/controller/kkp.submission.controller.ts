@@ -557,3 +557,126 @@ export const getStatusLaporanKanwil = async (req: Request, res: Response) => {
     });
   }
 };
+
+/**
+ * Reset KPPN report status - resets sts_kirim_kppn and tgkirim_kppn for a KPPN,
+ * and also resets sts_kirim_kanwil for the entire Kanwil in that period.
+ */
+export const resetLaporanKppn = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan, kdkppn } = req.body as any;
+    const user = (req as any).user;
+
+    if (!triwulan || !kdkppn) {
+      return res.status(400).json({
+        success: false,
+        message: "Triwulan dan KDKPPN wajib diisi",
+      });
+    }
+
+    // RBAC: Only Kanwil users (or higher) can reset
+    const userRole = String(user.role || "").toLowerCase();
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+    const isDirPa = userRole === "direktorat_pa" || userRole === "admin" || userRole === "1";
+
+    if (!isKanwil && !isDirPa) {
+      return res.status(403).json({
+        success: false,
+        message: "Hanya user Kanwil atau Direktorat yang dapat melakukan pengembalian laporan",
+      });
+    }
+
+    const schema = "laporan_2023";
+    const tahunPadded = String(tahun).padStart(4, "0");
+    const triwulanChar = String(triwulan).charAt(0);
+
+    // 1. Reset KPPN status
+    const resetKppnSql = `
+      UPDATE "${schema}"."monev_kkp"
+      SET sts_kirim_kppn = '0', tgkirim_kppn = NULL
+      WHERE (TRIM(kdkppn) = :kdkppn OR TRIM(kdkppn) = :kdkppn_unpadded OR TRIM(kdkppn) = :kdkppn_padded)
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+    `;
+
+    await sequelizeMonev.query(resetKppnSql, {
+      type: QueryTypes.UPDATE,
+      replacements: {
+        kdkppn: kdkppn,
+        kdkppn_unpadded: kdkppn.replace(/^0+/, ""),
+        kdkppn_padded: kdkppn.padStart(3, "0"),
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+
+    // 2. Identify the Kanwil for this KPPN to reset Kanwil status as well
+    // We get the Kanwil code from the record itself or reference
+    const getKanwilSql = `
+      SELECT DISTINCT TRIM(kdkanwil) as kdkanwil
+      FROM "${schema}"."monev_kkp"
+      WHERE (TRIM(kdkppn) = :kdkppn OR TRIM(kdkppn) = :kdkppn_unpadded OR TRIM(kdkppn) = :kdkppn_padded)
+        AND tahun = :tahun
+        AND triwulan = :triwulan
+      LIMIT 1
+    `;
+
+    const kanwilResult = await sequelizeMonev.query(getKanwilSql, {
+      type: QueryTypes.SELECT,
+      replacements: {
+        kdkppn: kdkppn,
+        kdkppn_unpadded: kdkppn.replace(/^0+/, ""),
+        kdkppn_padded: kdkppn.padStart(3, "0"),
+        tahun: tahunPadded,
+        triwulan: triwulanChar,
+      },
+    });
+
+    if (kanwilResult && (kanwilResult as any[]).length > 0) {
+      const kdkanwil = (kanwilResult as any[])[0].kdkanwil;
+      
+      // Reset Kanwil status for all records of this kanwil for the given period
+      const resetKanwilSql = `
+        UPDATE "${schema}"."monev_kkp"
+        SET sts_kirim_kanwil = '0', tgkirim_kanwil = NULL
+        WHERE (TRIM(kdkanwil) = :kdkanwil OR TRIM(kdkanwil) = :kdkanwil_unpadded OR TRIM(kdkanwil) = :kdkanwil_padded)
+          AND tahun = :tahun
+          AND triwulan = :triwulan
+      `;
+
+      await sequelizeMonev.query(resetKanwilSql, {
+        type: QueryTypes.UPDATE,
+        replacements: {
+          kdkanwil: kdkanwil,
+          kdkanwil_unpadded: kdkanwil.replace(/^0+/, ""),
+          kdkanwil_padded: kdkanwil.padStart(2, "0"),
+          tahun: tahunPadded,
+          triwulan: triwulanChar,
+        },
+      });
+
+      logger.info(
+        `[KKP-Reset] User ${user.username} reset status for KPPN ${kdkppn} and Kanwil ${kdkanwil}, tahun ${tahunPadded}, triwulan ${triwulanChar}`
+      );
+    } else {
+      logger.info(
+        `[KKP-Reset] User ${user.username} reset status for KPPN ${kdkppn}, tahun ${tahunPadded}, triwulan ${triwulanChar}`
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Laporan berhasil dikembalikan ke status 'Belum Kirim'",
+    });
+  } catch (error: any) {
+    logger.error("Error in resetLaporanKppn:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
