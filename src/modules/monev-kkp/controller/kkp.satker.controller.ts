@@ -43,12 +43,14 @@ export const saveKendala = async (req: Request, res: Response) => {
       const monSchema = `monev${tahun}`;
       const monTable = `monitoring_kkp_${tahun}`;
 
-      // Check if satker belongs to this KPPN in monitoring table
+      // Check if satker belongs to this KPPN in monitoring or rekap table
       const checkSatkerKppnSql = `
-        SELECT kdkppn 
-        FROM "${monSchema}"."${monTable}"
-        WHERE TRIM(kdsatker) = :kdsatker
-          AND (TRIM(kdkppn) = :userKppn OR TRIM(LEADING '0' FROM kdkppn) = TRIM(LEADING '0' FROM :userKppn))
+        SELECT kdkppn FROM (
+          SELECT kdkppn FROM "${monSchema}"."monitoring_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+          UNION ALL
+          SELECT kdkppn FROM "${monSchema}"."rekap_kkp_${tahun}" WHERE TRIM(kdsatker) = :kdsatker
+        ) AS sources
+        WHERE (TRIM(kdkppn) = :userKppn OR TRIM(LEADING '0' FROM kdkppn) = TRIM(LEADING '0' FROM :userKppn))
         LIMIT 1
       `;
 
@@ -62,7 +64,7 @@ export const saveKendala = async (req: Request, res: Response) => {
 
       if (userKppn && (!satkerMatch || (satkerMatch as any[]).length === 0)) {
         logger.warn(
-          `[KKP-Kendala] User ${user.username} (KPPN ${userKppn}) attempted to save kendala for satker ${kdsatker} but satker was not found or belongs to different KPPN in ${monTable}`,
+          `[KKP-Kendala] User ${user.username} (KPPN ${userKppn}) attempted to save kendala for satker ${kdsatker} but satker was not found or belongs to different KPPN in ${monTable} or rekap_kkp_${tahun}`,
         );
         return res.status(403).json({
           success: false,
