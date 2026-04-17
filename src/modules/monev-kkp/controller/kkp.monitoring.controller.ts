@@ -151,7 +151,10 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       sp2d_agg AS (
         SELECT
           TRIM(c.kdsatker) AS kdsatker,
-          SUM(c.nilai_akun) AS nilai_trans_sp2d
+          SUM(c.nilai_akun) AS nilai_trans_sp2d,
+          STRING_AGG(DISTINCT c.no_sp2d, ', ') AS nomor_sp2d_list,
+          STRING_AGG(DISTINCT TO_CHAR(c.tg_sp2d, 'DD-MM-YYYY'), ', ') AS tanggal_sp2d_list,
+          STRING_AGG(DISTINCT c.nmakun, ', ') AS jenis_belanja_list
         FROM "${schema}"."transaksi_kkp_${tahun}" c
         WHERE 1=1 ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
         GROUP BY TRIM(c.kdsatker)
@@ -206,9 +209,9 @@ export const getKkpKppn = async (req: Request, res: Response) => {
         COALESCE(m.total_trans, 0) as total_trans,
         r.nilai_gup_kkp,
         COALESCE(s.nilai_trans_sp2d, 0) AS nilai_trans_sp2d,
-        '' AS nomor_sp2d_list,
-        '' AS tanggal_sp2d_list,
-        '' AS jenis_belanja_list,
+        COALESCE(s.nomor_sp2d_list, '') AS nomor_sp2d_list,
+        COALESCE(s.tanggal_sp2d_list, '') AS tanggal_sp2d_list,
+        COALESCE(s.jenis_belanja_list, '') AS jenis_belanja_list,
         COALESCE(tg.nilai_tagihan, 0) AS nilai_tagihan,
         COALESCE(k.kategori_kendala, '') as kendala,
         COALESCE(k.detil_kendala, '') as detil_kendala,
