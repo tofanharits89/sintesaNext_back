@@ -14,6 +14,7 @@ export type MbgMapStatsData = {
 };
 
 type ProvinceSummaryRow = {
+  wilkode: string;
   nama_provinsi: string;
   jumlahsppg: unknown;
   jumlahpetugas: unknown;
@@ -25,6 +26,7 @@ type ProvinceSummaryRow = {
 
 const MBG_PROV_SUMMARY_QUERY = `
   SELECT
+    wilkode,
     wilnama AS nama_provinsi,
     COALESCE(jumlahsppg, 0) AS jumlahsppg,
     COALESCE(jumlahpetugas, 0) AS jumlahpetugas,
@@ -119,6 +121,75 @@ function sumNational(rows: ProvinceSummaryRow[]): MbgMapStatsData {
       jumlahmitra: 0,
     },
   );
+}
+
+export type MbgProvChoroplethRow = {
+  wilkode: string;
+  nama_provinsi: string;
+  jumlahsppg: number;
+  jumlahpetugas: number;
+  jumlahsupplier: number;
+  jumlahkelompok: number;
+  jumlahpenerima: number;
+  jumlahmitra: number;
+};
+
+export type MbgPenerimaKabRow = {
+  provinsi: string;
+  kabkota: string;
+  penerimakab: number;
+  persen_penerimakab: number;
+};
+
+/**
+ * Returns per-province indicator data for choropleth map coloring.
+ * Source: data_bgn_2025.data_summary_prov (all rows).
+ */
+export async function fetchMbgMapChoropleth(): Promise<MbgProvChoroplethRow[]> {
+  const rows = (await sequelizeMonev.query(MBG_PROV_SUMMARY_QUERY, {
+    type: QueryTypes.SELECT,
+  })) as ProvinceSummaryRow[];
+
+  return rows.map((row) => ({
+    wilkode: String(row.wilkode ?? "").trim(),
+    nama_provinsi: row.nama_provinsi,
+    jumlahsppg: toNumber(row.jumlahsppg),
+    jumlahpetugas: toNumber(row.jumlahpetugas),
+    jumlahsupplier: toNumber(row.jumlahsupplier),
+    jumlahkelompok: toNumber(row.jumlahkelompok),
+    jumlahpenerima: toNumber(row.jumlahpenerima),
+    jumlahmitra: toNumber(row.jumlahmitra),
+  }));
+}
+
+/**
+ * Penerima per kabupaten/kota for a given province.
+ * Source: data_bgn_2025.a_mbg_penerima_2026
+ */
+export async function fetchPenerimaByRegency(prov: string): Promise<MbgPenerimaKabRow[]> {
+  const rows = (await sequelizeMonev.query(
+    `SELECT
+       nmprov    AS provinsi,
+       nmkabkota AS kabkota,
+       SUM(nilai) AS penerimakab,
+       ROUND(
+         (SUM(nilai) / SUM(SUM(nilai)) OVER()) * 100,
+         2
+       ) AS persen_penerimakab
+     FROM data_bgn_2025.a_mbg_penerima_2026
+     WHERE UPPER(TRIM(nmprov)) = UPPER(TRIM(:prov))
+       AND tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_2026)
+     GROUP BY nmprov, nmkabkota
+     ORDER BY nmkabkota`,
+    { type: QueryTypes.SELECT, replacements: { prov } },
+  )) as MbgPenerimaKabRow[];
+
+  return rows.map((row) => ({
+    provinsi: row.provinsi,
+    kabkota: row.kabkota,
+    penerimakab: toNumber(row.penerimakab),
+    persen_penerimakab: toNumber(row.persen_penerimakab),
+  }));
 }
 
 export async function fetchMbgMapStats(
