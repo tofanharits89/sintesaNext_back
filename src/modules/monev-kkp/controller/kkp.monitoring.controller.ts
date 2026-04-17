@@ -109,7 +109,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(b.kdkppn) as kdkppn,
           MAX(b.nmkppn) as nmkppn,
           MAX(b.kdkanwil) as kdkanwil,
-          MAX(COALESCE(b.nmkanwil, b.nmlokasi)) as nmlokasi,
+          MAX(COALESCE(b.nmlokasi, b.nmkanwil)) as nmlokasi,
           MAX(b.nilai_up_kkp) AS nilai_up_kkp,
           MAX(b.nilai_total_up) AS nilai_total_up,
           MAX(b.nilai_gup_kkp) AS nilai_gup_kkp
@@ -474,7 +474,7 @@ export const getKkpMonitoringKanwil = async (req: Request, res: Response) => {
         SELECT
           TRIM(b.kdsatker) as kdsatker,
           TRIM(b.kdkanwil) as kdkanwil,
-          MAX(COALESCE(b.nmkanwil, b.nmlokasi)) as nmlokasi,
+          MAX(COALESCE(b.nmlokasi, b.nmkanwil)) as nmlokasi,
           MAX(b.kdkppn) as kdkppn
         FROM "${schema}"."rekap_kkp_${tahun}" b
         WHERE b.nilai_up_kkp > 0
@@ -661,7 +661,7 @@ export const getKkpRefKanwil = async (req: Request, res: Response): Promise<Resp
     const sql = `
       SELECT DISTINCT
         TRIM(a.kdkanwil) AS kdkanwil,
-        TRIM(COALESCE(a.nmkanwil, a.nmlokasi)) AS nmlokasi
+        TRIM(COALESCE(a.nmlokasi, a.nmkanwil)) AS nmlokasi
       FROM rekap_kkp_${selectedYear} a
       ${whereSql.replace(/a\.kdkanwil/g, 'TRIM(a.kdkanwil)')}
         AND a.nilai_up_kkp > 0
