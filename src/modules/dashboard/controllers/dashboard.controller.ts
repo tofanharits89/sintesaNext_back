@@ -33,6 +33,7 @@ import {
 } from "../services/mbgPenerimaRankings.service.js";
 import { fetchRealisasiBgn } from "../services/mbgRealisasiBgn.service.js";
 import { fetchSebaranPenerima } from "../services/mbgSebaranPenerima.service.js";
+import { fetchEfektivitasProgram } from "../services/mbgEfektivitasProgram.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -200,6 +201,22 @@ export const getMbgProvRankings = async (req: Request, res: Response) => {
     return sendSuccess(res, data, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching MBG province rankings: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get BGN program effectiveness metrics comparing 2025 vs 2026.
+ */
+export const getMbgEfektivitasProgram = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching MBG efektivitas program for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+    const data = await fetchEfektivitasProgram();
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG efektivitas program: ${error.message}`);
     return sendServerError(res, "Database error");
   }
 };

@@ -10,6 +10,7 @@ import {
   getMbgProvRankings,
   getMbgRealisasiBgn,
   getMbgSebaranPenerima,
+  getMbgEfektivitasProgram,
   getRealisasiPerJenisBelanja,
   getRealisasiKLPaguProgramTerbesar,
   getTrenRealisasiBulananPerJenisBelanja,
@@ -47,6 +48,12 @@ router.get(
   authenticate,
   dailyPrivateAlignedCache(),
   getMbgSebaranPenerima,
+);
+router.get(
+  "/mbg/efektivitas-program",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getMbgEfektivitasProgram,
 );
 router.get(
   "/realisasi-per-jenis-belanja",
