@@ -22,8 +22,18 @@ import {
   fetchPersentaseRealisasiKL as fetchPersenKL,
 } from "../services/kl.service.js";
 import { fetchMbgQuickStats } from "../services/mbgQuickStats.service.js";
-import { fetchMbgMapStats } from "../services/mbgMapStats.service.js";
-import { fetchMbgPenerimaRankings } from "../services/mbgPenerimaRankings.service.js";
+import {
+  fetchMbgMapStats,
+  fetchMbgMapChoropleth,
+  fetchPenerimaByRegency,
+} from "../services/mbgMapStats.service.js";
+import {
+  fetchMbgPenerimaRankings,
+  fetchProvRankings,
+} from "../services/mbgPenerimaRankings.service.js";
+import { fetchRealisasiBgn } from "../services/mbgRealisasiBgn.service.js";
+import { fetchSebaranPenerima } from "../services/mbgSebaranPenerima.service.js";
+import { fetchEfektivitasProgram } from "../services/mbgEfektivitasProgram.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -78,7 +88,7 @@ export const getQuickStats = async (req: Request, res: Response) => {
       (res as any).setHeader?.("x-as-of-jakarta", jakartaIso);
       (res as any).setHeader?.("x-cache-expires-at-utc", expiresUtcIso);
       (res as any).setHeader?.("x-cache-maxage", String(ttlSeconds));
-    } catch { }
+    } catch {}
 
     return sendSuccess(res, result, "Success", 200, { _meta: meta });
   } catch (error: any) {
@@ -145,6 +155,105 @@ export const getMbgMapStats = async (req: Request, res: Response) => {
 };
 
 /**
+ * Get per-province indicator values for choropleth map coloring.
+ * Source: data_bgn_2025.data_summary_prov (all rows).
+ */
+export const getMbgMapChoropleth = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching MBG map choropleth for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+    const data = await fetchMbgMapChoropleth();
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG map choropleth: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get penerima per kabupaten/kota for a given province.
+ */
+export const getPenerimaByRegency = async (req: Request, res: Response) => {
+  try {
+    const { prov } = req.query as { prov?: string };
+    if (!prov || typeof prov !== "string" || !prov.trim()) {
+      return res.status(400).json({ success: false, message: "Parameter prov wajib diisi" });
+    }
+    logger.info(`Fetching penerima by regency for prov: ${prov}, user ${(req as any).user.id}`);
+    const data = await fetchPenerimaByRegency(prov.trim());
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching penerima by regency: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get per-province rankings for penerima, sppg, petugas from data_summary_prov.
+ */
+export const getMbgProvRankings = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching MBG province rankings for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+    const data = await fetchProvRankings();
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG province rankings: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get BGN program effectiveness metrics comparing 2025 vs 2026.
+ */
+export const getMbgEfektivitasProgram = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching MBG efektivitas program for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+    const data = await fetchEfektivitasProgram();
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG efektivitas program: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get top-8 provinces by MBG penerima, comparing 2025 vs 2026.
+ */
+export const getMbgSebaranPenerima = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching MBG sebaran penerima for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+    const data = await fetchSebaranPenerima();
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG sebaran penerima: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get BGN cumulative monthly realization for 2025 and 2026 (kddept 128).
+ */
+export const getMbgRealisasiBgn = async (req: Request, res: Response) => {
+  try {
+    logger.info(
+      `Fetching BGN realisasi for user ${(req as any).user.id} (${(req as any).user.username})`,
+    );
+    const data = await fetchRealisasiBgn();
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching BGN realisasi: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
  * Get MBG ranking by penerima manfaat per province with percentage share.
  */
 export const getMbgPenerimaRankings = async (req: Request, res: Response) => {
@@ -182,7 +291,9 @@ export const getRealisasiPerJenisBelanja = async (req: Request, res: Response) =
     // Check if data exists in cache
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
-      logger.info(`Returning cached Realisasi per Jenis Belanja data for kanwil: ${kanwil}, year: ${selectedYear}`);
+      logger.info(
+        `Returning cached Realisasi per Jenis Belanja data for kanwil: ${kanwil}, year: ${selectedYear}`,
+      );
       return res.json({
         success: true,
         data: cachedData,
@@ -362,7 +473,9 @@ export const getPersentaseRealisasiKL = async (req: Request, res: Response) => {
     const cacheKey = `persentaseRealisasiKL_${kanwil || "all"}_${selectedYear}`;
     const cachedData = await cache.get(cacheKey);
     if (cachedData) {
-      logger.info(`Returning cached Persentase Realisasi K/L data for kanwil: ${kanwil}, year: ${selectedYear}`);
+      logger.info(
+        `Returning cached Persentase Realisasi K/L data for kanwil: ${kanwil}, year: ${selectedYear}`,
+      );
       return res.json({ success: true, data: cachedData, cached: true });
     }
 
@@ -400,7 +513,9 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
     const cacheKey = `realisasiKLPerFungsi_${kanwil || "all"}_${selectedYear}`;
     const cached = await cache.get(cacheKey);
     if (cached) {
-      logger.info(`Returning cached Realisasi K/L per Fungsi for kanwil: ${kanwil}, year: ${selectedYear}`);
+      logger.info(
+        `Returning cached Realisasi K/L per Fungsi for kanwil: ${kanwil}, year: ${selectedYear}`,
+      );
       return res.json({ success: true, data: cached, cached: true });
     }
 
@@ -432,7 +547,10 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
       ORDER BY a.kdfungsi ASC;
     `;
 
-    const results: any[] = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
+    const results: any[] = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
 
     const items = results.map((r: any) => ({
       kode_fungsi: String((r as any).kode_fungsi),
@@ -461,9 +579,6 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
   }
 };
 
-
-
-
 /**
  * Get Program Dashboard Data
  * Returns program data based on program type (prioritas/strategis) and year
@@ -471,7 +586,9 @@ export const getRealisasiKLPerFungsi = async (req: Request, res: Response) => {
 export const getProgramData = async (req: Request, res: Response) => {
   // Immediate debug logging
   logger.info(`[DEBUG] getProgramData called at ${new Date().toISOString()}`);
-  console.log(`[DEBUG] getProgramData called - programType: ${req.query.programType}, year: ${req.query.year}`);
+  console.log(
+    `[DEBUG] getProgramData called - programType: ${req.query.programType}, year: ${req.query.year}`,
+  );
 
   try {
     const { programType, year } = (req as any).query as { programType?: string; year?: string };
@@ -481,20 +598,20 @@ export const getProgramData = async (req: Request, res: Response) => {
     );
 
     // Validate inputs
-    const validYears = ['2023', '2024', '2025', '2026'];
-    const validProgramTypes = ['prioritas', 'strategis'];
+    const validYears = ["2023", "2024", "2025", "2026"];
+    const validProgramTypes = ["prioritas", "strategis"];
 
     if (!year || !validYears.includes(year)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid or missing year parameter. Must be 2023, 2024, 2025, or 2026.'
+        message: "Invalid or missing year parameter. Must be 2023, 2024, 2025, or 2026.",
       });
     }
 
     if (!programType || !validProgramTypes.includes(programType)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid or missing programType parameter. Must be "prioritas" or "strategis".'
+        message: 'Invalid or missing programType parameter. Must be "prioritas" or "strategis".',
       });
     }
 
@@ -511,7 +628,7 @@ export const getProgramData = async (req: Request, res: Response) => {
     logger.info(`Cache MISS for program-data: ${cacheKey}`);
 
     // Build the query depending on programType
-    const isStrategis = programType === 'strategis';
+    const isStrategis = programType === "strategis";
     const query = isStrategis
       ? `
       SELECT
@@ -720,7 +837,7 @@ export const getEfisiensiData = async (req: Request, res: Response) => {
           WHERE table_schema = 'spending_review'
           AND table_name = 'dt_review_${selectedYear}'
         ) as table_exists`,
-        { type: QueryTypes.SELECT }
+        { type: QueryTypes.SELECT },
       );
       logger.info(`Table check result: ${JSON.stringify(tableCheck)}`);
 

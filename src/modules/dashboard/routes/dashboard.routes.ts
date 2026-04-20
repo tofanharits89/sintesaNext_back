@@ -1,10 +1,16 @@
 import express from "express";
-import { authenticate } from '../../../middleware/auth.js';
+import { authenticate } from "../../../middleware/auth.js";
 import {
   getQuickStats,
   getMbgQuickStats,
   getMbgMapStats,
+  getMbgMapChoropleth,
+  getPenerimaByRegency,
   getMbgPenerimaRankings,
+  getMbgProvRankings,
+  getMbgRealisasiBgn,
+  getMbgSebaranPenerima,
+  getMbgEfektivitasProgram,
   getRealisasiPerJenisBelanja,
   getRealisasiKLPaguProgramTerbesar,
   getTrenRealisasiBulananPerJenisBelanja,
@@ -13,8 +19,8 @@ import {
   getRealisasiKLPerFungsi,
   getProgramData,
   getEfisiensiData,
-} from '../controllers/dashboard.controller.js';
-import { dailyPrivateAlignedCache } from '../../../middleware/cacheMiddleware.js';
+} from "../controllers/dashboard.controller.js";
+import { dailyPrivateAlignedCache } from "../../../middleware/cacheMiddleware.js";
 
 const router = express.Router();
 
@@ -22,11 +28,32 @@ const router = express.Router();
 router.get("/quick-stats", authenticate, dailyPrivateAlignedCache(), getQuickStats);
 router.get("/mbg/quick-stats", authenticate, dailyPrivateAlignedCache(), getMbgQuickStats);
 router.get("/mbg/map-stats", authenticate, dailyPrivateAlignedCache(), getMbgMapStats);
+router.get("/mbg/map-choropleth", authenticate, dailyPrivateAlignedCache(), getMbgMapChoropleth);
+router.get(
+  "/mbg/penerima-by-regency",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getPenerimaByRegency,
+);
 router.get(
   "/mbg/penerima-rankings",
   authenticate,
   dailyPrivateAlignedCache(),
   getMbgPenerimaRankings,
+);
+router.get("/mbg/province-rankings", authenticate, dailyPrivateAlignedCache(), getMbgProvRankings);
+router.get("/mbg/realisasi-bgn", authenticate, dailyPrivateAlignedCache(), getMbgRealisasiBgn);
+router.get(
+  "/mbg/sebaran-penerima",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getMbgSebaranPenerima,
+);
+router.get(
+  "/mbg/efektivitas-program",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getMbgEfektivitasProgram,
 );
 router.get(
   "/realisasi-per-jenis-belanja",
@@ -64,18 +91,7 @@ router.get(
   dailyPrivateAlignedCache(),
   getRealisasiKLPerFungsi,
 );
-router.get(
-  "/program-data",
-  authenticate,
-  dailyPrivateAlignedCache(),
-  getProgramData,
-);
-router.get(
-  "/efisiensi",
-  authenticate,
-  dailyPrivateAlignedCache(),
-  getEfisiensiData,
-);
+router.get("/program-data", authenticate, dailyPrivateAlignedCache(), getProgramData);
+router.get("/efisiensi", authenticate, dailyPrivateAlignedCache(), getEfisiensiData);
 
 export default router;
-

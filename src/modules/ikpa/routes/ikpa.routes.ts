@@ -1,5 +1,12 @@
 import { Router } from "express";
-import { getAllIkpa, createIkpa, updateIkpa, deleteIkpa, getIkpaStats, uploadIkpaFile } from "../controller/ikpa.controller";
+import {
+  getAllIkpa,
+  createIkpa,
+  updateIkpa,
+  deleteIkpa,
+  getIkpaStats,
+  uploadIkpaFile,
+} from "../controller/ikpa.controller.js";
 import { authenticate } from "../../../middleware/auth.js";
 
 const router = Router();
