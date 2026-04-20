@@ -10,16 +10,6 @@ export type MbgQuickStatsData = {
   jumlahmitra: number;
 };
 
-const MBG_QUICK_STATS_QUERY = `
-  SELECT
-    (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_sppg_2025 WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_2025)) AS jumlahsppg,
-    (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_petugas_2025 WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_2025)) AS jumlahpetugas,
-    (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_supplier_2025 WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_supplier_2025)) AS jumlahsupplier,
-    (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_kelompok_2025 WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_2025)) AS jumlahkelompok,
-    (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_penerima_2025 WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_2025)) AS jumlahpenerima,
-    (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_mitra_2025 WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_2025)) AS jumlahmitra
-`;
-
 function toNumber(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value;
@@ -35,8 +25,18 @@ function toNumber(value: unknown): number {
   return 0;
 }
 
-export async function fetchMbgQuickStats(): Promise<MbgQuickStatsData> {
-  const rows = (await sequelizeMonev.query(MBG_QUICK_STATS_QUERY, {
+export async function fetchMbgQuickStats(year: string = "2026"): Promise<MbgQuickStatsData> {
+  const query = `
+    SELECT
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_sppg_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})) AS jumlahsppg,
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_petugas_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})) AS jumlahpetugas,
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_supplier_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_supplier_${year})) AS jumlahsupplier,
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_kelompok_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})) AS jumlahkelompok,
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_penerima_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})) AS jumlahpenerima,
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_mitra_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})) AS jumlahmitra
+  `;
+
+  const rows = (await sequelizeMonev.query(query, {
     type: QueryTypes.SELECT,
   })) as Array<Record<string, unknown>>;
 

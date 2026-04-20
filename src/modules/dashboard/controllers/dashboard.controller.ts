@@ -105,11 +105,14 @@ export const getQuickStats = async (req: Request, res: Response) => {
  */
 export const getMbgQuickStats = async (req: Request, res: Response) => {
   try {
+    const { year } = (req as any).query as { year?: string };
+    const selectedYear = year || "2026";
+
     logger.info(
-      `Fetching MBG quick stats for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching MBG quick stats for year: ${selectedYear}, user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const result = await fetchMbgQuickStats();
+    const result = await fetchMbgQuickStats(selectedYear);
     return sendSuccess(res, result, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching MBG quick stats: ${error.message}`);
@@ -120,23 +123,25 @@ export const getMbgQuickStats = async (req: Request, res: Response) => {
 
 /**
  * Get MBG map statistics for national/province/regency overlay.
- * Source: data_bgn_2025.data_summary_prov.
+ * Source: data_bgn_2025 raw tables.
  */
 export const getMbgMapStats = async (req: Request, res: Response) => {
   try {
-    const { scope, provinceName } = (req as any).query as {
+    const { scope, provinceName, year } = (req as any).query as {
       scope?: "national" | "province" | "regency";
       provinceName?: string;
+      year?: string;
     };
+    const selectedYear = year || "2026";
 
     const selectedScope =
       scope === "province" || scope === "regency" || scope === "national" ? scope : "national";
 
     logger.info(
-      `Fetching MBG map stats scope=${selectedScope}, provinceName=${provinceName || "-"} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching MBG map stats scope=${selectedScope}, year=${selectedYear}, provinceName=${provinceName || "-"} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const stats = await fetchMbgMapStats(selectedScope, provinceName);
+    const stats = await fetchMbgMapStats(selectedScope, provinceName, selectedYear);
     return sendSuccess(
       res,
       {
@@ -156,14 +161,16 @@ export const getMbgMapStats = async (req: Request, res: Response) => {
 
 /**
  * Get per-province indicator values for choropleth map coloring.
- * Source: data_bgn_2025.data_summary_prov (all rows).
+ * Source: data_bgn_2025 raw tables.
  */
 export const getMbgMapChoropleth = async (req: Request, res: Response) => {
   try {
+    const { year } = (req as any).query as { year?: string };
+    const selectedYear = year || "2026";
     logger.info(
-      `Fetching MBG map choropleth for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching MBG map choropleth year=${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
-    const data = await fetchMbgMapChoropleth();
+    const data = await fetchMbgMapChoropleth(selectedYear);
     return sendSuccess(res, data, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching MBG map choropleth: ${error.message}`);
@@ -176,12 +183,13 @@ export const getMbgMapChoropleth = async (req: Request, res: Response) => {
  */
 export const getPenerimaByRegency = async (req: Request, res: Response) => {
   try {
-    const { prov } = req.query as { prov?: string };
+    const { prov, year } = req.query as { prov?: string; year?: string };
+    const selectedYear = year || "2026";
     if (!prov || typeof prov !== "string" || !prov.trim()) {
       return res.status(400).json({ success: false, message: "Parameter prov wajib diisi" });
     }
-    logger.info(`Fetching penerima by regency for prov: ${prov}, user ${(req as any).user.id}`);
-    const data = await fetchPenerimaByRegency(prov.trim());
+    logger.info(`Fetching penerima by regency for prov: ${prov}, year: ${selectedYear}, user ${(req as any).user.id}`);
+    const data = await fetchPenerimaByRegency(prov.trim(), selectedYear);
     return sendSuccess(res, data, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching penerima by regency: ${error.message}`);
@@ -190,14 +198,16 @@ export const getPenerimaByRegency = async (req: Request, res: Response) => {
 };
 
 /**
- * Get per-province rankings for penerima, sppg, petugas from data_summary_prov.
+ * Get per-province rankings for penerima, sppg, petugas.
  */
 export const getMbgProvRankings = async (req: Request, res: Response) => {
   try {
+    const { year } = (req as any).query as { year?: string };
+    const selectedYear = year || "2026";
     logger.info(
-      `Fetching MBG province rankings for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching MBG province rankings year=${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
-    const data = await fetchProvRankings();
+    const data = await fetchProvRankings(selectedYear);
     return sendSuccess(res, data, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching MBG province rankings: ${error.message}`);
@@ -258,11 +268,13 @@ export const getMbgRealisasiBgn = async (req: Request, res: Response) => {
  */
 export const getMbgPenerimaRankings = async (req: Request, res: Response) => {
   try {
+    const { year } = (req as any).query as { year?: string };
+    const selectedYear = year || "2026";
     logger.info(
-      `Fetching MBG penerima rankings for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching MBG penerima rankings year=${selectedYear} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
-    const rankings = await fetchMbgPenerimaRankings();
+    const rankings = await fetchMbgPenerimaRankings(selectedYear);
     return sendSuccess(res, rankings, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching MBG penerima rankings: ${error.message}`);

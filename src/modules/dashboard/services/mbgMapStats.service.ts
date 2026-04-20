@@ -24,7 +24,7 @@ type ProvinceSummaryRow = {
   jumlahmitra: unknown;
 };
 
-const MBG_PROV_SUMMARY_QUERY = `
+const MBG_PROV_SUMMARY_QUERY_LEGACY = `
   SELECT
     wilkode,
     wilnama AS nama_provinsi,
@@ -141,17 +141,43 @@ export type MbgPenerimaKabRow = {
   persen_penerimakab: number;
 };
 
+function getProvSummaryQuery(year: string): string {
+  return `
+    SELECT
+      nmprov AS nama_provinsi,
+      SUM(CASE WHEN type = 'sppg' THEN nilai ELSE 0 END) AS jumlahsppg,
+      SUM(CASE WHEN type = 'petugas' THEN nilai ELSE 0 END) AS jumlahpetugas,
+      SUM(CASE WHEN type = 'supplier' THEN nilai ELSE 0 END) AS jumlahsupplier,
+      SUM(CASE WHEN type = 'kelompok' THEN nilai ELSE 0 END) AS jumlahkelompok,
+      SUM(CASE WHEN type = 'penerima' THEN nilai ELSE 0 END) AS jumlahpenerima,
+      SUM(CASE WHEN type = 'mitra' THEN nilai ELSE 0 END) AS jumlahmitra
+    FROM (
+      SELECT 'sppg' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_sppg_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})
+      UNION ALL
+      SELECT 'petugas' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_petugas_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})
+      UNION ALL
+      SELECT 'supplier' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_supplier_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_supplier_${year})
+      UNION ALL
+      SELECT 'kelompok' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_kelompok_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})
+      UNION ALL
+      SELECT 'penerima' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_penerima_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})
+      UNION ALL
+      SELECT 'mitra' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_mitra_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})
+    ) combined
+    GROUP BY nmprov
+  `;
+}
+
 /**
  * Returns per-province indicator data for choropleth map coloring.
- * Source: data_bgn_2025.data_summary_prov (all rows).
  */
-export async function fetchMbgMapChoropleth(): Promise<MbgProvChoroplethRow[]> {
-  const rows = (await sequelizeMonev.query(MBG_PROV_SUMMARY_QUERY, {
+export async function fetchMbgMapChoropleth(year: string = "2026"): Promise<MbgProvChoroplethRow[]> {
+  const rows = (await sequelizeMonev.query(getProvSummaryQuery(year), {
     type: QueryTypes.SELECT,
   })) as ProvinceSummaryRow[];
 
   return rows.map((row) => ({
-    wilkode: String(row.wilkode ?? "").trim(),
+    wilkode: "", // wilkode is not in raw tables, client uses normalizeName fallback
     nama_provinsi: row.nama_provinsi,
     jumlahsppg: toNumber(row.jumlahsppg),
     jumlahpetugas: toNumber(row.jumlahpetugas),
@@ -164,21 +190,20 @@ export async function fetchMbgMapChoropleth(): Promise<MbgProvChoroplethRow[]> {
 
 /**
  * Penerima per kabupaten/kota for a given province.
- * Source: data_bgn_2025.a_mbg_penerima_2026
  */
-export async function fetchPenerimaByRegency(prov: string): Promise<MbgPenerimaKabRow[]> {
+export async function fetchPenerimaByRegency(prov: string, year: string = "2026"): Promise<MbgPenerimaKabRow[]> {
   const rows = (await sequelizeMonev.query(
     `SELECT
        nmprov    AS provinsi,
        nmkabkota AS kabkota,
        SUM(nilai) AS penerimakab,
        ROUND(
-         (SUM(nilai) / SUM(SUM(nilai)) OVER()) * 100,
+         (SUM(nilai) / NULLIF(SUM(SUM(nilai)) OVER(), 0)) * 100,
          2
        ) AS persen_penerimakab
-     FROM data_bgn_2025.a_mbg_penerima_2026
+     FROM data_bgn_2025.a_mbg_penerima_${year}
      WHERE UPPER(TRIM(nmprov)) = UPPER(TRIM(:prov))
-       AND tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_2026)
+       AND tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})
      GROUP BY nmprov, nmkabkota
      ORDER BY nmkabkota`,
     { type: QueryTypes.SELECT, replacements: { prov } },
@@ -195,8 +220,9 @@ export async function fetchPenerimaByRegency(prov: string): Promise<MbgPenerimaK
 export async function fetchMbgMapStats(
   scope: MbgMapScope,
   provinceName?: string | null,
+  year: string = "2026",
 ): Promise<MbgMapStatsData | null> {
-  const rows = (await sequelizeMonev.query(MBG_PROV_SUMMARY_QUERY, {
+  const rows = (await sequelizeMonev.query(getProvSummaryQuery(year), {
     type: QueryTypes.SELECT,
   })) as ProvinceSummaryRow[];
 
