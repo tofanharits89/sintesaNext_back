@@ -32,8 +32,12 @@ export const getRealisasiBgnSP2D = async (req: Request, res: Response) => {
     return res.status(400).json({ success: false, message: "Tahun tidak valid" });
   }
 
-  // 2-digit year suffix for dipa_soutput table (e.g. 2025 -> 25)
-  const yr2 = String(year).slice(-2);
+  // Tabel realisasi menggunakan tahun penuh (dinamis).
+  // Tabel referensi dbref hanya tersedia s.d. tahun tertentu; gunakan tahun terakhir yang ada.
+  const REF_MAX_YEAR = 2025;
+  const refYear = Math.min(year, REF_MAX_YEAR);
+  // 2-digit suffix untuk dipa_soutput (e.g. 2025 -> 25)
+  const refYr2 = String(refYear).slice(-2);
 
   try {
     const sql = `
@@ -50,18 +54,18 @@ export const getRealisasiBgnSP2D = async (req: Request, res: Response) => {
         a.tglsp2d,
         SUM(a.realisasi) AS realisasi
       FROM monev${year}.a_realisasi_bgn_${year} a
-      LEFT JOIN dbref.t_dept_${year}    b  ON a.kddept = b.kddept
-      LEFT JOIN dbref.t_unit_${year}    c  ON a.kddept = c.kddept    AND a.kdunit   = c.kdunit
-      LEFT JOIN dbref.t_program_${year} l  ON a.kddept = l.kddept    AND a.kdunit   = l.kdunit    AND a.kdprogram = l.kdprogram
-      LEFT JOIN dbref.t_giat_${year}    m  ON a.kddept = m.kddept    AND a.kdunit   = m.kdunit    AND a.kdprogram = m.kdprogram AND a.kdgiat   = m.kdgiat
-      LEFT JOIN dbref.t_output_${year}  n  ON a.kddept = n.kddept    AND a.kdunit   = n.kdunit    AND a.kdprogram = n.kdprogram AND a.kdgiat   = n.kdgiat    AND a.kdoutput = n.kdoutput
-      LEFT JOIN dbref.dipa_soutput_${yr2} aa
-                                         ON a.kdsatker = aa.kdsatker AND a.kddept   = aa.kddept   AND a.kdunit    = aa.kdunit
-                                        AND a.kdprogram = aa.kdprogram AND a.kdgiat = aa.kdgiat   AND a.kdoutput  = aa.kdoutput AND a.kdsoutput = aa.kdsoutput
-      LEFT JOIN dbref.t_akun_${year}    p  ON a.kdakun  = p.kdakun
-      LEFT JOIN dbref.t_giat_${year}    q  ON a.kddept  = q.kddept   AND a.kdunit   = q.kdunit    AND a.kdprogram = q.kdprogram AND a.kdgiat   = q.kdgiat
-      LEFT JOIN dbref.t_fungsi_${year}  r  ON q.kdfungsi = r.kdfungsi
-      LEFT JOIN dbref.t_sfung_${year}   s  ON q.kdfungsi = s.kdfungsi AND q.kdsfung  = s.kdsfung
+      LEFT JOIN dbref.t_dept_${refYear}    b  ON a.kddept = b.kddept
+      LEFT JOIN dbref.t_unit_${refYear}    c  ON a.kddept = c.kddept    AND a.kdunit   = c.kdunit
+      LEFT JOIN dbref.t_program_${refYear} l  ON a.kddept = l.kddept    AND a.kdunit   = l.kdunit    AND a.kdprogram = l.kdprogram
+      LEFT JOIN dbref.t_giat_${refYear}    m  ON a.kddept = m.kddept    AND a.kdunit   = m.kdunit    AND a.kdprogram = m.kdprogram AND a.kdgiat   = m.kdgiat
+      LEFT JOIN dbref.t_output_${refYear}  n  ON a.kddept = n.kddept    AND a.kdunit   = n.kdunit    AND a.kdprogram = n.kdprogram AND a.kdgiat   = n.kdgiat    AND a.kdoutput = n.kdoutput
+      LEFT JOIN dbref.dipa_soutput_${refYr2} aa
+                                           ON a.kdsatker = aa.kdsatker AND a.kddept   = aa.kddept   AND a.kdunit    = aa.kdunit
+                                          AND a.kdprogram = aa.kdprogram AND a.kdgiat = aa.kdgiat   AND a.kdoutput  = aa.kdoutput AND a.kdsoutput = aa.kdsoutput
+      LEFT JOIN dbref.t_akun_${refYear}    p  ON a.kdakun  = p.kdakun
+      LEFT JOIN dbref.t_giat_${refYear}    q  ON a.kddept  = q.kddept   AND a.kdunit   = q.kdunit    AND a.kdprogram = q.kdprogram AND a.kdgiat   = q.kdgiat
+      LEFT JOIN dbref.t_fungsi_${refYear}  r  ON q.kdfungsi = r.kdfungsi
+      LEFT JOIN dbref.t_sfung_${refYear}   s  ON q.kdfungsi = s.kdfungsi AND q.kdsfung  = s.kdsfung
       WHERE a.tglsp2d >= :tglAwal AND a.tglsp2d <= :tglAkhir
       GROUP BY
         a.kddept, b.nmdept,
