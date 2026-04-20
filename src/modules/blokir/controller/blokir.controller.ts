@@ -1,13 +1,13 @@
 import { Request, Response } from "express";
 import { QueryTypes } from "sequelize";
-import sequelize from "../../../config/sequelizeMonev";
-import BlokirPerjadinSatker from "../../../models/Blokir";
+import sequelize from '../../../config/sequelizeMonev.js';
+import BlokirPerjadinSatker from '../../../models/Blokir.js';
 import {
   BlokirMonitoringResponse,
   BlokirSatkerMonitoringResponse,
   EditDispenBlokirPayload,
   EditDispenBlokirResponse,
-} from "../type/blokir.type";
+} from '../type/blokir.type.js';
 
 /**
  * Tayangkan Monitoring Blokir dengan pagination

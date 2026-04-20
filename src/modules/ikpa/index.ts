@@ -1,3 +1,3 @@
-import ikpaRoutes from "./routes/ikpa.routes";
+import ikpaRoutes from "./routes/ikpa.routes.js";
 
 export default ikpaRoutes;

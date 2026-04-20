@@ -1,15 +1,15 @@
 import { Request, Response } from "express";
-import sequelize from "../../../config/sequelize";
-import sequelizeMonev from "../../../config/sequelizeMonev";
+import sequelize from '../../../config/sequelize.js';
+import sequelizeMonev from '../../../config/sequelizeMonev.js';
 import { QueryTypes } from "sequelize";
-import Dispensasi from "../../../models/Dispensasi";
-import Kontrak from "../../../models/Kontrak";
-import Tup from "../../../models/Tup";
-import Lampiran from "../../../models/Lampiran"; // SPM lampiran
-import LampiranKontrak from "../../../models/Lampiran-kontrak";
-import LampiranTup from "../../../models/Lampiran-tup";
-import Satker from "../../../models/Carisatker";
-import Satker2 from "../../../models/Carisatker"; // fallback - using same model for kdkanwil lookup
+import Dispensasi from '../../../models/Dispensasi.js';
+import Kontrak from '../../../models/Kontrak.js';
+import Tup from '../../../models/Tup.js';
+import Lampiran from '../../../models/Lampiran.js'; // SPM lampiran
+import LampiranKontrak from '../../../models/Lampiran-kontrak.js';
+import LampiranTup from '../../../models/Lampiran-tup.js';
+import Satker from '../../../models/Carisatker.js';
+import Satker2 from '../../../models/Carisatker.js'; // fallback - using same model for kdkanwil lookup
 import moment from "moment-timezone";
 import multer from "multer";
 import fs from "fs";

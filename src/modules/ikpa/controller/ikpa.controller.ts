@@ -8,6 +8,10 @@ import path from "path";
 import fs from "fs";
 import { AuthUser } from "../../../utils/userContext.js";
 
+export interface AuthRequest extends Request {
+  user?: AuthUser | null;
+}
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const dir = "./public/Setuju_ikpa";
@@ -35,30 +39,30 @@ export const uploadIkpaFile = multer({
 });
 
 function applyIkpaScope(whereClause: Record<string, unknown>, user?: AuthUser | null) {
-    if (!user?.role) {
-        return { allowed: false, status: 401, error: "Authentication required" };
-    }
+  if (!user?.role) {
+    return { allowed: false, status: 401, error: "Authentication required" };
+  }
 
-    if (user.role === "kanwil_djpb") {
-        if (!user.kdkanwil) {
-            return { allowed: false, status: 403, error: "Missing kdkanwil for kanwil user" };
-        }
-        whereClause.kdkanwil = user.kdkanwil;
-        return { allowed: true };
+  if (user.role === "kanwil_djpb") {
+    if (!user.kdkanwil) {
+      return { allowed: false, status: 403, error: "Missing kdkanwil for kanwil user" };
     }
-
-    if (user.role === "kppn") {
-        if (!user.kdkppn) {
-            return { allowed: false, status: 403, error: "Missing kdkppn for kppn user" };
-        }
-        whereClause.kdkppn = user.kdkppn;
-        return { allowed: true };
-    }
-
+    whereClause.kdkanwil = user.kdkanwil;
     return { allowed: true };
+  }
+
+  if (user.role === "kppn") {
+    if (!user.kdkppn) {
+      return { allowed: false, status: 403, error: "Missing kdkppn for kppn user" };
+    }
+    whereClause.kdkppn = user.kdkppn;
+    return { allowed: true };
+  }
+
+  return { allowed: true };
 }
 
-export const getAllIkpa = async (req: Request, res: Response) => {
+export const getAllIkpa = async (req: AuthRequest, res: Response) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private, max-age=0");
     res.setHeader("Pragma", "no-cache");
@@ -188,7 +192,7 @@ export const deleteIkpa = async (req: Request, res: Response) => {
   }
 };
 
-export const getIkpaStats = async (req: Request, res: Response) => {
+export const getIkpaStats = async (req: AuthRequest, res: Response) => {
   try {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private, max-age=0");
     res.setHeader("Pragma", "no-cache");

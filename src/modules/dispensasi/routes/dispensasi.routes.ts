@@ -1,6 +1,6 @@
 import express, { Router } from "express";
-import { authenticate } from "../../../middleware/auth";
-import { SimpanDispensasi } from "../controllers/dispensasi-controller";
+import { authenticate } from '../../../middleware/auth.js';
+import { SimpanDispensasi } from '../controllers/dispensasi-controller.js';
 import {
   tayangDispensasi,
   tayangKontrak,
@@ -24,7 +24,7 @@ import {
   downloadFileDispenKontrak,
   downloadFileDispenTup,
   cariSatker,
-} from "../controllers/dispensasi-kppn";
+} from '../controllers/dispensasi-kppn.js';
 
 const router: Router = express.Router();
 

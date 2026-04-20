@@ -3,7 +3,7 @@ import {
   tayangMonitoringBlokir,
   tayangMonitoringBlokirSatker,
   editDispenBlokir,
-} from "../controller/blokir.controller";
+} from '../controller/blokir.controller.js';
 
 const router = Router();
 

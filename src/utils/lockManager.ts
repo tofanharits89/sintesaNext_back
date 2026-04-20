@@ -4,6 +4,7 @@
  * Ensures atomic operations across multiple server instances
  */
 
+// @ts-ignore - Ignore misconfigured redlock typing exports in node modules
 import RedlockModule from "redlock";
 import { cache } from "../services/infrastructure/cache/cache.js";
 import logger from "../config/logger.js";

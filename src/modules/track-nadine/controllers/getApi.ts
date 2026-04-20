@@ -57,6 +57,8 @@ export async function getApi(payload: any, io?: SocketIOServer) {
       throw new Error("Tidak ada data yang ditemukan.");
     }
 
+    console.log("DEBUG RAW NADINE DATA SAMPLE:", JSON.stringify(responseData[0], null, 2));
+
     const filteredData = responseData.filter((item: any) => {
       const perihal = item.DataNd?.Perihal?.toLowerCase() || "";
       const pengirim = item.DataNd?.PengirimND?.Pengirim?.NamaOrganisasi?.toLowerCase() || "";

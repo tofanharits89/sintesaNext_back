@@ -1,4 +1,4 @@
-export { default } from "./routes/dispensasi.routes";
+export { default } from './routes/dispensasi.routes.js';
 export {
   tayangDispensasi,
   tayangKontrak,
@@ -23,7 +23,7 @@ export {
   downloadFileDispenKontrak,
   downloadFileDispenTup,
   cariSatker,
-} from "./controllers/dispensasi-kppn";
+} from './controllers/dispensasi-kppn.js';
 export type {
   DispensasiSPM,
   DispensasiKontrak,
@@ -44,4 +44,4 @@ export type {
   SimplanLampiranTupPayload,
   ApiSuccessResponse,
   ApiErrorResponse,
-} from "./types/dispensasi.types";
+} from './types/dispensasi.types.js';

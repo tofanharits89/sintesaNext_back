@@ -1,3 +1,3 @@
-import blokirRoutes from "./route/blokir.route";
+import blokirRoutes from './route/blokir.route.js';
 
 export default blokirRoutes;

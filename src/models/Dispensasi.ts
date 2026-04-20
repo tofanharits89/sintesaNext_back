@@ -5,7 +5,7 @@ import {
   InferCreationAttributes,
   CreationOptional,
 } from "sequelize";
-import sequelize from "../config/sequelizeMonev";
+import sequelize from '../config/sequelizeMonev.js';
 
 /**
  * Dispensasi Model - maps to laporan_2023.dispensasi_spm
