@@ -1,0 +1,132 @@
+import type { Request, Response } from "express";
+import { QueryTypes } from "sequelize";
+import sequelizeMonev from "../../../config/sequelizeMonev.js";
+import logger from "../../../config/logger.js";
+import { sendSuccess, sendServerError } from "../../../utils/responseHelpers.js";
+
+/**
+ * GET /mbg/realisasi-sp2d?tglAwal=YYYY-MM-DD&tglAkhir=YYYY-MM-DD
+ * Tarik data realisasi BGN COA berdasarkan rentang tanggal SP2D.
+ * Tabel referensi bersifat dinamis berdasarkan tahun tglAwal.
+ */
+export const getRealisasiBgnSP2D = async (req: Request, res: Response) => {
+  const { tglAwal, tglAkhir } = req.query as { tglAwal?: string; tglAkhir?: string };
+
+  if (!tglAwal || !tglAkhir) {
+    return res.status(400).json({
+      success: false,
+      message: "Parameter tglAwal dan tglAkhir wajib diisi",
+    });
+  }
+
+  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+  if (!dateRegex.test(tglAwal) || !dateRegex.test(tglAkhir)) {
+    return res.status(400).json({
+      success: false,
+      message: "Format tanggal harus YYYY-MM-DD",
+    });
+  }
+
+  const year = parseInt(tglAwal.substring(0, 4), 10);
+  if (isNaN(year) || year < 2020 || year > 2035) {
+    return res.status(400).json({ success: false, message: "Tahun tidak valid" });
+  }
+
+  // 2-digit year suffix for dipa_soutput table (e.g. 2025 -> 25)
+  const yr2 = String(year).slice(-2);
+
+  try {
+    const sql = `
+      SELECT
+        a.kddept, b.nmdept,
+        a.kdunit, c.nmunit,
+        q.kdfungsi, r.nmfungsi,
+        q.kdsfung, s.nmsfung,
+        a.kdprogram, l.nmprogram,
+        a.kdgiat, m.nmgiat,
+        a.kdoutput, n.nmoutput,
+        a.kdsoutput, aa.ursoutput,
+        a.kdakun, p.nmakun,
+        a.tglsp2d,
+        SUM(a.realisasi) AS realisasi
+      FROM monev${year}.a_realisasi_bgn_${year} a
+      LEFT JOIN dbref.t_dept_${year}    b  ON a.kddept = b.kddept
+      LEFT JOIN dbref.t_unit_${year}    c  ON a.kddept = c.kddept    AND a.kdunit   = c.kdunit
+      LEFT JOIN dbref.t_program_${year} l  ON a.kddept = l.kddept    AND a.kdunit   = l.kdunit    AND a.kdprogram = l.kdprogram
+      LEFT JOIN dbref.t_giat_${year}    m  ON a.kddept = m.kddept    AND a.kdunit   = m.kdunit    AND a.kdprogram = m.kdprogram AND a.kdgiat   = m.kdgiat
+      LEFT JOIN dbref.t_output_${year}  n  ON a.kddept = n.kddept    AND a.kdunit   = n.kdunit    AND a.kdprogram = n.kdprogram AND a.kdgiat   = n.kdgiat    AND a.kdoutput = n.kdoutput
+      LEFT JOIN dbref.dipa_soutput_${yr2} aa
+                                         ON a.kdsatker = aa.kdsatker AND a.kddept   = aa.kddept   AND a.kdunit    = aa.kdunit
+                                        AND a.kdprogram = aa.kdprogram AND a.kdgiat = aa.kdgiat   AND a.kdoutput  = aa.kdoutput AND a.kdsoutput = aa.kdsoutput
+      LEFT JOIN dbref.t_akun_${year}    p  ON a.kdakun  = p.kdakun
+      LEFT JOIN dbref.t_giat_${year}    q  ON a.kddept  = q.kddept   AND a.kdunit   = q.kdunit    AND a.kdprogram = q.kdprogram AND a.kdgiat   = q.kdgiat
+      LEFT JOIN dbref.t_fungsi_${year}  r  ON q.kdfungsi = r.kdfungsi
+      LEFT JOIN dbref.t_sfung_${year}   s  ON q.kdfungsi = s.kdfungsi AND q.kdsfung  = s.kdsfung
+      WHERE a.tglsp2d >= :tglAwal AND a.tglsp2d <= :tglAkhir
+      GROUP BY
+        a.kddept, b.nmdept,
+        a.kdunit, c.nmunit,
+        q.kdfungsi, r.nmfungsi,
+        q.kdsfung, s.nmsfung,
+        a.kdprogram, l.nmprogram,
+        a.kdgiat, m.nmgiat,
+        a.kdoutput, n.nmoutput,
+        a.kdsoutput, aa.ursoutput,
+        a.kdakun, p.nmakun,
+        a.tglsp2d
+      ORDER BY a.tglsp2d DESC
+    `;
+
+    const results = await sequelizeMonev.query<Record<string, unknown>>(sql, {
+      replacements: { tglAwal, tglAkhir },
+      type: QueryTypes.SELECT,
+    });
+
+    logger.info(
+      `[MBG SP2D] OK - ${results.length} rows, year=${year}, user=${(req as any).user?.id}`,
+    );
+    return sendSuccess(res, results, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[MBG SP2D] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /mbg/rekap-lokus?thang=2025
+ * Rekap lokus penerima manfaat MBG per kabupaten/kota per bulan.
+ */
+export const getRekapLokusMBG = async (req: Request, res: Response) => {
+  const { thang } = req.query as { thang?: string };
+
+  if (!thang) {
+    return res.status(400).json({ success: false, message: "Parameter thang wajib diisi" });
+  }
+
+  const year = parseInt(thang, 10);
+  if (isNaN(year) || year < 2020 || year > 2035) {
+    return res.status(400).json({ success: false, message: "Tahun tidak valid" });
+  }
+
+  try {
+    const results = await sequelizeMonev.query<Record<string, unknown>>(
+      `SELECT
+        thang, kdprov, kdkanwil, prov, kdkabkota, nmkabkota,
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+        "Total_Tahunan", regional
+      FROM data_bgn_2025.lokus_mbg_rekap
+      WHERE thang = :thang
+      ORDER BY regional, kdprov, kdkabkota`,
+      { replacements: { thang: year.toString() }, type: QueryTypes.SELECT },
+    );
+
+    logger.info(
+      `[MBG Rekap Lokus] OK - ${results.length} rows, thang=${year}, user=${(req as any).user?.id}`,
+    );
+    return sendSuccess(res, results, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[MBG Rekap Lokus] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};

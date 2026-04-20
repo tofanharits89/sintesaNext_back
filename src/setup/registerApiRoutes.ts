@@ -34,6 +34,7 @@ import kkpRoutes from "../modules/monev-kkp/index.js";
 import pengendalianBelanjaRoutes from "../modules/pengendalian-belanja/index.js";
 import laporanRoutes from "../routes/laporanRoutes.js";
 import ikuPaRoutes from "../routes/ikuPaRoutes.js";
+import { mbgRoutes } from "../modules/mbg/index.js";
 
 // ... (existing code)
 
@@ -131,6 +132,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/monev-kkp`, kkpRoutes);
     app.use(`${apiPrefix}/pengendalian-belanja`, pengendalianBelanjaRoutes);
     app.use(`${apiPrefix}/iku-pa`, ikuPaRoutes);
+    app.use(`${apiPrefix}/mbg`, mbgRoutes);
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);
