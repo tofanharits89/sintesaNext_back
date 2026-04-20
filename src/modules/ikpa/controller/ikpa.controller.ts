@@ -41,6 +41,7 @@ export const getAllIkpa = async (req: Request, res: Response) => {
         const kdkppn = (req.query.kdkppn as string) || "";
         const kdsatker = (req.query.kdsatker as string) || "";
         const thang = (req.query.thang as string) || "";
+        const status = (req.query.status as string) || "";
         const offset = page * limit;
 
         const whereClause: any = {};
@@ -56,6 +57,23 @@ export const getAllIkpa = async (req: Request, res: Response) => {
         if (kdkppn) whereClause.kdkppn = kdkppn;
         if (kdsatker) whereClause.kdsatker = kdsatker;
         if (thang) whereClause.thang = thang;
+        
+        if (status && status !== 'all') {
+            const s = status.toLowerCase();
+            if (s === 'disetujui') {
+                whereClause.approval = { [Op.iLike]: '%disetuju%' };
+            } else if (s === 'ditolak') {
+                whereClause.approval = { [Op.iLike]: '%ditolak%' };
+            } else if (s === 'pending') {
+                whereClause.approval = {
+                    [Op.or]: [
+                        { [Op.iLike]: '%pending%' },
+                        { [Op.is]: null },
+                        ''
+                    ]
+                };
+            }
+        }
 
         const { count, rows } = await IkpaModel.findAndCountAll({
             where: whereClause,
