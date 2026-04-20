@@ -16,6 +16,7 @@ export const STANDARD_USER_FIELD_MAPPINGS: FieldMappings = {
   locked_until: 'lockedUntil',
   created_at: 'createdAt',
   updated_at: 'updatedAt',
+  allow_multi_session: 'allowMultiSession',
 };
 
 // Reverse mappings from camelCase to snake_case
@@ -27,6 +28,7 @@ export const REVERSE_USER_FIELD_MAPPINGS: FieldMappings = {
   lockedUntil: 'locked_until',
   createdAt: 'created_at',
   updatedAt: 'updated_at',
+  allowMultiSession: 'allow_multi_session',
 };
 
 /**

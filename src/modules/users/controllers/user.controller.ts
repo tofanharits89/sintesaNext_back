@@ -350,7 +350,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     const updates = (req as any).body;
 
     // Only allow updating certain fields for own profile
-    const allowedFields = ["name", "email", "password"] as string[];
+    const allowedFields = ["name", "email", "password", "allowMultiSession"] as string[];
 
     // If user has permission, allow updating more fields
     if ((req as any).user.role === "super_admin" || (req as any).user.role === "co_admin") {

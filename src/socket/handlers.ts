@@ -11,14 +11,10 @@ import { SOCKET_EVENTS } from "../types/socket-events.js";
 // Auth is handled at Engine.IO handshake via setupSocketAuthentication
 import { getBlockStatus } from "../middleware/ipBlocker.js";
 import SimpleAcknowledgmentHandler from "./simpleAcknowledgment.js";
+import { AuthUser } from "../utils/userContext.js";
 
 type AuthenticatedSocket = Socket & {
-  user: {
-    id: string;
-    username: string;
-    name: string;
-    role: string;
-  };
+  user: AuthUser;
 };
 
 // Connection tracking
@@ -320,6 +316,8 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
           username: connectedSocket.user.username,
           name: connectedSocket.user.name || connectedSocket.user.username, // Fallback to username
           role: connectedSocket.user.role,
+          nmkanwil: connectedSocket.user.nmkanwil,
+          nmkppn: connectedSocket.user.nmkppn,
         },
         connectedAt: (connectedSocket as any)._connectedAt || new Date().toISOString(),
         loginAt: (connectedSocket as any)._loginAt || new Date().toISOString(),

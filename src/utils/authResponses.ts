@@ -28,6 +28,7 @@ export interface UserResponse {
   nmkppn?: string;       // Direct from db nmkppn
   status: string;
   createdAt: Date | string;
+  allowMultiSession?: boolean;
 }
 
 /**
@@ -55,5 +56,6 @@ export function createUserResponse(user: any): UserResponse {
     nmkppn: isModel ? user.nmkppn : user.nmkppn,                      // Direct from db nmkppn
     status: isModel ? user.status : user.status,
     createdAt: isModel ? (user.createdAt || user.created_at) : (user.createdAt || user.created_at),
+    allowMultiSession: isModel ? user.allow_multi_session : user.allow_multi_session,
   };
 }

@@ -121,7 +121,7 @@ export class LoginHistoryService {
           {
             model: User as any,
             as: 'user',
-            attributes: ['id', 'username', 'name', 'role'],
+            attributes: ['id', 'username', 'name', 'role', 'nmkanwil', 'nmkppn'],
           },
         ],
         order: [['login_timestamp', 'DESC']],
@@ -139,6 +139,8 @@ export class LoginHistoryService {
         ipAddress: (row as any).ip_address || null,
         userAgent: (row as any).user_agent || '',
         location: (row as any).location || null,
+        nmkanwil: (row as any).user?.nmkanwil || null,
+        nmkppn: (row as any).user?.nmkppn || null,
         createdAt: (row as any).created_at?.toISOString?.() || String((row as any).created_at),
       }));
 
