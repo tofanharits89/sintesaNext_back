@@ -6,6 +6,7 @@ import { IkpaCreatePayload, IkpaResponse } from "../types/ikpa.types";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { AuthUser } from "../../../utils/userContext.js";
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -33,8 +34,36 @@ export const uploadIkpaFile = multer({
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
 });
 
+function applyIkpaScope(whereClause: Record<string, unknown>, user?: AuthUser | null) {
+    if (!user?.role) {
+        return { allowed: false, status: 401, error: "Authentication required" };
+    }
+
+    if (user.role === "kanwil_djpb") {
+        if (!user.kdkanwil) {
+            return { allowed: false, status: 403, error: "Missing kdkanwil for kanwil user" };
+        }
+        whereClause.kdkanwil = user.kdkanwil;
+        return { allowed: true };
+    }
+
+    if (user.role === "kppn") {
+        if (!user.kdkppn) {
+            return { allowed: false, status: 403, error: "Missing kdkppn for kppn user" };
+        }
+        whereClause.kdkppn = user.kdkppn;
+        return { allowed: true };
+    }
+
+    return { allowed: true };
+}
+
 export const getAllIkpa = async (req: Request, res: Response) => {
     try {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private, max-age=0");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+
         const page = parseInt(req.query.page as string) || 0;
         const limit = parseInt(req.query.limit as string) || 10;
         const search = (req.query.search as string) || "";
@@ -45,6 +74,11 @@ export const getAllIkpa = async (req: Request, res: Response) => {
         const offset = page * limit;
 
         const whereClause: any = {};
+
+        const scopeResult = applyIkpaScope(whereClause, req.user);
+        if (!scopeResult.allowed) {
+            return res.status(scopeResult.status ?? 403).json({ error: scopeResult.error });
+        }
 
         if (search) {
             whereClause[Op.or] = [
@@ -160,11 +194,20 @@ export const deleteIkpa = async (req: Request, res: Response) => {
 
 export const getIkpaStats = async (req: Request, res: Response) => {
     try {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private, max-age=0");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+
         const kdkppn = (req.query.kdkppn as string) || "";
         const kdsatker = (req.query.kdsatker as string) || "";
         const thang = (req.query.thang as string) || "";
 
         const whereClause: any = {};
+        const scopeResult = applyIkpaScope(whereClause, req.user);
+        if (!scopeResult.allowed) {
+            return res.status(scopeResult.status ?? 403).json({ error: scopeResult.error });
+        }
+
         if (kdkppn) whereClause.kdkppn = kdkppn;
         if (kdsatker) whereClause.kdsatker = kdsatker;
         if (thang) whereClause.thang = thang;

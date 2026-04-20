@@ -71,6 +71,7 @@ export function redisRequestCache(options: Options = {}) {
       "/users",
       "/saved-queries",
       "/monitoring",     // monitoring endpoints must reflect real-time data
+      "/ikpa",           // IKPA monitoring data must reflect the latest updates immediately
     ],
     skipMethods = ["POST", "PUT", "PATCH", "DELETE"],
   } = options;
