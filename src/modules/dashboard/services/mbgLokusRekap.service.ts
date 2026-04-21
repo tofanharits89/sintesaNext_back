@@ -6,7 +6,7 @@ import sequelizeMonev from "../../../config/sequelizeMonev.js";
 // ---------------------------------------------------------------------------
 export interface LokusRow {
   thang: string;
-  PROV: string;
+  prov: string;
   kdkabkota: string;
   nmkabkota: string;
   kdkanwil: string | null;
@@ -41,27 +41,27 @@ export async function fetchLokusProvinsi(kdkanwil?: string): Promise<LokusProvin
 
   if (kdkanwil) {
     sql = `
-      SELECT DISTINCT "PROV"
+      SELECT DISTINCT prov
       FROM data_bgn_2025.lokus_mbg_rekap
       WHERE kdkanwil = :kdkanwil
-      ORDER BY "PROV"
+      ORDER BY prov
     `;
     replacements.kdkanwil = kdkanwil;
   } else {
     sql = `
-      SELECT DISTINCT "PROV"
+      SELECT DISTINCT prov
       FROM data_bgn_2025.lokus_mbg_rekap
-      ORDER BY "PROV"
+      ORDER BY prov
     `;
   }
 
-  const rows = await sequelizeMonev.query<{ PROV: string }>(sql, {
+  const rows = await sequelizeMonev.query<{ prov: string }>(sql, {
     replacements,
     type: QueryTypes.SELECT,
   });
 
   return {
-    provinsi: rows.map((r) => r.PROV).filter(Boolean),
+    provinsi: rows.map((r) => r.prov).filter(Boolean),
   };
 }
 
@@ -83,7 +83,7 @@ export async function fetchLokusData(
     prov.forEach((p, i) => {
       replacements[`prov${i}`] = p;
     });
-    conditions.push(`"PROV" IN (${provPlaceholders})`);
+    conditions.push(`prov IN (${provPlaceholders})`);
   }
 
   if (kdkanwil) {
@@ -96,7 +96,7 @@ export async function fetchLokusData(
   const sql = `
     SELECT
       thang,
-      "PROV",
+      prov,
       kdkabkota,
       nmkabkota,
       kdkanwil,
@@ -123,7 +123,7 @@ export async function fetchLokusExportAll(): Promise<LokusDataResponse> {
   const sql = `
     SELECT
       thang,
-      "PROV",
+      prov,
       kdkabkota,
       nmkabkota,
       kdkanwil,

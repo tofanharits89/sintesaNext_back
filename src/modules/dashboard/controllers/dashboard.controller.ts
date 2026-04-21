@@ -39,6 +39,24 @@ import {
   fetchLokusData,
   fetchLokusExportAll,
 } from "../services/mbgLokusRekap.service.js";
+import {
+  fetchNtpKategori,
+  fetchNtpProvinsi,
+  fetchNtpData,
+  fetchNtpExport,
+} from "../services/ntpNtn.service.js";
+import {
+  fetchPdrbKategori,
+  fetchPdrbProvinsi,
+  fetchPdrbData,
+  fetchPdrbExport,
+} from "../services/pdrbLu.service.js";
+import {
+  fetchKomoditasKategori,
+  fetchKomoditasProvinsi,
+  fetchKomoditasData,
+  fetchKomoditasExport,
+} from "../services/komoditas.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -999,6 +1017,207 @@ export const getMbgLokusExport = async (req: Request, res: Response) => {
     return sendSuccess(res, data as any, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching lokus export: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+// ---------------------------------------------------------------------------
+// OWID – NTP/NTN
+// ---------------------------------------------------------------------------
+
+export const getOwidNtpKategori = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2025" } = (req as any).query as { tahun?: string };
+    const data = await fetchNtpKategori(tahun);
+    return sendSuccess(res, { kategori: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching NTP kategori: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidNtpProvinsi = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2025", kdkanwil } = (req as any).query as {
+      tahun?: string;
+      kdkanwil?: string;
+    };
+    const data = await fetchNtpProvinsi(tahun, kdkanwil);
+    return sendSuccess(res, { provinsi: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching NTP provinsi: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidNtpData = async (req: Request, res: Response) => {
+  try {
+    const {
+      tahun = "2025",
+      provinsi,
+      kategori,
+      kdkanwil,
+    } = (req as any).query as {
+      tahun?: string;
+      provinsi?: string;
+      kategori?: string;
+      kdkanwil?: string;
+    };
+    const provList = provinsi
+      ? provinsi
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+    const kat = kategori || "Petani";
+    const rows = await fetchNtpData(provList, kat, tahun, kdkanwil);
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching NTP data: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidNtpExport = async (req: Request, res: Response) => {
+  try {
+    const rows = await fetchNtpExport();
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching NTP export: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+// ---------------------------------------------------------------------------
+// OWID – PDRB
+// ---------------------------------------------------------------------------
+
+export const getOwidPdrbKategori = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2025" } = (req as any).query as { tahun?: string };
+    const data = await fetchPdrbKategori(tahun);
+    return sendSuccess(res, { kategori: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching PDRB kategori: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidPdrbProvinsi = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2025", kdkanwil } = (req as any).query as {
+      tahun?: string;
+      kdkanwil?: string;
+    };
+    const data = await fetchPdrbProvinsi(tahun, kdkanwil);
+    return sendSuccess(res, { provinsi: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching PDRB provinsi: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidPdrbData = async (req: Request, res: Response) => {
+  try {
+    const {
+      tahun = "2025",
+      provinsi,
+      kategori,
+      kdkanwil,
+    } = (req as any).query as {
+      tahun?: string;
+      provinsi?: string;
+      kategori?: string;
+      kdkanwil?: string;
+    };
+    const provList = provinsi
+      ? provinsi
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+    const kat = kategori || "A Pertanian, Kehutanan dan Perikanan";
+    const rows = await fetchPdrbData(provList, kat, tahun, kdkanwil);
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching PDRB data: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidPdrbExport = async (req: Request, res: Response) => {
+  try {
+    const rows = await fetchPdrbExport();
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching PDRB export: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+// ---------------------------------------------------------------------------
+// OWID – Komoditas
+// ---------------------------------------------------------------------------
+
+export const getOwidKomoditasKategori = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2025" } = (req as any).query as { tahun?: string };
+    const data = await fetchKomoditasKategori(tahun);
+    return sendSuccess(res, { kategori: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching Komoditas kategori: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidKomoditasProvinsi = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2025", kdkanwil } = (req as any).query as {
+      tahun?: string;
+      kdkanwil?: string;
+    };
+    const data = await fetchKomoditasProvinsi(tahun, kdkanwil);
+    return sendSuccess(res, { provinsi: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching Komoditas provinsi: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidKomoditasData = async (req: Request, res: Response) => {
+  try {
+    const {
+      tahun = "2025",
+      provinsi,
+      kategori,
+      kdkanwil,
+    } = (req as any).query as {
+      tahun?: string;
+      provinsi?: string;
+      kategori?: string;
+      kdkanwil?: string;
+    };
+    const provList = provinsi
+      ? provinsi
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+    const kat = kategori || "Beras Premium";
+    const rows = await fetchKomoditasData(provList, kat, tahun, kdkanwil);
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching Komoditas data: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getOwidKomoditasExport = async (req: Request, res: Response) => {
+  try {
+    const rows = await fetchKomoditasExport();
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching Komoditas export: ${error.message}`);
     return sendServerError(res, "Database error");
   }
 };

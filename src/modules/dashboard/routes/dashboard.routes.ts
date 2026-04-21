@@ -22,6 +22,18 @@ import {
   getRealisasiKLPerFungsi,
   getProgramData,
   getEfisiensiData,
+  getOwidNtpKategori,
+  getOwidNtpProvinsi,
+  getOwidNtpData,
+  getOwidNtpExport,
+  getOwidPdrbKategori,
+  getOwidPdrbProvinsi,
+  getOwidPdrbData,
+  getOwidPdrbExport,
+  getOwidKomoditasKategori,
+  getOwidKomoditasProvinsi,
+  getOwidKomoditasData,
+  getOwidKomoditasExport,
 } from "../controllers/dashboard.controller.js";
 import { dailyPrivateAlignedCache } from "../../../middleware/cacheMiddleware.js";
 
@@ -99,5 +111,38 @@ router.get(
 );
 router.get("/program-data", authenticate, dailyPrivateAlignedCache(), getProgramData);
 router.get("/efisiensi", authenticate, dailyPrivateAlignedCache(), getEfisiensiData);
+
+// OWID – NTP/NTN
+router.get("/owid/ntp-kategori", authenticate, dailyPrivateAlignedCache(), getOwidNtpKategori);
+router.get("/owid/ntp-provinsi", authenticate, dailyPrivateAlignedCache(), getOwidNtpProvinsi);
+router.get("/owid/ntp-data", authenticate, dailyPrivateAlignedCache(), getOwidNtpData);
+router.get("/owid/ntp-export", authenticate, dailyPrivateAlignedCache(), getOwidNtpExport);
+
+// OWID – PDRB
+router.get("/owid/pdrb-kategori", authenticate, dailyPrivateAlignedCache(), getOwidPdrbKategori);
+router.get("/owid/pdrb-provinsi", authenticate, dailyPrivateAlignedCache(), getOwidPdrbProvinsi);
+router.get("/owid/pdrb-data", authenticate, dailyPrivateAlignedCache(), getOwidPdrbData);
+router.get("/owid/pdrb-export", authenticate, dailyPrivateAlignedCache(), getOwidPdrbExport);
+
+// OWID – Komoditas
+router.get(
+  "/owid/komoditas-kategori",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getOwidKomoditasKategori,
+);
+router.get(
+  "/owid/komoditas-provinsi",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getOwidKomoditasProvinsi,
+);
+router.get("/owid/komoditas-data", authenticate, dailyPrivateAlignedCache(), getOwidKomoditasData);
+router.get(
+  "/owid/komoditas-export",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getOwidKomoditasExport,
+);
 
 export default router;
