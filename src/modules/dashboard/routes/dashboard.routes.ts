@@ -11,6 +11,9 @@ import {
   getMbgRealisasiBgn,
   getMbgSebaranPenerima,
   getMbgEfektivitasProgram,
+  getMbgLokusProvinsi,
+  getMbgLokusData,
+  getMbgLokusExport,
   getRealisasiPerJenisBelanja,
   getRealisasiKLPaguProgramTerbesar,
   getTrenRealisasiBulananPerJenisBelanja,
@@ -55,6 +58,9 @@ router.get(
   dailyPrivateAlignedCache(),
   getMbgEfektivitasProgram,
 );
+router.get("/mbg/lokus-provinsi", authenticate, dailyPrivateAlignedCache(), getMbgLokusProvinsi);
+router.get("/mbg/lokus-data", authenticate, dailyPrivateAlignedCache(), getMbgLokusData);
+router.get("/mbg/lokus-export", authenticate, dailyPrivateAlignedCache(), getMbgLokusExport);
 router.get(
   "/realisasi-per-jenis-belanja",
   authenticate,

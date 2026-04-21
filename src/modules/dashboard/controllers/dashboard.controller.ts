@@ -34,6 +34,11 @@ import {
 import { fetchRealisasiBgn } from "../services/mbgRealisasiBgn.service.js";
 import { fetchSebaranPenerima } from "../services/mbgSebaranPenerima.service.js";
 import { fetchEfektivitasProgram } from "../services/mbgEfektivitasProgram.service.js";
+import {
+  fetchLokusProvinsi,
+  fetchLokusData,
+  fetchLokusExportAll,
+} from "../services/mbgLokusRekap.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -188,7 +193,9 @@ export const getPenerimaByRegency = async (req: Request, res: Response) => {
     if (!prov || typeof prov !== "string" || !prov.trim()) {
       return res.status(400).json({ success: false, message: "Parameter prov wajib diisi" });
     }
-    logger.info(`Fetching penerima by regency for prov: ${prov}, year: ${selectedYear}, user ${(req as any).user.id}`);
+    logger.info(
+      `Fetching penerima by regency for prov: ${prov}, year: ${selectedYear}, user ${(req as any).user.id}`,
+    );
     const data = await fetchPenerimaByRegency(prov.trim(), selectedYear);
     return sendSuccess(res, data, "Success", 200);
   } catch (error: any) {
@@ -937,6 +944,61 @@ export const getEfisiensiData = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error(`Error fetching efisiensi data: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Lokus MBG Rekap – province list + monthly data
+// ---------------------------------------------------------------------------
+
+export const getMbgLokusProvinsi = async (req: Request, res: Response) => {
+  try {
+    const { kdkanwil } = (req as any).query as { kdkanwil?: string };
+    logger.info(
+      `Fetching lokus provinsi (kdkanwil=${kdkanwil ?? "all"}) for user ${(req as any).user.id}`,
+    );
+    const data = await fetchLokusProvinsi(kdkanwil);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching lokus provinsi: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getMbgLokusData = async (req: Request, res: Response) => {
+  try {
+    const { prov, tahun, kdkanwil } = (req as any).query as {
+      prov?: string;
+      tahun?: string;
+      kdkanwil?: string;
+    };
+    const selectedTahun = tahun || "2025";
+    const provList = prov
+      ? prov
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+
+    logger.info(
+      `Fetching lokus data (prov=${provList.join("|")}, tahun=${selectedTahun}, kdkanwil=${kdkanwil ?? "all"}) for user ${(req as any).user.id}`,
+    );
+    const data = await fetchLokusData(provList, selectedTahun, kdkanwil);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching lokus data: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getMbgLokusExport = async (req: Request, res: Response) => {
+  try {
+    logger.info(`Fetching lokus export all data for user ${(req as any).user.id}`);
+    const data = await fetchLokusExportAll();
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching lokus export: ${error.message}`);
     return sendServerError(res, "Database error");
   }
 };
