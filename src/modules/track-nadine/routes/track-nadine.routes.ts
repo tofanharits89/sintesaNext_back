@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { authenticate } from "../../../middleware/auth.js";
 import { getApi, getApiKonsep } from "../controllers/getApi.js";
 import { notaDetail } from "../controllers/notaDetail.js";
+import { konsepDetail } from "../controllers/konsepDetail.js";
 import { updateToken } from "../controllers/cektoken.js";
 
 const router = express.Router();
@@ -42,6 +43,21 @@ router.get("/disposisi/detail/:id/:token", authenticate, async (req: Request, re
     return res
       .status(500)
       .json({ success: false, message: error?.message || "Failed to fetch detail" });
+  }
+});
+
+/**
+ * GET /api/konsep/detail/:id/:token
+ */
+router.get("/konsep/detail/:id/:token", authenticate, async (req: Request, res: Response) => {
+  try {
+    const { id, token } = req.params;
+    const data = await konsepDetail(id, token);
+    return res.json({ success: true, id, data });
+  } catch (error: any) {
+    return res
+      .status(500)
+      .json({ success: false, message: error?.message || "Failed to fetch konsep detail" });
   }
 });
 
