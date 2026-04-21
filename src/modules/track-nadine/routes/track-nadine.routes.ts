@@ -1,6 +1,6 @@
 import express from "express";
 import type { Request, Response } from "express";
-import { authenticate } from "../../../middleware/auth.js";
+import { authenticate, requireRole } from "../../../middleware/auth.js";
 import { getApi, getApiKonsep } from "../controllers/getApi.js";
 import { notaDetail } from "../controllers/notaDetail.js";
 import { konsepDetail } from "../controllers/konsepDetail.js";
@@ -12,7 +12,7 @@ const router = express.Router();
  * GET /api/disposisi
  * Query params: limit, offset, search
  */
-router.get("/disposisi", authenticate, async (req: Request, res: Response) => {
+router.get("/disposisi", authenticate, requireRole("nadine", "view"), async (req: Request, res: Response) => {
   try {
     const { limit, offset = 0, search } = req.query as any;
     const payload = {
@@ -33,7 +33,7 @@ router.get("/disposisi", authenticate, async (req: Request, res: Response) => {
 /**
  * GET /api/disposisi/detail/:id/:token
  */
-router.get("/disposisi/detail/:id/:token", authenticate, async (req: Request, res: Response) => {
+router.get("/disposisi/detail/:id/:token", authenticate, requireRole("nadine", "view"), async (req: Request, res: Response) => {
   try {
     const { id, token } = req.params;
     const io = req.app.get("io");
@@ -49,7 +49,7 @@ router.get("/disposisi/detail/:id/:token", authenticate, async (req: Request, re
 /**
  * GET /api/konsep/detail/:id/:token
  */
-router.get("/konsep/detail/:id/:token", authenticate, async (req: Request, res: Response) => {
+router.get("/konsep/detail/:id/:token", authenticate, requireRole("nadine", "view"), async (req: Request, res: Response) => {
   try {
     const { id, token } = req.params;
     const data = await konsepDetail(id, token);
@@ -64,7 +64,7 @@ router.get("/konsep/detail/:id/:token", authenticate, async (req: Request, res: 
 /**
  * GET /update-token
  */
-router.get("/update-token", authenticate, async (req: Request, res: Response) => {
+router.get("/update-token", authenticate, requireRole("nadine", "view"), async (req: Request, res: Response) => {
   try {
     const data = await updateToken();
     return res.json({ statustoken: true, data });
@@ -79,7 +79,7 @@ router.get("/update-token", authenticate, async (req: Request, res: Response) =>
  * GET /api/keluar
  * Query params: limit, offset, general
  */
-router.get("/keluar", authenticate, async (req: Request, res: Response) => {
+router.get("/keluar", authenticate, requireRole("nadine", "view"), async (req: Request, res: Response) => {
   try {
     const { limit, offset = 0, general } = req.query as any;
     const payload = {
