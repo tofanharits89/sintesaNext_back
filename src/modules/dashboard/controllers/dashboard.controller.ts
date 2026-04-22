@@ -58,6 +58,7 @@ import {
   fetchKomoditasExport,
 } from "../services/komoditas.service.js";
 import { fetchPetugasProvinsi, fetchPetugasData } from "../services/petugas.service.js";
+import { fetchSppgKanwil, fetchSppgData } from "../services/sppg.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -1251,6 +1252,41 @@ export const getMbgPetugasData = async (req: Request, res: Response) => {
     return sendSuccess(res, { rows } as any, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching Petugas data: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+// ---------------------------------------------------------------------------
+// MBG – SPPG
+// ---------------------------------------------------------------------------
+
+export const getMbgSppgKanwil = async (req: Request, res: Response) => {
+  try {
+    const { kdkanwil } = (req as any).query as { kdkanwil?: string };
+    const data = await fetchSppgKanwil(kdkanwil);
+    return sendSuccess(res, { kanwil: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching SPPG kanwil: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getMbgSppgData = async (req: Request, res: Response) => {
+  try {
+    const { kanwil, kdkanwil } = (req as any).query as {
+      kanwil?: string;
+      kdkanwil?: string;
+    };
+    const kanwilList = kanwil
+      ? kanwil
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean)
+      : [];
+    const rows = await fetchSppgData(kanwilList, kdkanwil);
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching SPPG data: ${error.message}`);
     return sendServerError(res, "Database error");
   }
 };

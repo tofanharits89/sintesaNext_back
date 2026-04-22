@@ -36,6 +36,8 @@ import {
   getOwidKomoditasExport,
   getMbgPetugasProvinsi,
   getMbgPetugasData,
+  getMbgSppgKanwil,
+  getMbgSppgData,
 } from "../controllers/dashboard.controller.js";
 import { dailyPrivateAlignedCache } from "../../../middleware/cacheMiddleware.js";
 
@@ -155,5 +157,9 @@ router.get(
   getMbgPetugasProvinsi,
 );
 router.get("/mbg/petugas-data", authenticate, dailyPrivateAlignedCache(), getMbgPetugasData);
+
+// MBG – SPPG
+router.get("/mbg/sppg-kanwil", authenticate, dailyPrivateAlignedCache(), getMbgSppgKanwil);
+router.get("/mbg/sppg-data", authenticate, dailyPrivateAlignedCache(), getMbgSppgData);
 
 export default router;
