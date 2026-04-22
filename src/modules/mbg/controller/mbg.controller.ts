@@ -134,3 +134,69 @@ export const getRekapLokusMBG = async (req: Request, res: Response) => {
     return sendServerError(res, err.message);
   }
 };
+
+// Whitelist to prevent SQL injection
+const ALLOWED_UNDUH_TABLES = new Set([
+  "a_mbg_sppg_2025", "a_mbg_petugas_2025", "a_mbg_supplier_2025",
+  "a_mbg_kelompok_2025", "a_mbg_penerima_2025", "a_mbg_mitra_2025",
+  "a_mbg_sppg_2026", "a_mbg_petugas_2026", "a_mbg_supplier_2026",
+  "a_mbg_kelompok_2026", "a_mbg_penerima_2026", "a_mbg_mitra_2026",
+]);
+
+/**
+ * GET /mbg/unduh-data?tabel=a_mbg_sppg_2026&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
+ * Download aggregate MBG data by category table with optional date range filter.
+ */
+export const getUnduhDataMBG = async (req: Request, res: Response) => {
+  const { tabel, dateFrom, dateTo } = req.query as {
+    tabel?: string;
+    dateFrom?: string;
+    dateTo?: string;
+  };
+
+  if (!tabel) {
+    return res.status(400).json({ success: false, message: "Parameter 'tabel' wajib diisi" });
+  }
+
+  if (!ALLOWED_UNDUH_TABLES.has(tabel)) {
+    return res.status(400).json({ success: false, message: `Tabel tidak diizinkan: ${tabel}` });
+  }
+
+  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+  if (dateFrom && !dateRegex.test(dateFrom)) {
+    return res.status(400).json({ success: false, message: "Format dateFrom harus YYYY-MM-DD" });
+  }
+  if (dateTo && !dateRegex.test(dateTo)) {
+    return res.status(400).json({ success: false, message: "Format dateTo harus YYYY-MM-DD" });
+  }
+
+  try {
+    const replacements: Record<string, string> = {};
+    let whereSql = "";
+    if (dateFrom && dateTo) {
+      whereSql = " WHERE tgtarik BETWEEN :dateFrom AND :dateTo";
+      replacements.dateFrom = dateFrom;
+      replacements.dateTo = dateTo;
+    } else if (dateFrom) {
+      whereSql = " WHERE tgtarik >= :dateFrom";
+      replacements.dateFrom = dateFrom;
+    } else if (dateTo) {
+      whereSql = " WHERE tgtarik <= :dateTo";
+      replacements.dateTo = dateTo;
+    }
+
+    const sql = `SELECT * FROM data_bgn_2025.${tabel}${whereSql} ORDER BY tgtarik ASC`;
+    const rows = await sequelizeMonev.query(sql, {
+      replacements,
+      type: QueryTypes.SELECT,
+    });
+
+    logger.info(
+      `[MBG Unduh Data] OK - ${rows.length} rows, tabel=${tabel}, user=${(req as any).user?.id}`,
+    );
+    return sendSuccess(res, rows as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[MBG Unduh Data] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};

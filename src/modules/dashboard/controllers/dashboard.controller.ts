@@ -59,6 +59,7 @@ import {
 } from "../services/komoditas.service.js";
 import { fetchPetugasProvinsi, fetchPetugasData } from "../services/petugas.service.js";
 import { fetchSppgKanwil, fetchSppgData } from "../services/sppg.service.js";
+import { fetchUnduhData } from "../services/unduhData.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -1288,5 +1289,24 @@ export const getMbgSppgData = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error(`Error fetching SPPG data: ${error.message}`);
     return sendServerError(res, "Database error");
+  }
+};
+
+// MBG – Unduh Data (aggregate tables by category)
+export const getMbgUnduhData = async (req: Request, res: Response) => {
+  try {
+    const { tabel, dateFrom, dateTo } = (req as any).query as {
+      tabel?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    };
+    if (!tabel) {
+      return res.status(400).json({ success: false, message: "Parameter 'tabel' wajib diisi" });
+    }
+    const rows = await fetchUnduhData(tabel, dateFrom, dateTo);
+    return sendSuccess(res, { data: rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching unduh data: ${error.message}`);
+    return sendServerError(res, error.message || "Database error");
   }
 };

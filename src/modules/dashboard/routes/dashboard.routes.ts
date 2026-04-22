@@ -38,6 +38,7 @@ import {
   getMbgPetugasData,
   getMbgSppgKanwil,
   getMbgSppgData,
+  getMbgUnduhData,
 } from "../controllers/dashboard.controller.js";
 import { dailyPrivateAlignedCache } from "../../../middleware/cacheMiddleware.js";
 
@@ -161,5 +162,8 @@ router.get("/mbg/petugas-data", authenticate, dailyPrivateAlignedCache(), getMbg
 // MBG – SPPG
 router.get("/mbg/sppg-kanwil", authenticate, dailyPrivateAlignedCache(), getMbgSppgKanwil);
 router.get("/mbg/sppg-data", authenticate, dailyPrivateAlignedCache(), getMbgSppgData);
+
+// MBG – Unduh Data
+router.get("/mbg/unduh-data", authenticate, getMbgUnduhData);
 
 export default router;
