@@ -57,6 +57,7 @@ import {
   fetchKomoditasData,
   fetchKomoditasExport,
 } from "../services/komoditas.service.js";
+import { fetchPetugasProvinsi, fetchPetugasData } from "../services/petugas.service.js";
 
 /**
  * Get dashboard quick statistics
@@ -1218,6 +1219,38 @@ export const getOwidKomoditasExport = async (req: Request, res: Response) => {
     return sendSuccess(res, { rows } as any, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching Komoditas export: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+// ---------------------------------------------------------------------------
+// MBG – Petugas
+// ---------------------------------------------------------------------------
+
+export const getMbgPetugasProvinsi = async (req: Request, res: Response) => {
+  try {
+    const { kdkanwil } = (req as any).query as { kdkanwil?: string };
+    const data = await fetchPetugasProvinsi(kdkanwil);
+    return sendSuccess(res, { provinsi: data } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching Petugas provinsi: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+export const getMbgPetugasData = async (req: Request, res: Response) => {
+  try {
+    const { provinsi, kdkanwil } = (req as any).query as {
+      provinsi?: string;
+      kdkanwil?: string;
+    };
+    if (!provinsi) {
+      return sendSuccess(res, { rows: [] } as any, "Success", 200);
+    }
+    const rows = await fetchPetugasData(provinsi, kdkanwil);
+    return sendSuccess(res, { rows } as any, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching Petugas data: ${error.message}`);
     return sendServerError(res, "Database error");
   }
 };

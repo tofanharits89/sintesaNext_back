@@ -34,6 +34,8 @@ import {
   getOwidKomoditasProvinsi,
   getOwidKomoditasData,
   getOwidKomoditasExport,
+  getMbgPetugasProvinsi,
+  getMbgPetugasData,
 } from "../controllers/dashboard.controller.js";
 import { dailyPrivateAlignedCache } from "../../../middleware/cacheMiddleware.js";
 
@@ -144,5 +146,14 @@ router.get(
   dailyPrivateAlignedCache(),
   getOwidKomoditasExport,
 );
+
+// MBG – Petugas
+router.get(
+  "/mbg/petugas-provinsi",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getMbgPetugasProvinsi,
+);
+router.get("/mbg/petugas-data", authenticate, dailyPrivateAlignedCache(), getMbgPetugasData);
 
 export default router;
