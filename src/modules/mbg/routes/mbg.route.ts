@@ -1,6 +1,10 @@
 import express from "express";
 import { authenticate } from "../../../middleware/auth.js";
-import { getRealisasiBgnSP2D, getRekapLokusMBG, getUnduhDataMBG } from "../controller/mbg.controller.js";
+import {
+  getRealisasiBgnSP2D,
+  getRekapLokusMBG,
+  getUnduhDataMBG,
+} from "../controller/mbg.controller.js";
 
 const router = express.Router();
 

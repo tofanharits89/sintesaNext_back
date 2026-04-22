@@ -137,10 +137,18 @@ export const getRekapLokusMBG = async (req: Request, res: Response) => {
 
 // Whitelist to prevent SQL injection
 const ALLOWED_UNDUH_TABLES = new Set([
-  "a_mbg_sppg_2025", "a_mbg_petugas_2025", "a_mbg_supplier_2025",
-  "a_mbg_kelompok_2025", "a_mbg_penerima_2025", "a_mbg_mitra_2025",
-  "a_mbg_sppg_2026", "a_mbg_petugas_2026", "a_mbg_supplier_2026",
-  "a_mbg_kelompok_2026", "a_mbg_penerima_2026", "a_mbg_mitra_2026",
+  "a_mbg_sppg_2025",
+  "a_mbg_petugas_2025",
+  "a_mbg_supplier_2025",
+  "a_mbg_kelompok_2025",
+  "a_mbg_penerima_2025",
+  "a_mbg_mitra_2025",
+  "a_mbg_sppg_2026",
+  "a_mbg_petugas_2026",
+  "a_mbg_supplier_2026",
+  "a_mbg_kelompok_2026",
+  "a_mbg_penerima_2026",
+  "a_mbg_mitra_2026",
 ]);
 
 /**
