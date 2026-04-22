@@ -31,7 +31,7 @@ export async function fetchKomoditasKategori(tahun: string): Promise<string[]> {
   // Column is "Kategori" (capital K) in this table
   const sql = `
     SELECT DISTINCT "Kategori" AS kategori
-    FROM data_bgn.rekap_harga_komoditas
+    FROM data_bgn_2025.rekap_harga_komoditas
     WHERE tahun = :tahun
     ORDER BY "Kategori"
   `;
@@ -52,7 +52,7 @@ export async function fetchKomoditasProvinsi(tahun: string, kdkanwil?: string): 
   if (kdkanwil) {
     sql = `
       SELECT DISTINCT "Provinsi" AS provinsi
-      FROM data_bgn.rekap_harga_komoditas
+      FROM data_bgn_2025.rekap_harga_komoditas
       WHERE kode_kanwil = :kdkanwil
         AND tahun = :tahun
       ORDER BY "Provinsi"
@@ -61,7 +61,7 @@ export async function fetchKomoditasProvinsi(tahun: string, kdkanwil?: string): 
   } else {
     sql = `
       SELECT DISTINCT "Provinsi" AS provinsi
-      FROM data_bgn.rekap_harga_komoditas
+      FROM data_bgn_2025.rekap_harga_komoditas
       WHERE tahun = :tahun
       ORDER BY "Provinsi"
     `;
@@ -101,7 +101,7 @@ export async function fetchKomoditasData(
 
   const sql = `
     SELECT *
-    FROM data_bgn.rekap_harga_komoditas
+    FROM data_bgn_2025.rekap_harga_komoditas
     WHERE ${conditions.join(" AND ")}
   `;
   return sequelizeMonev.query<KomoditasRow>(sql, {
@@ -114,6 +114,6 @@ export async function fetchKomoditasData(
 // Export all data
 // ---------------------------------------------------------------------------
 export async function fetchKomoditasExport(): Promise<KomoditasRow[]> {
-  const sql = `SELECT * FROM data_bgn.rekap_harga_komoditas`;
+  const sql = `SELECT * FROM data_bgn_2025.rekap_harga_komoditas`;
   return sequelizeMonev.query<KomoditasRow>(sql, { type: QueryTypes.SELECT });
 }

@@ -21,7 +21,7 @@ export interface PdrbRow {
 export async function fetchPdrbKategori(tahun: string): Promise<string[]> {
   const sql = `
     SELECT DISTINCT kategori
-    FROM data_bgn.pdrb_lu_tw_2024
+    FROM data_bgn_2025.pdrb_lu_tw_2024
     WHERE tahun = :tahun
     ORDER BY kategori
   `;
@@ -42,7 +42,7 @@ export async function fetchPdrbProvinsi(tahun: string, kdkanwil?: string): Promi
   if (kdkanwil) {
     sql = `
       SELECT DISTINCT provinsi
-      FROM data_bgn.pdrb_lu_tw_2024
+      FROM data_bgn_2025.pdrb_lu_tw_2024
       WHERE kode_kanwil = :kdkanwil
         AND tahun = :tahun
       ORDER BY provinsi
@@ -51,7 +51,7 @@ export async function fetchPdrbProvinsi(tahun: string, kdkanwil?: string): Promi
   } else {
     sql = `
       SELECT DISTINCT provinsi
-      FROM data_bgn.pdrb_lu_tw_2024
+      FROM data_bgn_2025.pdrb_lu_tw_2024
       WHERE tahun = :tahun
       ORDER BY provinsi
     `;
@@ -91,7 +91,7 @@ export async function fetchPdrbData(
 
   const sql = `
     SELECT *
-    FROM data_bgn.pdrb_lu_tw_2024
+    FROM data_bgn_2025.pdrb_lu_tw_2024
     WHERE ${conditions.join(" AND ")}
   `;
   return sequelizeMonev.query<PdrbRow>(sql, {
@@ -104,6 +104,6 @@ export async function fetchPdrbData(
 // Export all data
 // ---------------------------------------------------------------------------
 export async function fetchPdrbExport(): Promise<PdrbRow[]> {
-  const sql = `SELECT * FROM data_bgn.pdrb_lu_tw_2024`;
+  const sql = `SELECT * FROM data_bgn_2025.pdrb_lu_tw_2024`;
   return sequelizeMonev.query<PdrbRow>(sql, { type: QueryTypes.SELECT });
 }

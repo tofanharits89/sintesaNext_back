@@ -29,7 +29,7 @@ export interface NtpRow {
 export async function fetchNtpKategori(tahun: string): Promise<string[]> {
   const sql = `
     SELECT DISTINCT kategori
-    FROM data_bgn.ntp_ntn
+    FROM data_bgn_2025.ntp_ntn
     WHERE tahun = :tahun
     ORDER BY kategori
   `;
@@ -50,7 +50,7 @@ export async function fetchNtpProvinsi(tahun: string, kdkanwil?: string): Promis
   if (kdkanwil) {
     sql = `
       SELECT DISTINCT provinsi
-      FROM data_bgn.ntp_ntn
+      FROM data_bgn_2025.ntp_ntn
       WHERE kode_kanwil = :kdkanwil
         AND tahun = :tahun
       ORDER BY provinsi
@@ -59,7 +59,7 @@ export async function fetchNtpProvinsi(tahun: string, kdkanwil?: string): Promis
   } else {
     sql = `
       SELECT DISTINCT provinsi
-      FROM data_bgn.ntp_ntn
+      FROM data_bgn_2025.ntp_ntn
       WHERE tahun = :tahun
       ORDER BY provinsi
     `;
@@ -99,7 +99,7 @@ export async function fetchNtpData(
 
   const sql = `
     SELECT *
-    FROM data_bgn.ntp_ntn
+    FROM data_bgn_2025.ntp_ntn
     WHERE ${conditions.join(" AND ")}
   `;
   return sequelizeMonev.query<NtpRow>(sql, {
@@ -112,6 +112,6 @@ export async function fetchNtpData(
 // Export all data
 // ---------------------------------------------------------------------------
 export async function fetchNtpExport(): Promise<NtpRow[]> {
-  const sql = `SELECT * FROM data_bgn.ntp_ntn`;
+  const sql = `SELECT * FROM data_bgn_2025.ntp_ntn`;
   return sequelizeMonev.query<NtpRow>(sql, { type: QueryTypes.SELECT });
 }
