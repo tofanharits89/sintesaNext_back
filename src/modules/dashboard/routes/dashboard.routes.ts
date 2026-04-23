@@ -11,6 +11,9 @@ import {
   getMbgRealisasiBgn,
   getMbgSebaranPenerima,
   getMbgEfektivitasProgram,
+  getMbgLokusProvinsi,
+  getMbgLokusData,
+  getMbgLokusExport,
   getRealisasiPerJenisBelanja,
   getRealisasiKLPaguProgramTerbesar,
   getTrenRealisasiBulananPerJenisBelanja,
@@ -19,6 +22,23 @@ import {
   getRealisasiKLPerFungsi,
   getProgramData,
   getEfisiensiData,
+  getOwidNtpKategori,
+  getOwidNtpProvinsi,
+  getOwidNtpData,
+  getOwidNtpExport,
+  getOwidPdrbKategori,
+  getOwidPdrbProvinsi,
+  getOwidPdrbData,
+  getOwidPdrbExport,
+  getOwidKomoditasKategori,
+  getOwidKomoditasProvinsi,
+  getOwidKomoditasData,
+  getOwidKomoditasExport,
+  getMbgPetugasProvinsi,
+  getMbgPetugasData,
+  getMbgSppgKanwil,
+  getMbgSppgData,
+  getMbgUnduhData,
 } from "../controllers/dashboard.controller.js";
 import { dailyPrivateAlignedCache } from "../../../middleware/cacheMiddleware.js";
 
@@ -55,6 +75,9 @@ router.get(
   dailyPrivateAlignedCache(),
   getMbgEfektivitasProgram,
 );
+router.get("/mbg/lokus-provinsi", authenticate, dailyPrivateAlignedCache(), getMbgLokusProvinsi);
+router.get("/mbg/lokus-data", authenticate, dailyPrivateAlignedCache(), getMbgLokusData);
+router.get("/mbg/lokus-export", authenticate, dailyPrivateAlignedCache(), getMbgLokusExport);
 router.get(
   "/realisasi-per-jenis-belanja",
   authenticate,
@@ -93,5 +116,54 @@ router.get(
 );
 router.get("/program-data", authenticate, dailyPrivateAlignedCache(), getProgramData);
 router.get("/efisiensi", authenticate, dailyPrivateAlignedCache(), getEfisiensiData);
+
+// OWID – NTP/NTN
+router.get("/owid/ntp-kategori", authenticate, dailyPrivateAlignedCache(), getOwidNtpKategori);
+router.get("/owid/ntp-provinsi", authenticate, dailyPrivateAlignedCache(), getOwidNtpProvinsi);
+router.get("/owid/ntp-data", authenticate, dailyPrivateAlignedCache(), getOwidNtpData);
+router.get("/owid/ntp-export", authenticate, dailyPrivateAlignedCache(), getOwidNtpExport);
+
+// OWID – PDRB
+router.get("/owid/pdrb-kategori", authenticate, dailyPrivateAlignedCache(), getOwidPdrbKategori);
+router.get("/owid/pdrb-provinsi", authenticate, dailyPrivateAlignedCache(), getOwidPdrbProvinsi);
+router.get("/owid/pdrb-data", authenticate, dailyPrivateAlignedCache(), getOwidPdrbData);
+router.get("/owid/pdrb-export", authenticate, dailyPrivateAlignedCache(), getOwidPdrbExport);
+
+// OWID – Komoditas
+router.get(
+  "/owid/komoditas-kategori",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getOwidKomoditasKategori,
+);
+router.get(
+  "/owid/komoditas-provinsi",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getOwidKomoditasProvinsi,
+);
+router.get("/owid/komoditas-data", authenticate, dailyPrivateAlignedCache(), getOwidKomoditasData);
+router.get(
+  "/owid/komoditas-export",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getOwidKomoditasExport,
+);
+
+// MBG – Petugas
+router.get(
+  "/mbg/petugas-provinsi",
+  authenticate,
+  dailyPrivateAlignedCache(),
+  getMbgPetugasProvinsi,
+);
+router.get("/mbg/petugas-data", authenticate, dailyPrivateAlignedCache(), getMbgPetugasData);
+
+// MBG – SPPG
+router.get("/mbg/sppg-kanwil", authenticate, dailyPrivateAlignedCache(), getMbgSppgKanwil);
+router.get("/mbg/sppg-data", authenticate, dailyPrivateAlignedCache(), getMbgSppgData);
+
+// MBG – Unduh Data
+router.get("/mbg/unduh-data", authenticate, getMbgUnduhData);
 
 export default router;
