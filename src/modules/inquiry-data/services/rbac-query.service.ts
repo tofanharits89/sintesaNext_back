@@ -57,8 +57,27 @@ export class RbacQueryService {
       err.statusCode = 403;
       throw err;
     }
-    const clause = (cond as any).clause;
+    let clause = (cond as any).clause;
     if (!clause) return rawSql;
+
+    // Detect the first table alias in the FROM clause to replace 'main.'
+    // This prevents "missing FROM-clause entry for table 'main'" errors
+    const fromMatch = rawSql.match(/FROM\s+([^\s\(\)]+)(?:\s+(?:AS\s+)?([a-zA-Z][a-zA-Z0-9_]*))?/i);
+    const detectedAlias = fromMatch ? (fromMatch[2] || null) : null;
+    
+    if (detectedAlias && 
+        !["where", "join", "left", "inner", "on", "group", "order", "limit"].includes(detectedAlias.toLowerCase())) {
+      clause = clause.replace(/main\./g, `${detectedAlias}.`);
+    } else {
+      // If no alias, remove the 'main.' prefix
+      clause = clause.replace(/main\./g, "");
+    }
+
+    // Handle Kertas Kerja tables which use 'kode_kanwil' instead of 'kdkanwil'
+    // and 'kdkppn' might also vary.
+    if (rawSql.includes("data_bgn.") || rawSql.includes("permasalahan") || rawSql.includes("indikator_")) {
+      clause = clause.replace(/\bkdkanwil\b/g, "kode_kanwil");
+    }
 
     // Normalize SQL (strip trailing semicolons)
     let sql = String(rawSql).replace(/;+\s*$/g, "");

@@ -2,8 +2,8 @@ import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import type { PagedResult, QueryResult } from "../types/index.js";
 import { isSummableColumn } from "../utils/sql-analyzer.util.js";
 
-const MAX_JSON_PAGE_SIZE = 100;
-const DEFAULT_JSON_PAGE_SIZE = 50;
+const MAX_JSON_PAGE_SIZE = 5000;
+const DEFAULT_JSON_PAGE_SIZE = 100;
 const MAX_DOWNLOAD_ROWS = 50000;
 
 /**
