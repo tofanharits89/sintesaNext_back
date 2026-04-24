@@ -1,5 +1,6 @@
 import { QueryTypes } from "sequelize";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
+import logger from "../../../config/logger.js";
 
 export type MbgPenerimaRankingRow = {
   nama_provinsi: string;
@@ -17,6 +18,7 @@ export type MbgRankedItem = {
   name: string;
   value: number;
   percentage: number;
+  target?: number | null;
 };
 
 function toNumber(value: unknown): number {
@@ -34,7 +36,9 @@ function toNumber(value: unknown): number {
   return 0;
 }
 
-export async function fetchMbgPenerimaRankings(year: string = "2026"): Promise<MbgPenerimaRankingRow[]> {
+export async function fetchMbgPenerimaRankings(
+  year: string = "2026",
+): Promise<MbgPenerimaRankingRow[]> {
   const query = `
     WITH latest AS (
       SELECT MAX(tgtarik) AS max_tgtarik
@@ -76,62 +80,113 @@ export async function fetchMbgPenerimaRankings(year: string = "2026"): Promise<M
 
 /**
  * Returns per-province rankings for penerima, sppg, and petugas.
+ * Penerima uses a dedicated query that joins target_penerima via kdprov.
  */
 export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvRankingsResult> {
-  const query = `
+  // ── 1. Penerima: realisasi + target joined via kdprov ─────────────────────
+  const penerimaQuery = `
+    WITH latest AS (
+      SELECT MAX(tgtarik) AS max_tgtarik
+      FROM data_bgn_2025.a_mbg_penerima_${year}
+    ),
+    target_data AS (
+      SELECT
+        kdprov,
+        prov AS nama_provinsi,
+        COALESCE(
+          NULLIF(REGEXP_REPLACE(TRIM(total), '[^0-9]', '', 'g'), '')::numeric,
+          0
+        ) AS target_penerima
+      FROM data_bgn_2025.target_penerima
+    ),
+    realisasi_data AS (
+      SELECT
+        kdprov,
+        nmprov,
+        COALESCE(SUM(nilai), 0)::numeric AS realisasi_penerima
+      FROM data_bgn_2025.a_mbg_penerima_${year}
+      WHERE tgtarik = (SELECT max_tgtarik FROM latest)
+      GROUP BY kdprov, nmprov
+    )
+    SELECT
+      t.kdprov,
+      COALESCE(r.nmprov, t.nama_provinsi) AS nama_provinsi,
+      t.target_penerima,
+      COALESCE(r.realisasi_penerima, 0) AS realisasi_penerima,
+      ROUND(
+        (COALESCE(r.realisasi_penerima, 0) / NULLIF(t.target_penerima, 0)) * 100,
+        2
+      ) AS persen_capaian_target
+    FROM target_data t
+    LEFT JOIN realisasi_data r ON t.kdprov::text = r.kdprov::text
+    ORDER BY realisasi_penerima DESC, t.kdprov ASC
+  `;
+
+  // ── 2. SPPG + Petugas: from UNION query ──────────────────────────────────
+  const sppgPetugasQuery = `
     SELECT
       nmprov AS name,
-      SUM(CASE WHEN type = 'sppg' THEN nilai ELSE 0 END) AS sppg_val,
-      SUM(CASE WHEN type = 'petugas' THEN nilai ELSE 0 END) AS petugas_val,
-      SUM(CASE WHEN type = 'penerima' THEN nilai ELSE 0 END) AS penerima_val
+      SUM(CASE WHEN type = 'sppg'    THEN nilai ELSE 0 END) AS sppg_val,
+      SUM(CASE WHEN type = 'petugas' THEN nilai ELSE 0 END) AS petugas_val
     FROM (
-      SELECT 'sppg' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_sppg_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})
+      SELECT 'sppg'    AS type, nmprov, nilai FROM data_bgn_2025.a_mbg_sppg_${year}    WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})
       UNION ALL
-      SELECT 'petugas' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_petugas_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})
-      UNION ALL
-      SELECT 'penerima' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_penerima_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})
+      SELECT 'petugas' AS type, nmprov, nilai FROM data_bgn_2025.a_mbg_petugas_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})
     ) combined
     GROUP BY nmprov
   `;
 
-  const rows = (await sequelizeMonev.query(query, {
-    type: QueryTypes.SELECT,
-  })) as any[];
-
-  if (!rows.length) return { penerima: [], sppg: [], petugas: [] };
-
-  const totalPenerima = rows.reduce((s, r) => s + toNumber(r.penerima_val), 0);
-  const totalSppg = rows.reduce((s, r) => s + toNumber(r.sppg_val), 0);
-  const totalPetugas = rows.reduce((s, r) => s + toNumber(r.petugas_val), 0);
+  const [penerimaRows, sppgRows] = await Promise.all([
+    sequelizeMonev.query(penerimaQuery, { type: QueryTypes.SELECT }) as Promise<any[]>,
+    sequelizeMonev.query(sppgPetugasQuery, { type: QueryTypes.SELECT }) as Promise<any[]>,
+  ]);
 
   const pct = (v: number, t: number) => (t > 0 ? parseFloat(((v / t) * 100).toFixed(2)) : 0);
 
-  const penerima: MbgRankedItem[] = [...rows]
-    .sort((a, b) => toNumber(b.penerima_val) - toNumber(a.penerima_val))
-    .map((r) => ({
-      name: String(r.name ?? ""),
-      value: toNumber(r.penerima_val),
-      percentage: pct(toNumber(r.penerima_val), totalPenerima),
-    }))
-    .slice(0, 10);
+  // ── Penerima items ────────────────────────────────────────────────────────
+  const penerima: MbgRankedItem[] = penerimaRows.slice(0, 10).map((r) => {
+    const val = toNumber(r.realisasi_penerima);
+    const target = toNumber(r.target_penerima);
+    const pct_ = toNumber(r.persen_capaian_target);
+    return {
+      name: String(r.nama_provinsi ?? ""),
+      value: val,
+      target: target > 0 ? target : null,
+      percentage:
+        target > 0
+          ? pct_
+          : pct(
+              val,
+              penerimaRows.reduce((s, x) => s + toNumber(x.realisasi_penerima), 0),
+            ),
+    };
+  });
 
-  const sppg: MbgRankedItem[] = [...rows]
+  logger.info(
+    `[fetchProvRankings] penerima rows=${penerimaRows.length}, sample=${JSON.stringify(penerima.slice(0, 2))}`,
+  );
+
+  // ── SPPG items ────────────────────────────────────────────────────────────
+  const totalSppg = sppgRows.reduce((s, r) => s + toNumber(r.sppg_val), 0);
+  const totalPetugas = sppgRows.reduce((s, r) => s + toNumber(r.petugas_val), 0);
+
+  const sppg: MbgRankedItem[] = [...sppgRows]
     .sort((a, b) => toNumber(b.sppg_val) - toNumber(a.sppg_val))
+    .slice(0, 10)
     .map((r) => ({
       name: String(r.name ?? ""),
       value: toNumber(r.sppg_val),
       percentage: pct(toNumber(r.sppg_val), totalSppg),
-    }))
-    .slice(0, 10);
+    }));
 
-  const petugas: MbgRankedItem[] = [...rows]
+  const petugas: MbgRankedItem[] = [...sppgRows]
     .sort((a, b) => toNumber(b.petugas_val) - toNumber(a.petugas_val))
+    .slice(0, 10)
     .map((r) => ({
       name: String(r.name ?? ""),
       value: toNumber(r.petugas_val),
       percentage: pct(toNumber(r.petugas_val), totalPetugas),
-    }))
-    .slice(0, 10);
+    }));
 
   return { penerima, sppg, petugas };
 }

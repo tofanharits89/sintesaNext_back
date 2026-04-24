@@ -61,7 +61,7 @@ router.get(
   dailyPrivateAlignedCache(),
   getMbgPenerimaRankings,
 );
-router.get("/mbg/province-rankings", authenticate, dailyPrivateAlignedCache(), getMbgProvRankings);
+router.get("/mbg/province-rankings", authenticate, getMbgProvRankings);
 router.get("/mbg/realisasi-bgn", authenticate, dailyPrivateAlignedCache(), getMbgRealisasiBgn);
 router.get(
   "/mbg/sebaran-penerima",
