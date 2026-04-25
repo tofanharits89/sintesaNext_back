@@ -9,7 +9,11 @@ import path from "path";
 // Initialize cache with 5 minute default TTL
 const cache = new NodeCache({ stdTTL: 300 });
 const TKD_SCHEMA = process.env.TKD_SCHEMA || "tkd";
-const tkdTable = (name: string) => `${TKD_SCHEMA}.${name}`;
+const tkdTable = (name: string, year?: string | number) => {
+  const y = year ? Number(year) : new Date().getFullYear();
+  const schema = y >= 2025 ? "tkd25" : TKD_SCHEMA;
+  return `${schema}.${name}`;
+};
 
 // Type definitions
 interface DauTransaksiQuery {
@@ -329,10 +333,10 @@ export const getProyeksiTkdList = async (
         a.nov, a.real_nov, a.dev_nov,
         a.des, a.real_des, a.dev_des,
         a.keterangan
-      FROM ${tkdTable("proyeksi")} a
+      FROM ${tkdTable("proyeksi", normalized.thang)} a
       LEFT JOIN dbref.t_kppn_2024 b ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
       LEFT JOIN dbref.t_satker_2024 c ON TRIM(a.kdsatker) = TRIM(c.kdsatker)
-      LEFT JOIN ${tkdTable("jenis_tkd")} z ON TRIM(a.jenis_tkd) = TRIM(z.jenis)
+      LEFT JOIN ${tkdTable("jenis_tkd", normalized.thang)} z ON TRIM(a.jenis_tkd) = TRIM(z.jenis)
       ${whereSql}
       ORDER BY a."updatedAt", a.kdkppn DESC
       LIMIT :limit OFFSET :offset
@@ -353,7 +357,7 @@ export const getProyeksiTkdList = async (
 
     const countSql = `
       SELECT COUNT(*)::int AS total
-      FROM ${tkdTable("proyeksi")} a
+      FROM ${tkdTable("proyeksi", normalized.thang)} a
       LEFT JOIN dbref.t_kppn_2024 b ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
       ${whereSql}
     `;
@@ -682,11 +686,11 @@ export const getDauTransaksi = async (
         TRIM(A.nmpemda) AS nmpemda,
         COALESCE(D.alokasi, 0) AS alokasi,
         COALESCE(SUM_B.total_nilai, 0) AS nilai
-      FROM ${tkdTable("m_transaksi")} A
-      LEFT JOIN ${tkdTable("alokasi_bulanan_list")} D ON TRIM(A.kdkppn) = TRIM(D.kdkppn) AND TRIM(A.bulan) = TRIM(D.bulan) AND TRIM(A.kdpemda) = TRIM(D.kdpemda)
+      FROM ${tkdTable("m_transaksi", thang)} A
+      LEFT JOIN ${tkdTable("alokasi_bulanan_list", thang)} D ON TRIM(A.kdkppn) = TRIM(D.kdkppn) AND TRIM(A.bulan) = TRIM(D.bulan) AND TRIM(A.kdpemda) = TRIM(D.kdpemda)
       LEFT JOIN (
         SELECT TRIM(kdkppn) AS kdkppn, TRIM(bulan) AS bulan, TRIM(kdkabkota) AS kdkabkota, SUM(nilai) AS total_nilai
-        FROM ${tkdTable("detail_kmk_dau")}
+        FROM ${tkdTable("detail_kmk_dau", thang)}
         GROUP BY TRIM(kdkppn), TRIM(bulan), TRIM(kdkabkota)
       ) SUM_B ON TRIM(A.kdkppn) = SUM_B.kdkppn AND TRIM(A.bulan) = SUM_B.bulan AND TRIM(A.kdpemda) = SUM_B.kdkabkota
       ${whereSql}
@@ -738,7 +742,7 @@ export const createDauDetailTransaksi = async (
     }
 
     const sql = `
-      INSERT INTO ${tkdTable("dau_detail_transaksi")} 
+      INSERT INTO ${tkdTable("dau_detail_transaksi", data.thang)} 
       (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
       VALUES 
       (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, NOW())
@@ -800,7 +804,7 @@ export const getDauRekapBulanan = async (
 ): Promise<Response> => {
   try {
     // Frontend calls with kdpemda and bulan (see hooks), match JS controller behavior
-    const { kdpemda, bulan } = req.query as { kdpemda?: string; bulan?: string };
+    const { kdpemda, bulan, thang } = req.query as { kdpemda?: string; bulan?: string; thang?: string };
 
     // Enhanced validation to handle undefined, null, empty, and "undefined" string values
     if (!kdpemda || !bulan || kdpemda === "undefined" || kdpemda === "null" || kdpemda.trim() === "" ||
@@ -825,7 +829,7 @@ export const getDauRekapBulanan = async (
       });
     }
 
-    const cacheKey = `dau_rekap_bulanan_${kdpemda}_${bulan}`;
+    const cacheKey = `dau_rekap_bulanan_${kdpemda}_${bulan}_${thang || 'default'}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached });
@@ -843,7 +847,7 @@ export const getDauRekapBulanan = async (
              cabut,
              potongan,
              salur
-      FROM ${tkdTable("rekap")}
+      FROM ${tkdTable("rekap", thang)}
       WHERE CAST(kdpemda AS INTEGER) = CAST(:kdpemda AS INTEGER)
         AND CAST(bulan AS INTEGER) = CAST(:bulan AS INTEGER)
     `;
@@ -875,7 +879,7 @@ export const getDauRekapByPemda = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const { kdpemda } = req.query as { kdpemda?: string };
+    const { kdpemda, thang } = req.query as { kdpemda?: string; thang?: string };
 
     // Enhanced validation to handle undefined, null, empty, and "undefined" string values
     if (!kdpemda || kdpemda === "undefined" || kdpemda === "null" || kdpemda.trim() === "") {
@@ -886,7 +890,7 @@ export const getDauRekapByPemda = async (
       });
     }
 
-    const cacheKey = `dau_rekap_${kdpemda}`;
+    const cacheKey = `dau_rekap_${kdpemda}_${thang || 'default'}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached });
@@ -907,7 +911,7 @@ export const getDauRekapByPemda = async (
              potongan,
              salur,
              kdkanwil
-      FROM ${tkdTable("rekap")}
+      FROM ${tkdTable("rekap", thang)}
       WHERE kdpemda = :kdpemda
       ORDER BY thang, bulan
     `;
@@ -939,7 +943,8 @@ export const getRefJenisOptions = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const cacheKey = "ref_jenis_options";
+    const { year } = req.query as { year?: string };
+    const cacheKey = `ref_jenis_options_${year || 'all'}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached });
@@ -947,7 +952,7 @@ export const getRefJenisOptions = async (
 
     const sql = `
       SELECT jenis, nmjenis
-      FROM ${tkdTable("ref_kmk")}
+      FROM ${tkdTable("ref_kmk", year)}
       ORDER BY jenis
     `;
 
@@ -975,7 +980,7 @@ export const getRefKriteriaByJenis = async (
 ): Promise<Response> => {
   try {
     // Frontend sends ?jenis=... and expects id, id_kriteria, nm_kriteria
-    const { jenis } = req.query as { jenis?: string };
+    const { jenis, year } = req.query as { jenis?: string; year?: string };
 
     if (!jenis) {
       return res.status(400).json({
@@ -992,7 +997,7 @@ export const getRefKriteriaByJenis = async (
 
     const sql = `
       SELECT id, id_kriteria, nm_kriteria
-      FROM ${tkdTable("ref_kmk_dau_kriteria")}
+      FROM ${tkdTable("ref_kmk_dau_kriteria", year)}
       WHERE id = :jenis
       ORDER BY id_kriteria
     `;
@@ -1025,7 +1030,7 @@ export const getRefDasarPemotonganByKriteria = async (
 ): Promise<Response> => {
   try {
     // Frontend sends ?kriteria=... and expects a list including no_kmk
-    const { kriteria } = req.query as { kriteria?: string };
+    const { kriteria, year } = req.query as { kriteria?: string; year?: string };
 
     if (!kriteria) {
       return res.status(400).json({
@@ -1034,7 +1039,7 @@ export const getRefDasarPemotonganByKriteria = async (
       });
     }
 
-    const cacheKey = `ref_dasar_pemotongan_${kriteria}`;
+    const cacheKey = `ref_dasar_pemotongan_${kriteria}_${year || 'all'}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached });
@@ -1043,7 +1048,7 @@ export const getRefDasarPemotonganByKriteria = async (
     // Mirror JS controller: take distinct no_kmk for given kriteria
     const sql = `
       SELECT jenis, kriteria, no_kmk
-      FROM ${tkdTable("ref_kmk_dau")}
+      FROM ${tkdTable("ref_kmk_dau", year)}
       WHERE kriteria = :kriteria
       GROUP BY jenis, kriteria, no_kmk
       ORDER BY no_kmk DESC
@@ -1100,16 +1105,16 @@ export const getKmkDauList = async (
              TRIM(a.kriteria) AS kriteria,
              TRIM(nm_kriteria) AS nm_kriteria,
              TRIM(a.status_cabut) AS status_cabut
-      FROM ${tkdTable("ref_kmk_dau")} a
+      FROM ${tkdTable("ref_kmk_dau", normalizedYear)} a
       LEFT OUTER JOIN (
-        SELECT b.jenis, b.nmjenis AS nmjenis FROM ${tkdTable("ref_kmk")} b
+        SELECT b.jenis, b.nmjenis AS nmjenis FROM ${tkdTable("ref_kmk", normalizedYear)} b
       ) b ON TRIM(a.jenis) = TRIM(b.jenis)
       LEFT OUTER JOIN (
         SELECT 
           TRIM(c.id) AS id, 
           TRIM(c.id_kriteria) AS id_kriteria, 
           TRIM(c.nm_kriteria) AS nm_kriteria 
-        FROM ${tkdTable("ref_kmk_dau_kriteria")} c
+        FROM ${tkdTable("ref_kmk_dau_kriteria", normalizedYear)} c
       ) c ON TRIM(a.jenis) = TRIM(c.id) AND TRIM(a.kriteria) = TRIM(c.id_kriteria)
       ${normalizedYear ? "WHERE TRIM(a.thang)::text = :year" : ""}
       ORDER BY a.tgl_kmk DESC, a.id DESC
@@ -1150,6 +1155,7 @@ export const deleteKmkDau = async (
 ): Promise<Response> => {
   try {
     const { id } = req.params;
+    const { year } = req.query as { year?: string };
 
     if (!id) {
       return res.status(400).json({
@@ -1159,7 +1165,7 @@ export const deleteKmkDau = async (
     }
 
     const sql = `
-      DELETE FROM ${tkdTable("ref_kmk_dau")} 
+      DELETE FROM ${tkdTable("ref_kmk_dau", year)} 
       WHERE id = :id
     `;
 
@@ -1207,10 +1213,10 @@ export const createKmkDau = async (
     }
 
     const sql = `
-      INSERT INTO ${tkdTable("ref_kmk_dau")} 
+      INSERT INTO ${tkdTable("ref_kmk_dau", data.thang)} 
       (id, no_kmk, thang, tgl_kmk, jenis, kriteria, uraian, kdkppn, kdpemda, filekmk, thangcabut, no_kmkcabut, tglcabut, uraiancabut, status_cabut, "createdAt", "updatedAt")
       VALUES 
-      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_dau")}), :no_kmk, :thang, :tgl_kmk, :jenis, :kriteria, :uraian, :kdkppn, :kdpemda, :filekmk, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, :status_cabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_dau", data.thang)}), :no_kmk, :thang, :tgl_kmk, :jenis, :kriteria, :uraian, :kdkppn, :kdpemda, :filekmk, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, :status_cabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
@@ -1262,12 +1268,12 @@ export const getDauPenundaanCabutByPemda = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const { kdpemda } = req.query as { kdpemda?: string };
+    const { kdpemda, thang } = req.query as { kdpemda?: string; thang?: string };
     if (!kdpemda) {
       return res.status(400).json({ success: false, message: "kdpemda is required" });
     }
 
-    const cacheKey = `dau_penundaan_cabut_${kdpemda}`;
+    const cacheKey = `dau_penundaan_cabut_${kdpemda}_${thang || 'default'}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached });
@@ -1296,12 +1302,12 @@ export const getDauPenundaanCabutByPemda = async (
              a.des,
              a.update_data,
              a.status_cabut
-      FROM ${tkdTable("ref_kmk_penundaan")} a
-      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM ${tkdTable("ref_kmk")} b) b ON a.jenis = b.jenis
-      LEFT OUTER JOIN (SELECT c.id, c.id_kriteria, c.nm_kriteria FROM ${tkdTable("ref_kmk_dau_kriteria")} c) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
+      FROM ${tkdTable("ref_kmk_penundaan", thang)} a
+      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM ${tkdTable("ref_kmk", thang)} b) b ON a.jenis = b.jenis
+      LEFT OUTER JOIN (SELECT c.id, c.id_kriteria, c.nm_kriteria FROM ${tkdTable("ref_kmk_dau_kriteria", thang)} c) c ON a.jenis = c.id AND a.kriteria = c.id_kriteria
       LEFT OUTER JOIN (
         SELECT d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
-        FROM ${tkdTable("ref_kmk_pencabutan")} d
+        FROM ${tkdTable("ref_kmk_pencabutan", thang)} d
         GROUP BY d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
       ) d ON a.jenis = d.jenis AND a.kriteria = d.kriteria AND a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda AND a.no_kmk = d.kmk_tunda
       WHERE a.kdpemda = :kdpemda
@@ -1369,9 +1375,9 @@ export const getKmkPenundaanList = async (
         (a.des / 1000000) AS des,
         b.nmkppn,
         c.nmpemda
-      FROM ${tkdTable("ref_kmk_penundaan")} a
-      LEFT JOIN ${tkdTable("alokasi_bulanan")} b ON a.kdkppn = b.kdkppn
-      LEFT JOIN ${tkdTable("m_dau_24")} c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
+      FROM ${tkdTable("ref_kmk_penundaan", thang)} a
+      LEFT JOIN ${tkdTable("alokasi_bulanan", thang)} b ON a.kdkppn = b.kdkppn
+      LEFT JOIN ${tkdTable("m_dau_24", thang)} c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
       WHERE ${whereParts.join(" AND ")}
       ORDER BY a.kdkppn, a.kdpemda
     `;
@@ -1413,10 +1419,10 @@ export const createKmkCabut = async (
     }
 
     const sql = `
-      INSERT INTO ${tkdTable("ref_kmk_cabut")} 
+      INSERT INTO ${tkdTable("ref_kmk_cabut", data.thangcabut)} 
       (id, kmktunda, thangcabut, no_kmkcabut, tglcabut, uraiancabut, "createdAt", "updatedAt")
       VALUES 
-      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_cabut")}), :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_cabut", data.thangcabut)}), :kmktunda, :thangcabut, :no_kmkcabut, :tglcabut, :uraiancabut, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
@@ -1459,6 +1465,7 @@ export const getDasarPenundaanOptions = async (
   res: Response
 ): Promise<Response> => {
   try {
+    const { year } = req.query as { year?: string };
     const cacheKey = "dasar_penundaan_options";
     const cached = cache.get(cacheKey);
     if (cached) {
@@ -1473,7 +1480,7 @@ export const getDasarPenundaanOptions = async (
         jenis,
         kriteria,
         uraian
-      FROM ${tkdTable("ref_kmk_dau")}
+      FROM ${tkdTable("ref_kmk_dau", year)}
       WHERE jenis = '2'
       ORDER BY TRIM(no_kmk), tgl_kmk DESC
     `;
@@ -1508,6 +1515,7 @@ export const getDasarPencabutanOptions = async (
   res: Response
 ): Promise<Response> => {
   try {
+    const { year } = req.query as { year?: string };
     const cacheKey = "kmk_dasar_pencabutan_options";
     const cached = cache.get(cacheKey);
     if (cached) {
@@ -1523,7 +1531,7 @@ export const getDasarPencabutanOptions = async (
         a.tglcabut,
         a.uraiancabut,
         a.thangcabut
-      FROM ${tkdTable("ref_kmk_cabut")} a
+      FROM ${tkdTable("ref_kmk_cabut", year)} a
       WHERE a.no_kmkcabut IS NOT NULL AND TRIM(a.no_kmkcabut) <> ''
       ORDER BY a.id DESC
     `;
@@ -1553,7 +1561,7 @@ export const getKppnByNoKmk = async (
     interface Params { no_kmk?: string }
     interface Row { kdkppn: string; nmkppn: string; no_kmk: string }
 
-    const { no_kmk } = req.query as Params;
+    const { no_kmk, year } = req.query as { no_kmk?: string; year?: string };
     const kmk = (no_kmk || "").toString().trim();
 
     if (!kmk) {
@@ -1571,8 +1579,8 @@ export const getKppnByNoKmk = async (
 
     const sql = `
       SELECT DISTINCT a.kdkppn AS kdkppn, c.nmkppn AS nmkppn, TRIM(a.no_kmk) AS no_kmk
-      FROM ${tkdTable("ref_kmk_penundaan")} a
-      INNER JOIN ${tkdTable("alokasi_bulanan")} c ON a.kdkppn = c.kdkppn
+      FROM ${tkdTable("ref_kmk_penundaan", year)} a
+      INNER JOIN ${tkdTable("alokasi_bulanan", year)} c ON a.kdkppn = c.kdkppn
       WHERE TRIM(a.no_kmk) = :no_kmk
       ORDER BY a.kdkppn
     `;
@@ -1607,7 +1615,7 @@ export const getKabKotaByNoKmk = async (
     interface Params { kppn?: string }
     interface Row { kdkabkota: string; nmkabkota: string }
 
-    const { kppn } = req.query as Params;
+    const { kppn, year } = req.query as { kppn?: string; year?: string };
     const kppnCode = (kppn || "").toString().trim();
 
     const cacheKey = `kmk_kabkota_by_${kppnCode || 'all'}`;
@@ -1618,8 +1626,8 @@ export const getKabKotaByNoKmk = async (
 
     const sql = `
       SELECT DISTINCT a.kdpemda AS kdkabkota, b.nmpemda AS nmkabkota
-      FROM ${tkdTable("ref_kmk_penundaan")} a
-      LEFT JOIN ${tkdTable("m_dau_24")} b ON a.kdkppn = b.kdkppn AND a.kdpemda = b.kdpemda
+      FROM ${tkdTable("ref_kmk_penundaan", year)} a
+      LEFT JOIN ${tkdTable("m_dau_24", year)} b ON a.kdkppn = b.kdkppn AND a.kdpemda = b.kdpemda
       ${kppnCode ? "WHERE a.kdkppn = :kppn" : ""}
       ORDER BY a.kdpemda
     `;
@@ -1689,9 +1697,9 @@ export const getKmkPotonganList = async (
         (a.des / 1000000) AS des,
         b.nmkppn,
         c.nmpemda
-      FROM ${tkdTable("ref_kmk_penundaan")} a
-      LEFT JOIN ${tkdTable("alokasi_bulanan")} b ON a.kdkppn = b.kdkppn
-      LEFT JOIN ${tkdTable("m_dau_24")} c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
+      FROM ${tkdTable("ref_kmk_penundaan", thang)} a
+      LEFT JOIN ${tkdTable("alokasi_bulanan", thang)} b ON a.kdkppn = b.kdkppn
+      LEFT JOIN ${tkdTable("m_dau_24", thang)} c ON a.kdkppn = c.kdkppn AND a.kdpemda = c.kdpemda
       WHERE TRIM(a.no_kmk) = :no_kmk AND a.thang = :thang
       ORDER BY a.kdkppn, a.kdpemda
     `;
@@ -1765,8 +1773,8 @@ export const getKmkPemotonganList = async (
         a.nilai AS nilai,
         b.nmpemda,
         b.nmkppn
-      FROM ${tkdTable("detail_kmk_dau")} a
-      LEFT JOIN ${tkdTable("m_dau_24")} b ON a.kdkppn = b.kdkppn AND a.kdkabkota = b.kdpemda
+      FROM ${tkdTable("detail_kmk_dau", thang)} a
+      LEFT JOIN ${tkdTable("m_dau_24", thang)} b ON a.kdkppn = b.kdkppn AND a.kdkabkota = b.kdpemda
       WHERE ${whereParts.join(" AND ")}
       ORDER BY a.kdkppn, a.kdkabkota, a.bulan
     `;
@@ -1811,7 +1819,7 @@ export const deleteKmkPenundaan = async (
     }
 
     const sql = `
-      DELETE FROM ${tkdTable("ref_kmk_penundaan")} 
+      DELETE FROM ${tkdTable("ref_kmk_penundaan", thang)} 
       WHERE TRIM(no_kmk) = :no_kmk AND thang = :thang
     `;
 
@@ -1848,14 +1856,7 @@ export const getKmkPencabutanByNoKmk = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const rawNoKmk = (
-      (req.query as any)?.no_kmk ??
-      (req.query as any)?.nokmk ??
-      (req.query as any)?.noKmk ??
-      (req.query as any)?.nomorKmk ??
-      ""
-    ).toString();
-    const no_kmk = rawNoKmk.trim();
+    const { no_kmk, year } = req.query as { no_kmk?: string; year?: string };
     if (!no_kmk) {
       return res.status(400).json({ success: false, message: "no_kmk is required" });
     }
@@ -1878,10 +1879,10 @@ export const getKmkPencabutanByNoKmk = async (
         a.kdpemda,
         d.nmkppn,
         d.nmpemda
-      FROM ${tkdTable("ref_kmk_dau")} a
-      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM ${tkdTable("ref_kmk")} b) b ON a.jenis = b.jenis
-      LEFT OUTER JOIN (SELECT c.id_kriteria, c.nm_kriteria FROM ${tkdTable("ref_kmk_dau_kriteria")} c) c ON a.kriteria = c.id_kriteria
-      LEFT OUTER JOIN (SELECT d.kdkppn, d.kdpemda, d.nmkppn, d.nmpemda FROM ${tkdTable("alokasi_bulanan")} d) d ON a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda
+      FROM ${tkdTable("ref_kmk_dau", year)} a
+      LEFT OUTER JOIN (SELECT b.jenis, b.nmjenis FROM ${tkdTable("ref_kmk", year)} b) b ON a.jenis = b.jenis
+      LEFT OUTER JOIN (SELECT c.id_kriteria, c.nm_kriteria FROM ${tkdTable("ref_kmk_dau_kriteria", year)} c) c ON a.kriteria = c.id_kriteria
+      LEFT OUTER JOIN (SELECT d.kdkppn, d.kdpemda, d.nmkppn, d.nmpemda FROM ${tkdTable("alokasi_bulanan", year)} d) d ON a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda
       WHERE a.kdkppn IS NOT NULL AND TRIM(a.no_kmk) = :no_kmk
       GROUP BY a.id, a.no_kmk, a.kdkppn, a.kdpemda, a.thang, a.tgl_kmk, a.uraian, a.filekmk, a.jenis, a.kriteria, a.no_kmkcabut, a.tglcabut, c.nm_kriteria, b.nmjenis, d.nmkppn, d.nmpemda
       ORDER BY a.id DESC
@@ -1914,7 +1915,7 @@ export const getRefKodeAkunOptions = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const { kriteria } = req.query as { kriteria?: string };
+    const { kriteria, year } = req.query as { kriteria?: string; year?: string };
     if (!kriteria) {
       return res.status(400).json({ success: false, message: "kriteria is required" });
     }
@@ -1927,7 +1928,7 @@ export const getRefKodeAkunOptions = async (
 
     const sql = `
       SELECT jenis_pmk, kriteria, kdakun AS akun, kdsatker, nmakun
-      FROM ${tkdTable("ref_detail_potongan")}
+      FROM ${tkdTable("ref_detail_potongan", year)}
       WHERE kriteria = :kriteria
       ORDER BY kdakun
     `;
@@ -2005,14 +2006,14 @@ export const getUploadLaporanKeuanganKppn = async (
         a.tipe,
         a.ukuran,
         COALESCE(a.waktu, a.created_at) AS waktu_upload
-      FROM ${tkdTable("upload_data_kppn")} a
+      FROM ${tkdTable("upload_data_kppn", tahun)} a
       LEFT JOIN dbref.t_kppn_2023 b
         ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
-      LEFT JOIN ${tkdTable("ref_jenis_laporan")} c
+      LEFT JOIN ${tkdTable("ref_jenis_laporan", tahun)} c
         ON TRIM(a.jenis) = TRIM(c.kdjenis)
-      LEFT JOIN ${tkdTable("ref_periode_kppn")} d
+      LEFT JOIN ${tkdTable("ref_periode_kppn", tahun)} d
         ON TRIM(a.periode) = TRIM(d.kdperiode)
-      LEFT JOIN ${tkdTable("ref_subperiode_kppn")} e
+      LEFT JOIN ${tkdTable("ref_subperiode_kppn", tahun)} e
         ON TRIM(a.periode) = TRIM(e.kdperiode)
        AND TRIM(a.subperiode) = TRIM(e.subkdperiode)
       WHERE ${whereParts.join(" AND ")}
@@ -2198,7 +2199,7 @@ export const getUploadLaporanMonevKppn = async (
         a.tipe,
         a.ukuran,
         COALESCE(a.waktu, a.created_at) AS waktu_upload
-      FROM ${tkdTable("upload_data_kppn")} a
+      FROM ${tkdTable("upload_data_kppn", tahun)} a
       LEFT JOIN dbref.t_kppn_2023 b
         ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
       LEFT JOIN ${tkdTable("ref_jenis_laporan")} c
@@ -2208,7 +2209,7 @@ export const getUploadLaporanMonevKppn = async (
           TRIM(jenis) AS jenis,
           TRIM(subkdperiode) AS subkdperiode,
           MAX(TRIM(nmsubperiode)) AS nmsubperiode
-        FROM ${tkdTable("ref_subperiode_kppn")}
+        FROM ${tkdTable("ref_subperiode_kppn", tahun)}
         GROUP BY TRIM(jenis), TRIM(subkdperiode)
       ) e
         ON TRIM(a.jenis) = e.jenis

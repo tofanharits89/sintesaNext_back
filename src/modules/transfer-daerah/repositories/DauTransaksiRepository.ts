@@ -2,7 +2,11 @@ import { QueryTypes } from "sequelize";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
 
 const TKD_SCHEMA = process.env.TKD_SCHEMA || "tkd";
-const tkdTable = (name: string) => `${TKD_SCHEMA}.${name}`;
+const tkdTable = (name: string, year?: string | number) => {
+  const y = year ? Number(year) : new Date().getFullYear();
+  const schema = y >= 2025 ? "tkd25" : TKD_SCHEMA;
+  return `${schema}.${name}`;
+};
 
 // Type definitions
 interface DauTransaksiQuery {
@@ -67,9 +71,9 @@ export class DauTransaksiRepository {
         D.NMPEMDA as "NMPEMDA",
         D.ALOKASI as "ALOKASI",
         SUM(B.NILAI) as "NILAI"
-      FROM ${tkdTable("M_TRANSAKSI")} A
-      LEFT JOIN ${tkdTable("ALOKASI_BULANAN_LIST")} D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA AND A.THANG = D.THANG
-      LEFT JOIN ${tkdTable("DETAIL_KMK_DAU")} B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA AND A.THANG = B.THANG
+      FROM ${tkdTable("M_TRANSAKSI", query.thang)} A
+      LEFT JOIN ${tkdTable("ALOKASI_BULANAN_LIST", query.thang)} D ON A.KDKPPN = D.KDKPPN AND A.BULAN = D.BULAN AND A.KDPEMDA = D.KDPEMDA AND A.THANG = D.THANG
+      LEFT JOIN ${tkdTable("DETAIL_KMK_DAU", query.thang)} B ON A.KDKPPN = B.KDKPPN AND A.BULAN = B.BULAN AND A.KDPEMDA = B.KDKABKOTA AND A.THANG = B.THANG
       ${whereSql}
       GROUP BY A.ID, A.BULAN, A.THANG, A.NMBULAN, A.KDKPPN, D.NMKPPN, A.KDPEMDA, D.NMPEMDA, D.ALOKASI
       ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA
@@ -80,7 +84,7 @@ export class DauTransaksiRepository {
 
   async createDauDetailTransaksi(data: DauDetailTransaksiBody) {
     const sql = `
-      INSERT INTO ${tkdTable("dau_detail_transaksi")}
+      INSERT INTO ${tkdTable("dau_detail_transaksi", data.thang)}
       (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
       VALUES
       (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, DATE_TRUNC('second', NOW()))
@@ -115,7 +119,7 @@ export class DauTransaksiRepository {
     });
   }
 
-  async findDauRekapBulanan(kdpemda: string, bulan: string) {
+  async findDauRekapBulanan(kdpemda: string, bulan: string, thang?: string | number) {
     // Input validation - catch invalid values before SQL
     if (!kdpemda || !bulan || kdpemda.trim() === "" || bulan.trim() === "" ||
         kdpemda === "undefined" || kdpemda === "null" ||
@@ -141,7 +145,7 @@ export class DauTransaksiRepository {
              cabut,
              potongan,
              salur
-      FROM ${tkdTable("rekap")}
+      FROM ${tkdTable("rekap", thang)}
       WHERE TRIM(kdpemda) = TRIM(:kdpemda)
         AND CAST(TRIM(bulan) AS INTEGER) = :bulanNum
     `;
@@ -152,7 +156,7 @@ export class DauTransaksiRepository {
     });
   }
 
-  async findDauRekapByPemda(kdpemda: string) {
+  async findDauRekapByPemda(kdpemda: string, thang?: string | number) {
     const sql = `
       SELECT thang,
              bulan,
@@ -168,7 +172,7 @@ export class DauTransaksiRepository {
              potongan,
              salur,
              kdkanwil
-      FROM ${tkdTable("rekap")}
+      FROM ${tkdTable("rekap", thang)}
       WHERE kdpemda = :kdpemda
       ORDER BY thang, bulan
     `;

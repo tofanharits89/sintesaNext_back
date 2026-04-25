@@ -42,6 +42,7 @@ export class SecureQueryService {
     'v3_next.*',
     'monev2025.*',
     `${TKD_SCHEMA}.*`,
+    'tkd25.*',
   ];
 
   /**
