@@ -3,11 +3,107 @@ import { QueryTypes } from "sequelize";
 import sequelize from '../../../config/sequelizeMonev.js';
 import BlokirPerjadinSatker from '../../../models/Blokir.js';
 import {
+  extractColumnName,
+  isAggregateFunction,
+  isLiteralValue,
+  splitTopLevel,
+} from "../../inquiry-data/utils/sql-analyzer.util.js";
+import {
   BlokirMonitoringResponse,
   BlokirSatkerMonitoringResponse,
   EditDispenBlokirPayload,
   EditDispenBlokirResponse,
 } from '../type/blokir.type.js';
+
+const normalizeSqlColumn = (value: string): string =>
+  value.replace(/['"`]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+const groupByContains = (groupByColumns: string[], candidate: string): boolean => {
+  const normalizedCandidate = normalizeSqlColumn(candidate);
+  return groupByColumns.some(
+    (groupByColumn) => normalizeSqlColumn(groupByColumn) === normalizedCandidate,
+  );
+};
+
+const extractNonAggregateColumns = (section: string): string[] => {
+  const columns: string[] = [];
+
+  for (const rawPart of splitTopLevel(section)) {
+    const part = rawPart.trim();
+    if (!part) continue;
+
+    let expression = part;
+    const asMatch = part.match(/\s+AS\s+([^\s,]+)$/i);
+    if (asMatch && typeof asMatch.index === "number") {
+      expression = part.slice(0, asMatch.index).trim();
+    }
+
+    if (isAggregateFunction(expression) || isLiteralValue(expression)) {
+      continue;
+    }
+
+    const column = extractColumnName(expression) ?? expression;
+    if (!columns.some((existing) => normalizeSqlColumn(existing) === normalizeSqlColumn(column))) {
+      columns.push(column);
+    }
+  }
+
+  return columns;
+};
+
+const fixBlokirQuery = (sql: string): string => {
+  let fixedSql = sql;
+
+  // Status should be derived from the grouped total, not the raw row value.
+  fixedSql = fixedSql.replace(
+    /CASE\s+WHEN\s+a\.total\s*<=\s*'0'\s+THEN\s+'Belum Revisi'\s+WHEN\s+a\.total\s*>\s*'0'\s+THEN\s+'Sudah Revisi'\s+END/gi,
+    "CASE WHEN SUM(a.total) <= 0 THEN 'Belum Revisi' WHEN SUM(a.total) > 0 THEN 'Sudah Revisi' END",
+  );
+
+  const groupByMatch = fixedSql.match(/GROUP BY\s+([\s\S]*?)(?=\s+ORDER BY|\s+LIMIT|\s+HAVING|$)/i);
+  if (!groupByMatch) {
+    return fixedSql;
+  }
+
+  const selectMatch = fixedSql.match(/SELECT\s+([\s\S]*?)\s+FROM\s+/i);
+  if (!selectMatch) {
+    return fixedSql;
+  }
+
+  const groupByColumns = splitTopLevel(groupByMatch[1]);
+  const missingColumns: string[] = [];
+
+  const addMissingColumns = (columns: string[]) => {
+    for (const column of columns) {
+      if (
+        !groupByContains(groupByColumns, column)
+        && !missingColumns.some((existing) => normalizeSqlColumn(existing) === normalizeSqlColumn(column))
+      ) {
+        missingColumns.push(column);
+      }
+    }
+  };
+
+  addMissingColumns(extractNonAggregateColumns(selectMatch[1]));
+
+  const orderByMatch = fixedSql.match(/ORDER BY\s+([\s\S]*?)(?=\s+LIMIT|\s+OFFSET|$)/i);
+  if (orderByMatch) {
+    const orderByColumns = splitTopLevel(orderByMatch[1]).map((part) =>
+      part.replace(/\s+(ASC|DESC)\b/gi, "").trim(),
+    );
+    addMissingColumns(orderByColumns);
+  }
+
+  if (missingColumns.length === 0) {
+    return fixedSql;
+  }
+
+  const newGroupBy = `GROUP BY ${groupByMatch[1].trim()}, ${missingColumns.join(", ")}`;
+  return fixedSql.replace(/GROUP BY\s+[\s\S]*?(?=\s+ORDER BY|\s+LIMIT|\s+HAVING|$)/i, newGroupBy);
+};
+
+const stripOrderByClause = (sql: string): string =>
+  sql.replace(/\s+ORDER BY\s+[\s\S]*?(?=\s+LIMIT|\s+OFFSET|$)/i, "");
 
 /**
  * Tayangkan Monitoring Blokir dengan pagination
@@ -32,37 +128,13 @@ export const tayangMonitoringBlokir = async (req: Request, res: Response) => {
 
     console.log("Decrypted Data:", decryptedData);
 
-    // Fix PostgreSQL GROUP BY issue: add non-aggregated columns to GROUP BY
-    // Extract and fix GROUP BY clause with proper spacing
-    const groupByRegex = /GROUP BY\s+(.+?)(?=\s+ORDER BY|\s*$)/i;
-    const groupByMatch = decryptedData.match(groupByRegex);
-
-    if (groupByMatch) {
-      const currentGroupBy = groupByMatch[1].trim();
-      const columnsToAdd = [];
-
-      // Collect all non-aggregated columns that should be in GROUP BY
-      if (decryptedData.includes("a.id") && !currentGroupBy.includes("a.id")) {
-        columnsToAdd.push("a.id");
-      }
-      if (decryptedData.includes("c.nmdept") && !currentGroupBy.includes("c.nmdept")) {
-        columnsToAdd.push("c.nmdept");
-      }
-      if (decryptedData.includes("d.nmunit") && !currentGroupBy.includes("d.nmunit")) {
-        columnsToAdd.push("d.nmunit");
-      }
-
-      // Rebuild GROUP BY clause with all necessary columns
-      if (columnsToAdd.length > 0) {
-        const newGroupBy = `GROUP BY ${currentGroupBy}, ${columnsToAdd.join(", ")}`;
-        decryptedData = decryptedData.replace(groupByRegex, newGroupBy);
-      }
-    }
+    decryptedData = fixBlokirQuery(decryptedData);
 
     console.log("Fixed Query:", decryptedData);
 
     const resultsQuery = `${decryptedData} LIMIT :limit OFFSET :offset`;
-    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+    const countableQuery = stripOrderByClause(decryptedData);
+    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${countableQuery}) AS totalCountSubquery`;
 
     const totalDataQuery = `
             SELECT 
@@ -70,7 +142,7 @@ export const tayangMonitoringBlokir = async (req: Request, res: Response) => {
                 SUM(dispensasi_blokir) AS totalDispenBlokir,
                 SUM(sudah_blokir) AS totalNilaiBlokir, 
                 SUM(sisa) AS totalSisaBlokir 
-            FROM (${decryptedData}) AS totalDataSubquery
+            FROM (${countableQuery}) AS totalDataSubquery
         `;
 
     const [results, totalCountResult, totalDataResult] = await Promise.all([
@@ -131,12 +203,17 @@ export const tayangMonitoringBlokirSatker = async (req: Request, res: Response) 
       });
     }
 
-    const decryptedData = Buffer.from(queryParams, "base64").toString("utf-8").replace(/"/g, "");
+    let decryptedData = Buffer.from(queryParams, "base64").toString("utf-8").replace(/"/g, "");
 
     console.log("Decrypted Data:", decryptedData);
 
+    decryptedData = fixBlokirQuery(decryptedData);
+
+    console.log("Fixed Query:", decryptedData);
+
     const resultsQuery = `${decryptedData} LIMIT :limit OFFSET :offset`;
-    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${decryptedData}) AS totalCountSubquery`;
+    const countableQuery = stripOrderByClause(decryptedData);
+    const totalCountQuery = `SELECT COUNT(*) AS totalCount FROM (${countableQuery}) AS totalCountSubquery`;
 
     const [results, totalCountResult] = await Promise.all([
       sequelize.query(resultsQuery, {
