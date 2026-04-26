@@ -3,7 +3,8 @@ import multer from "multer";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
-import { authenticate } from '../../../middleware/auth.js';
+import { authenticate } from "../../../middleware/auth.js";
+import penilaianIkuRoutes from "./penilaian-iku.routes.js";
 // Keep old imports for gradual migration
 import {
   getProyeksiTkdList,
@@ -43,13 +44,13 @@ import {
   getUploadLaporanRefKanwilOptions,
   getUploadLaporanMonevKanwilFile,
   deleteUploadLaporanMonevKanwil,
-} from '../controllers/transfer-daerah.controller.js';
+} from "../controllers/transfer-daerah.controller.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Ensure uploads directory exists
-const uploadsDir = path.join(__dirname, '../../../uploads/kmk');
+const uploadsDir = path.join(__dirname, "../../../uploads/kmk");
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
@@ -62,12 +63,14 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => {
     // Generate filename: file-kmk-YYYYMMDD-HHMMSS-XXXXXX.pdf
     const now = new Date();
-    const date = now.toISOString().split('T')[0].replace(/-/g, ''); // YYYYMMDD
-    const time = now.toTimeString().split(' ')[0].replace(/:/g, ''); // HHMMSS
-    const random = Math.floor(Math.random() * 1000000).toString().padStart(6, '0'); // 6 random digits
+    const date = now.toISOString().split("T")[0].replace(/-/g, ""); // YYYYMMDD
+    const time = now.toTimeString().split(" ")[0].replace(/:/g, ""); // HHMMSS
+    const random = Math.floor(Math.random() * 1000000)
+      .toString()
+      .padStart(6, "0"); // 6 random digits
     const ext = path.extname(file.originalname);
     cb(null, `file-kmk-${date}-${time}-${random}${ext}`);
-  }
+  },
 });
 
 const upload = multer({
@@ -75,17 +78,20 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
   fileFilter: (req, file, cb) => {
     // Only accept PDF files
-    if (file.mimetype === 'application/pdf') {
+    if (file.mimetype === "application/pdf") {
       cb(null, true);
     } else {
-      cb(new Error('Only PDF files are allowed'));
+      cb(new Error("Only PDF files are allowed"));
     }
-  }
+  },
 });
 
 const router = express.Router();
 
 router.use(authenticate);
+
+// IKU Penilaian sub-router (monev kanwil & lk kppn)
+router.use("/iku", penilaianIkuRoutes);
 
 router.get("/proyeksi-tkd", getProyeksiTkdList);
 router.get("/proyeksi-tkd/ref/kppn", getProyeksiTkdRefKppnOptions);
@@ -95,7 +101,7 @@ router.get("/proyeksi-tkd/ref/satker", getProyeksiTkdRefSatkerOptions);
 router.get("/dau/kmk/file/:filename", (req, res) => {
   const filename = req.params.filename;
   const filePath = path.join(uploadsDir, filename);
-  
+
   if (fs.existsSync(filePath)) {
     res.sendFile(filePath);
   } else {
@@ -127,7 +133,7 @@ router.get("/dau/ref/dasar-pemotongan", getRefDasarPemotonganByKriteria);
 router.get("/dau/ref/kode-akun", getRefKodeAkunOptions);
 router.get("/dau/kmk", getKmkDauList);
 router.delete("/dau/kmk/:id", deleteKmkDau);
-router.post("/dau/kmk", upload.single('file'), createKmkDau);
+router.post("/dau/kmk", upload.single("file"), createKmkDau);
 
 // Restored: KMK Penundaan / Pencabutan / Options
 router.get("/dau/kmk/penundaan", getKmkPenundaanList);
