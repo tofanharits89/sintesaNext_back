@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import { authenticate } from "../../../middleware/auth.js";
 import penilaianIkuRoutes from "./penilaian-iku.routes.js";
+import { getDatasetQuery } from "../controllers/dataset.controller.js";
 // Keep old imports for gradual migration
 import {
   getProyeksiTkdList,
@@ -92,6 +93,9 @@ router.use(authenticate);
 
 // IKU Penilaian sub-router (monev kanwil & lk kppn)
 router.use("/iku", penilaianIkuRoutes);
+
+// Download Dataset - read-only query endpoint for filter options and data
+router.get("/dataset/query", getDatasetQuery);
 
 router.get("/proyeksi-tkd", getProyeksiTkdList);
 router.get("/proyeksi-tkd/ref/kppn", getProyeksiTkdRefKppnOptions);
