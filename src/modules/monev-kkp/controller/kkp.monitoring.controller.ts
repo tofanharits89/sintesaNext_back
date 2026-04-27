@@ -25,8 +25,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       userRole === "2" ||
       userRole.includes("kanwil");
 
-    let filterKppn = kdkppn ? String(kdkppn).trim() : null;
-    let filterKanwil = kdkanwil ? String(kdkanwil).trim() : null;
+    let filterKppn = kdkppn && String(kdkppn).trim() !== "all" ? String(kdkppn).trim() : null;
+    let filterKanwil = kdkanwil && String(kdkanwil).trim() !== "all" ? String(kdkanwil).trim() : null;
 
     // Debug: log user context before RBAC override
     logger.info(
@@ -34,36 +34,48 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     );
 
     if (isKppn) {
-      filterKppn = String(user.kdkppn || "").trim() || null;
-      filterKanwil = null; // Only filter by KPPN
-      logger.info(`[KKP-RBAC] KPPN user detected: ${user.username}, forcing kdkppn=${filterKppn}`);
+      if (kdkppn === "all" || filterKppn === "all") {
+        filterKppn = null; // Global data requested
+        filterKanwil = null;
+        logger.info(`[KKP-RBAC] KPPN user detected: ${user.username}, but explicitly requested global data (all).`);
+      } else {
+        filterKppn = String(user.kdkppn || "").trim() || null;
+        filterKanwil = null; // Only filter by KPPN
+        logger.info(`[KKP-RBAC] KPPN user detected: ${user.username}, forcing kdkppn=${filterKppn}`);
 
-      // Defensive check: KPPN user must have kdkppn set
-      if (!filterKppn) {
-        logger.error(
-          `[KKP-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`,
-        );
-        return res.status(403).json({
-          success: false,
-          message:
-            "User account configuration error: kdkppn is not set. Please contact administrator.",
-        });
+        // Defensive check: KPPN user must have kdkppn set
+        if (!filterKppn) {
+          logger.error(
+            `[KKP-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`,
+          );
+          return res.status(403).json({
+            success: false,
+            message:
+              "User account configuration error: kdkppn is not set. Please contact administrator.",
+          });
+        }
       }
     } else if (isKanwil) {
-      filterKanwil = String(user.kdkanwil || "").trim() || null;
-      // Allow Kanwil users to filter by specific KPPN if explicitly provided in query
-      // This enables drill-down functionality for Kanwil users
-      if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
-        filterKppn = String(kdkppn).trim();
-        logger.info(
-          `[KKP-RBAC] Kanwil user ${user.username} filtering by specific KPPN: ${filterKppn}`,
-        );
+      if (kdkanwil === "all" || filterKanwil === "all") {
+        filterKanwil = null; // Global data requested
+        filterKppn = null;
+        logger.info(`[KKP-RBAC] Kanwil user detected: ${user.username}, but explicitly requested global data (all).`);
       } else {
-        filterKppn = null; // Show all KPPNs under this Kanwil
+        filterKanwil = String(user.kdkanwil || "").trim() || null;
+        // Allow Kanwil users to filter by specific KPPN if explicitly provided in query
+        // This enables drill-down functionality for Kanwil users
+        if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
+          filterKppn = String(kdkppn).trim();
+          logger.info(
+            `[KKP-RBAC] Kanwil user ${user.username} filtering by specific KPPN: ${filterKppn}`,
+          );
+        } else {
+          filterKppn = null; // Show all KPPNs under this Kanwil
+        }
+        logger.info(
+          `[KKP-RBAC] Kanwil user detected: ${user.username}, kdkanwil=${filterKanwil}, kdkppn=${filterKppn || "all"}`,
+        );
       }
-      logger.info(
-        `[KKP-RBAC] Kanwil user detected: ${user.username}, kdkanwil=${filterKanwil}, kdkppn=${filterKppn || "all"}`,
-      );
     }
 
     logger.info(
