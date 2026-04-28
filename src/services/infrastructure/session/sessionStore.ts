@@ -230,13 +230,16 @@ export async function getSessionBySid(sid: string): Promise<SessionRecord | null
 }
 
 export async function touchSession(sid: string, role: string): Promise<void> {
-  // Update database with current timestamp (atomic operation)
-  const [updated] = await Session.update(
+  // Update database with current timestamp and get the record in one go
+  const [updatedCount, updatedRows] = await Session.update(
     { lastActivity: sequelize.fn('NOW') },
-    { where: { sid }, returning: true }
+    { 
+      where: { sid }, 
+      returning: true 
+    }
   );
 
-  if (updated === 0) {
+  if (updatedCount === 0) {
     logger.warn(`[SessionStore] touchSession: Session ${sid} not found`);
     try {
       const cached = await cache.get(key.sid(sid));
@@ -250,18 +253,11 @@ export async function touchSession(sid: string, role: string): Promise<void> {
     return;
   }
 
-  // Refresh cache with updated session.
-  // IMPORTANT: do not read via getSessionBySid() here because it prefers Redis and can return stale data.
-  // If we wrote back stale data, lastActivity would never advance in cache and sessions would appear "inactive".
-  let record: SessionRecord | null = null;
-  try {
-    const sessionModel = await Session.findOne({ where: { sid } });
-    if (sessionModel) {
-      record = sessionToRecord(sessionModel);
-    }
-  } catch (error: any) {
-    logger.warn(`[SessionStore] Failed to read updated session from DB: ${error.message}`);
-  }
+  // Extract the updated record from the first returned row
+  const updatedSession = (updatedRows as any)[0];
+  let record = sessionToRecord(updatedSession);
+
+
 
   // Fallback: if DB read fails, update cached record's lastActivity to avoid breaking sliding window.
   if (!record) {

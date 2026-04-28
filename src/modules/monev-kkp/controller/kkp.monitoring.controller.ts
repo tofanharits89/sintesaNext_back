@@ -113,24 +113,31 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     const kanwilFilterTag = filterKanwil ? buildSargableFilter("t.kdkanwil", "kdkanwil") : "";
 
     const sql = `
-      WITH rekap_agg AS (
+      WITH base_rekap AS (
         SELECT
-          TRIM(b.kdsatker) as kdsatker,
-          MAX(b.kddept) as kddept,
-          MAX(b.nmsatker) as nmsatker,
-          MAX(b.kdkppn) as kdkppn,
-          MAX(b.nmkppn) as nmkppn,
-          MAX(b.kdkanwil) as kdkanwil,
-          MAX(COALESCE(b.nmlokasi, b.nmkanwil)) as nmlokasi,
-          MAX(b.nilai_up_kkp) AS nilai_up_kkp,
-          MAX(b.nilai_total_up) AS nilai_total_up,
-          MAX(b.nilai_gup_kkp) AS nilai_gup_kkp
+          TRIM(b.kdsatker) as kdsatker_clean,
+          b.*
         FROM rekap_kkp_${tahun} b
         WHERE b.nilai_up_kkp > 0
         ${kppnFilterRek}
         ${kanwilFilterRek}
         ${triwulanFilterRek}
-        GROUP BY TRIM(b.kdsatker)
+      ),
+
+      rekap_agg AS (
+        SELECT
+          kdsatker_clean as kdsatker,
+          MAX(kddept) as kddept,
+          MAX(nmsatker) as nmsatker,
+          MAX(kdkppn) as kdkppn,
+          MAX(nmkppn) as nmkppn,
+          MAX(kdkanwil) as kdkanwil,
+          MAX(COALESCE(nmlokasi, nmkanwil)) as nmlokasi,
+          MAX(nilai_up_kkp) AS nilai_up_kkp,
+          MAX(nilai_total_up) AS nilai_total_up,
+          MAX(nilai_gup_kkp) AS nilai_gup_kkp
+        FROM base_rekap
+        GROUP BY kdsatker_clean
       ),
       
       monitoring_agg AS (
@@ -140,10 +147,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(a.bank_penerbit) as bank_penerbit,
           MAX(a.jenis_kkp) as jenis_kkp
         FROM monitoring_kkp_${tahun} a
-        WHERE 1=1
+        WHERE a.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         ${triwulanFilterMon}
-        ${kppnFilterMon}
-        ${kanwilFilterMon}
         GROUP BY TRIM(a.kdsatker)
       ),
 
@@ -156,7 +161,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           COUNT(DISTINCT CASE WHEN dk.jns_kkp_belanja = 'Perjalanan Dinas' THEN dk.no_kartu END) AS jml_kartu_pd,
           SUM(CASE WHEN dk.jns_kkp_belanja = 'Perjalanan Dinas' THEN COALESCE(dk.nilai_limit, 0) ELSE 0 END) AS limit_pd
         FROM data_kartu_kkp_${tahun} dk
-        WHERE dk.tahun = :tahun
+        WHERE dk.tahun = :tahun AND dk.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(dk.kdsatker)
       ),
 
@@ -168,7 +173,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           STRING_AGG(DISTINCT TO_CHAR(c.tg_sp2d, 'DD-MM-YYYY'), ', ') AS tanggal_sp2d_list,
           STRING_AGG(DISTINCT c.nmakun, ', ') AS jenis_belanja_list
         FROM transaksi_kkp_${tahun} c
-        WHERE 1=1 ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
+        WHERE c.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
+        ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
         GROUP BY TRIM(c.kdsatker)
       ),
 
@@ -177,7 +183,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           TRIM(t.kdsatker) AS kdsatker,
           SUM(t.nilai_tagihan) AS nilai_tagihan
         FROM tagihan_kkp_${tahun} t
-        WHERE 1=1 ${triwulanFilterTag} ${kppnFilterTag} ${kanwilFilterTag}
+        WHERE t.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
+        ${triwulanFilterTag}
         GROUP BY TRIM(t.kdsatker)
       ),
 
@@ -187,12 +194,14 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(p.no_surat) as no_surat,
           MAX(p.tg_surat) as tg_surat
         FROM persetujuan_kkp_${tahun} p
+        WHERE p.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(p.kdsatker)
       ),
 
       bank_agg AS (
         SELECT TRIM(b.kdsatker) as kdsatker, MAX(b.nmbank) as bank_penerbit
         FROM monitoring_bank_kkp_${tahun} b
+        WHERE b.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(b.kdsatker)
       ),
 
@@ -204,6 +213,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(k.detil_masukan_kendala) as detil_masukan_kendala
         FROM monev_kkp_kendala k
         WHERE k.tahun = :tahun_kendala AND k.triwulan = :triwulan_kendala
+        AND k.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(k.kdsatker)
       ),
       
@@ -216,6 +226,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(sat.tanggal_jth_tempo) as tanggal_jth_tempo
         FROM monev_kkp_satker sat
         WHERE sat.tahun = :tahun_kendala
+        AND sat.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(sat.kdsatker)
       )
 

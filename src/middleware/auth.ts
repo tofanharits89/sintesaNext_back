@@ -71,23 +71,15 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     if (now - lastActivity > throttle) {
       try {
         await touchSession(sid, user.role);
-        logger.debug(`[AUTH] Session touched: ${sid}`);
+        
+        // Set cookie Max-Age to match absolute timeout only when touching
+        const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
+        CookieManager.setSessionCookie(res, sid, cookieMaxAgeSeconds);
+        
+        logger.debug(`[AUTH] Session touched and cookie refreshed: ${sid}`);
       } catch (error: any) {
-        logger.error("[AUTH] Touch failed:", { sid, error: error?.message });
+        logger.error("[AUTH] Touch/Refresh failed:", { sid, error: error?.message });
       }
-    }
-
-    // Set cookie Max-Age to match absolute timeout
-    try {
-      const cookieMaxAgeSeconds = getSessionCookieMaxAge(cfg);
-      CookieManager.setSessionCookie(res, sid, cookieMaxAgeSeconds);
-
-      logger.debug(`[AUTH] Session cookie refreshed`, {
-        sid,
-        cookieMaxAgeHours: cookieMaxAgeSeconds / 3600,
-      });
-    } catch (e) {
-      logger.warn("[AUTH] Failed to set session cookie", { error: (e as any)?.message });
     }
 
     // Mark that authentication passed - used by CSRF protection
