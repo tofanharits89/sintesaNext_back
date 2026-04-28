@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { QueryTypes } from "sequelize";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import logger from "../../../config/logger.js";
+import { cache } from "../../../services/infrastructure/cache/cache.js";
+import { generateCacheKey } from "../../../utils/cacheHelpers.js";
 
 /**
  * Get KKP data for KPPN/Satker level
@@ -15,6 +17,23 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       kdkanwil?: string;
     };
     const user = (req as any).user;
+
+    // Generate cache key based on query params (global cache)
+    const cacheKey = generateCacheKey("kkpKppn", { tahun, triwulan, kdkppn, kdkanwil });
+
+    // Check cache first
+    const cachedResult = await cache.get(cacheKey);
+    if (cachedResult) {
+      logger.info(`Cache HIT for KKP KPPN: ${cacheKey}`);
+      return res.status(200).json({
+        success: true,
+        data: cachedResult.data,
+        cached: true,
+        _meta: cachedResult._meta,
+      });
+    }
+
+    logger.info(`Cache MISS for KKP KPPN: ${cacheKey}`);
 
     // RBAC: Robust role detection
     const userRole = String(user.role || "").toLowerCase();
@@ -293,16 +312,25 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     logger.info(
       `[KKP-RBAC-DEBUG] getKkpKppn returned ${data.length} rows for user=${user.username}, filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`,
     );
-    if (data.length > 0) {
-      const firstRow = data[0] as any;
-      logger.info(
-        `[KKP-RBAC-DEBUG] First row kdkanwil=${firstRow.kdkanwil}, kdkppn=${firstRow.kdkppn}`,
-      );
-    }
+
+    const ttlSeconds = 12 * 60 * 60;
+    const nowUtcMs = Date.now();
+    const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+    const jakartaIso = new Date(nowUtcMs).toISOString();
+
+    const meta = {
+      asOfJakarta: jakartaIso,
+      cacheExpiresAtUtc: expiresUtcIso,
+      cacheMaxAgeSeconds: ttlSeconds,
+    };
+
+    // Cache the result wrapped with metadata
+    await cache.set(cacheKey, { data, _meta: meta }, { ttl: ttlSeconds });
 
     return res.status(200).json({
       success: true,
       data,
+      _meta: meta,
     });
   } catch (error: any) {
     logger.error("Error in getKkpKppn:", error);
@@ -896,6 +924,23 @@ export const getKkpSankeyData = async (req: Request, res: Response) => {
     };
     const user = (req as any).user;
 
+    // Generate cache key
+    const cacheKey = generateCacheKey("kkpSankey", { tahun, triwulan, kdkppn, kdkanwil });
+
+    // Check cache
+    const cachedResult = await cache.get(cacheKey);
+    if (cachedResult) {
+      logger.info(`Cache HIT for KKP Sankey: ${cacheKey}`);
+      return res.status(200).json({
+        success: true,
+        data: cachedResult.data,
+        cached: true,
+        _meta: cachedResult._meta,
+      });
+    }
+
+    logger.info(`Cache MISS for KKP Sankey: ${cacheKey}`);
+
     // RBAC: Robust role detection (same as getKkpKppn)
     const userRole = String(user.role || "").toLowerCase();
     const isKppn = userRole === "kppn" || userRole === "3";
@@ -995,7 +1040,21 @@ export const getKkpSankeyData = async (req: Request, res: Response) => {
       `[KKP-Sankey] getKkpSankeyData returned ${data.length} rows for user=${user.username}`,
     );
 
-    return res.status(200).json({ success: true, data });
+    const ttlSeconds = 12 * 60 * 60;
+    const nowUtcMs = Date.now();
+    const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+    const jakartaIso = new Date(nowUtcMs).toISOString();
+
+    const meta = {
+      asOfJakarta: jakartaIso,
+      cacheExpiresAtUtc: expiresUtcIso,
+      cacheMaxAgeSeconds: ttlSeconds,
+    };
+
+    // Cache the result
+    await cache.set(cacheKey, { data, _meta: meta }, { ttl: ttlSeconds });
+
+    return res.status(200).json({ success: true, data, _meta: meta });
   } catch (error: any) {
     logger.error("Error in getKkpSankeyData:", error);
     return res.status(500).json({

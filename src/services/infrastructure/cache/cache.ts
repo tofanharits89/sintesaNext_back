@@ -66,6 +66,23 @@ class RedisCache {
 
   private startTime: number = Date.now();
   private responseTimes: number[] = [];
+  private lastErrorLogTime: Map<string, number> = new Map();
+  private ERROR_LOG_THROTTLE_MS = 60000; // Log same error type only once per minute
+
+  /**
+   * Throttled error logger to prevent log flooding
+   */
+  private logErrorThrottled(context: string, message: string): void {
+    const now = Date.now();
+    const lastTime = this.lastErrorLogTime.get(context) || 0;
+    
+    if (now - lastTime > this.ERROR_LOG_THROTTLE_MS) {
+      logger.error(`[Cache] ${context} error: ${message}`);
+      this.lastErrorLogTime.set(context, now);
+    } else {
+      logger.debug(`[Cache] Throttled ${context} error: ${message}`);
+    }
+  }
 
   private async initializeRedis(redisConfig: any): Promise<void> {
     try {
@@ -79,13 +96,14 @@ class RedisCache {
         this.isConnected = true;
         this.metrics.connected = true;
         this.connectionAttempts = 0;
+        this.lastErrorLogTime.clear(); // Reset throttling on successful connection
       });
 
       this.redis.on("error", (error: Error) => {
         this.stats.errors++;
         this.isConnected = false;
         this.metrics.connected = false;
-        logger.error("Redis connection error:", error);
+        this.logErrorThrottled("connection", error.message);
       });
 
       this.redis.on("close", () => {
@@ -96,27 +114,10 @@ class RedisCache {
 
       // Try to connect
       await this.redis.connect().catch((err: Error) => {
-        logger.error("Redis initial connection failed:", err);
+        this.logErrorThrottled("initial-connection", err.message);
         this.isConnected = false;
         this.metrics.connected = false;
       });
-
-      // Check connection status
-      setTimeout(async () => {
-        if (!this.isConnected) {
-          logger.warn(`Redis connection attempt ${this.connectionAttempts} failed, retrying...`);
-
-          const delay = Math.min(1000 * Math.pow(2, this.connectionAttempts), 30000);
-
-          setTimeout(() => {
-            if (!this.isConnected) {
-              this.redis.connect().catch((err: Error) => {
-                logger.error("Redis reconnection failed:", err);
-              });
-            }
-          }, delay);
-        }
-      }, 1000);
     } catch (error) {
       logger.error("Failed to initialize Redis:", error);
       throw error;
@@ -130,12 +131,16 @@ class RedisCache {
     const redisConfig: any = {
       host: process.env.REDIS_HOST || "localhost",
       port: parseInt(process.env.REDIS_PORT || "6379"),
-      retryDelayOnFailover: 100,
+      retryStrategy: (times: number) => {
+        const delay = Math.min(times * 100, 3000);
+        return delay;
+      },
       maxRetriesPerRequest: 3,
-      lazyConnect: true, // Don't connect immediately
+      lazyConnect: true,
       connectTimeout: 10000,
       commandTimeout: 5000,
-      enableOfflineQueue: false,
+      enableOfflineQueue: true,
+      maxOfflineQueueSize: 100,
       max: 10,
       min: 1,
     };
@@ -177,8 +182,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache GET skipped (Redis disconnected) for key: ${key}`);
+      const canSend = this.isConnected || (this.redis && ["connecting", "reconnecting"].includes(this.redis.status));
+
+      if (!canSend) {
+        logger.debug(`Cache GET skipped (Redis unavailable, status: ${this.redis?.status}) for key: ${key}`);
         this.stats.misses++;
         this.updateResponseTime(startTime);
         return null;
@@ -188,7 +195,16 @@ class RedisCache {
       if (value !== null) {
         this.stats.hits++;
         this.updateResponseTime(startTime);
-        return JSON.parse(value);
+        
+        // If it's a string that looks like JSON, parse it
+        if (typeof value === "string" && (value.startsWith("{") || value.startsWith("["))) {
+          try {
+            return JSON.parse(value);
+          } catch {
+            return value;
+          }
+        }
+        return value;
       } else {
         this.stats.misses++;
         this.updateResponseTime(startTime);
@@ -198,7 +214,7 @@ class RedisCache {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
-      logger.error(`Cache GET error for key ${key}:`, (error as Error).message);
+      this.logErrorThrottled(`GET:${key.split(':')[0]}`, (error as Error).message);
       return null;
     }
   }
@@ -207,8 +223,9 @@ class RedisCache {
     const startTime = Date.now();
     try {
       this.metrics.totalOperations++;
-      if (!this.isConnected) {
-        logger.debug(`Cache TTL skipped (Redis disconnected) for key: ${key}`);
+      const canSend = this.isConnected || (this.redis && ["connecting", "reconnecting"].includes(this.redis.status));
+      if (!canSend) {
+        logger.debug(`Cache TTL skipped (Redis unavailable, status: ${this.redis?.status}) for key: ${key}`);
         this.updateResponseTime(startTime);
         return null;
       }
@@ -222,7 +239,7 @@ class RedisCache {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
-      logger.error(`Cache TTL error for key ${key}:`, (error as Error).message);
+      this.logErrorThrottled(`TTL:${key.split(':')[0]}`, (error as Error).message);
       return null;
     }
   }
@@ -231,12 +248,16 @@ class RedisCache {
     const startTime = Date.now();
 
     try {
-      this.metrics.totalOperations++;
       const ttl = options.ttl || 300; // Default 5 minutes
-      const stringValue = JSON.stringify(value);
+      
+      // Memory optimization: skip stringify if value is already a string
+      const stringValue = typeof value === "string" ? value : JSON.stringify(value);
 
-      if (!this.isConnected) {
-        logger.debug(`Cache SET skipped (Redis disconnected) for key: ${key}`);
+      // Allow operations if connected or if we're connecting/reconnecting (since offline queue is enabled)
+      const canSend = this.isConnected || (this.redis && ["connecting", "reconnecting"].includes(this.redis.status));
+      
+      if (!canSend) {
+        logger.debug(`Cache SET skipped (Redis unavailable, status: ${this.redis?.status}) for key: ${key}`);
         this.updateResponseTime(startTime);
         return false;
       }
@@ -259,7 +280,7 @@ class RedisCache {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
-      logger.error(`Cache SET error for key ${key}:`, (error as Error).message);
+      this.logErrorThrottled(`SET:${key.split(':')[0]}`, (error as Error).message);
       return false;
     }
   }
@@ -270,8 +291,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache DEL skipped (Redis disconnected) for key: ${key}`);
+      const canSend = this.isConnected || (this.redis && ["connecting", "reconnecting"].includes(this.redis.status));
+
+      if (!canSend) {
+        logger.debug(`Cache DEL skipped (Redis unavailable, status: ${this.redis?.status}) for key: ${key}`);
         this.updateResponseTime(startTime);
         return false;
       }
@@ -284,7 +307,7 @@ class RedisCache {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
-      logger.error(`Cache DEL error for key ${key}:`, (error as Error).message);
+      this.logErrorThrottled(`DEL:${key.split(':')[0]}`, (error as Error).message);
       return false;
     }
   }
@@ -295,8 +318,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache EXISTS skipped (Redis disconnected) for key: ${key}`);
+      const canSend = this.isConnected || (this.redis && ["connecting", "reconnecting"].includes(this.redis.status));
+
+      if (!canSend) {
+        logger.debug(`Cache EXISTS skipped (Redis unavailable, status: ${this.redis?.status}) for key: ${key}`);
         this.updateResponseTime(startTime);
         return false;
       }
@@ -308,7 +333,7 @@ class RedisCache {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
-      logger.error(`Cache EXISTS error for key ${key}:`, (error as Error).message);
+      this.logErrorThrottled(`EXISTS:${key.split(':')[0]}`, (error as Error).message);
       return false;
     }
   }
@@ -319,8 +344,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache KEYS skipped (Redis disconnected) for pattern: ${pattern}`);
+      const canSend = this.isConnected || (this.redis && ["connecting", "reconnecting"].includes(this.redis.status));
+
+      if (!canSend) {
+        logger.debug(`Cache KEYS skipped (Redis unavailable, status: ${this.redis?.status}) for pattern: ${pattern}`);
         this.updateResponseTime(startTime);
         return [];
       }
@@ -332,7 +359,7 @@ class RedisCache {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
-      logger.error(`Cache KEYS error for pattern ${pattern}:`, (error as Error).message);
+      this.logErrorThrottled(`KEYS:${pattern.split(':')[0]}`, (error as Error).message);
       return [];
     }
   }
@@ -343,8 +370,10 @@ class RedisCache {
     try {
       this.metrics.totalOperations++;
 
-      if (!this.isConnected) {
-        logger.debug(`Cache CLEAR_PATTERN skipped (Redis disconnected) for pattern: ${pattern}`);
+      const canSend = this.isConnected || (this.redis && ["connecting", "reconnecting"].includes(this.redis.status));
+
+      if (!canSend) {
+        logger.debug(`Cache CLEAR_PATTERN skipped (Redis unavailable, status: ${this.redis?.status}) for pattern: ${pattern}`);
         this.updateResponseTime(startTime);
         return 0;
       }
@@ -371,7 +400,7 @@ class RedisCache {
       this.stats.errors++;
       this.metrics.errorRate = this.stats.errors / this.metrics.totalOperations;
       this.updateResponseTime(startTime);
-      logger.error(`Cache CLEAR_PATTERN error for pattern ${pattern}:`, (error as Error).message);
+      this.logErrorThrottled(`CLEAR_PATTERN:${pattern.split(':')[0]}`, (error as Error).message);
       return 0;
     }
   }
