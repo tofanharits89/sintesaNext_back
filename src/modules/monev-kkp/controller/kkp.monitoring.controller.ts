@@ -870,3 +870,126 @@ export const getKartuKkp = async (req: Request, res: Response) => {
     });
   }
 };
+
+/**
+ * Get KKP Sankey data: jns_kkp_prinsipal → kode_akun flow aggregation
+ * Used for the Sankey chart on the dashboard
+ */
+export const getKkpSankeyData = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan, kdkppn, kdkanwil } = req.query as {
+      tahun?: string;
+      triwulan?: string;
+      kdkppn?: string;
+      kdkanwil?: string;
+    };
+    const user = (req as any).user;
+
+    // RBAC: Robust role detection (same as getKkpKppn)
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppn = userRole === "kppn" || userRole === "3";
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    let filterKppn = kdkppn && String(kdkppn).trim() !== "all" ? String(kdkppn).trim() : null;
+    let filterKanwil = kdkanwil && String(kdkanwil).trim() !== "all" ? String(kdkanwil).trim() : null;
+
+    if (isKppn) {
+      if (kdkppn === "all" || filterKppn === "all") {
+        filterKppn = null;
+        filterKanwil = null;
+      } else {
+        filterKppn = String(user.kdkppn || "").trim() || null;
+        filterKanwil = null;
+        if (!filterKppn) {
+          return res.status(403).json({
+            success: false,
+            message: "User account configuration error: kdkppn is not set.",
+          });
+        }
+      }
+    } else if (isKanwil) {
+      if (kdkanwil === "all" || filterKanwil === "all") {
+        filterKanwil = null;
+        filterKppn = null;
+      } else {
+        filterKanwil = String(user.kdkanwil || "").trim() || null;
+        if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
+          filterKppn = String(kdkppn).trim();
+        } else {
+          filterKppn = null;
+        }
+      }
+    }
+
+    const schema = `monev${tahun}`;
+    const triwulanFilter = triwulan ? `AND c.triwulan <= :triwulan` : "";
+
+    // Build RBAC filters via JOIN to rekap_kkp to restrict by kdkppn/kdkanwil
+    const buildSargableFilter = (column: string, paramName: string) => {
+      return `AND (${column} = :${paramName} OR ${column} = :${paramName}_unpadded OR ${column} = :${paramName}_padded)`;
+    };
+
+    const kppnFilterRek = filterKppn ? buildSargableFilter("r.kdkppn", "kdkppn") : "";
+    const kanwilFilterRek = filterKanwil ? buildSargableFilter("r.kdkanwil", "kdkanwil") : "";
+
+    const sql = `
+      WITH eligible_satkers AS (
+        SELECT DISTINCT TRIM(b.kdsatker) AS kdsatker
+        FROM "${schema}"."rekap_kkp_${tahun}" b
+        WHERE b.nilai_up_kkp > 0
+        ${triwulan ? `AND b.triwulan <= :triwulan` : ""}
+        ${kppnFilterRek.replace(/r\./g, "b.")}
+        ${kanwilFilterRek.replace(/r\./g, "b.")}
+      )
+      SELECT
+        COALESCE(NULLIF(TRIM(c.jns_kkp_prinsipal), ''), 'Tidak Diketahui') AS jns_kkp_prinsipal,
+        TRIM(c.kdakun) AS kdakun,
+        MAX(c.nmakun) AS nmakun,
+        COUNT(*) AS jml_transaksi,
+        SUM(COALESCE(c.nilai_akun, 0)) AS total_nilai
+      FROM "${schema}"."transaksi_kkp_${tahun}" c
+      INNER JOIN eligible_satkers es ON TRIM(c.kdsatker) = es.kdsatker
+      WHERE 1=1
+        ${triwulanFilter}
+        AND TRIM(c.kdakun) <> ''
+      GROUP BY COALESCE(NULLIF(TRIM(c.jns_kkp_prinsipal), ''), 'Tidak Diketahui'), TRIM(c.kdakun)
+      ORDER BY total_nilai DESC
+    `;
+
+    const replacements: any = {};
+    if (triwulan) replacements.triwulan = triwulan;
+
+    if (filterKppn) {
+      replacements.kdkppn = filterKppn;
+      replacements.kdkppn_unpadded = filterKppn.replace(/^0+/, "");
+      replacements.kdkppn_padded = filterKppn.padStart(3, "0");
+    }
+
+    if (filterKanwil) {
+      replacements.kdkanwil = filterKanwil;
+      replacements.kdkanwil_unpadded = filterKanwil.replace(/^0+/, "");
+      replacements.kdkanwil_padded = filterKanwil.padStart(2, "0");
+    }
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    logger.info(
+      `[KKP-Sankey] getKkpSankeyData returned ${data.length} rows for user=${user.username}`,
+    );
+
+    return res.status(200).json({ success: true, data });
+  } catch (error: any) {
+    logger.error("Error in getKkpSankeyData:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};

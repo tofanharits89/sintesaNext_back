@@ -8,6 +8,7 @@ import {
   getTransaksiKkp,
   getTagihanKkp,
   getKartuKkp,
+  getKkpSankeyData,
 } from "../controller/kkp.monitoring.controller.js";
 import {
   kirimLaporan,
@@ -34,6 +35,7 @@ router.get("/kanwil/ref-kanwil", authenticate, getKkpRefKanwil);
 router.get("/transaksi-kkp", authenticate, getTransaksiKkp);
 router.get("/tagihan-kkp", authenticate, getTagihanKkp);
 router.get("/kartu-kkp", authenticate, getKartuKkp);
+router.get("/sankey-data", authenticate, getKkpSankeyData);
 router.get("/direktorat/monitoring-kanwil", authenticate, getKkpMonitoringKanwil);
 router.get("/kendala", authenticate, getKendala);
 router.post("/kendala", authenticate, saveKendala);
