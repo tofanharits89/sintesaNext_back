@@ -34,7 +34,7 @@ export async function getTren(thang: string, dept: string, periode: string): Pro
   const tables = ["tren_dukman", "tren_jenbel", "tren_bulanan", "tren_sdana", "tren_uptup"];
   const parts = tables.map(
     (t) =>
-      `SELECT '${t}' AS tabel, thang, kddept, periode, username, isu, "createdAt"
+      `SELECT '${t}' AS tabel, thang, kddept, periode, username, isu, created_at
        FROM laporan_2023.${t}
        WHERE thang = '${safe(thang)}' AND kddept = '${safe(dept)}' AND periode = '${safe(periode)}'`,
   );
@@ -48,7 +48,7 @@ export async function getOutput(
 ): Promise<OutputRow[]> {
   validateParams(thang, dept, periode);
   return sequelizeMonev.query<OutputRow>(
-    `SELECT o.id AS id_output, o.namaoutput, o.catatan, o.username, o."createdAt",
+    `SELECT o.id AS id_output, o.namaoutput, o.catatan, o.username, o.created_at,
             d.id AS idedit, d.tahun, d.pagu, d.realisasi, d.persen
      FROM laporan_2023.output o
      LEFT JOIN laporan_2023.output_detail d ON d.id_output = o.id
@@ -65,10 +65,10 @@ export async function getTemuan(
 ): Promise<TemuanRow[]> {
   validateParams(thang, dept, periode);
   return sequelizeMonev.query<TemuanRow>(
-    `SELECT t.id AS id_temuan, t.temuan, t.nilai, t.username, t."createdAt",
+    `SELECT t.id AS id_temuan, t.temuan, t.nilai, t.username, t.created_at,
             d.id AS iddetailtemuan, d.isu
      FROM laporan_2023.temuan_bpk t
-     LEFT JOIN laporan_2023.temuan_bpk_detail d ON d.id_temuan = t.id
+     LEFT JOIN laporan_2023.temuan_bpk_detail d ON d.id_temuan::text = t.id::text
      WHERE t.thang = '${safe(thang)}' AND t.kddept = '${safe(dept)}' AND t.periode = '${safe(periode)}'
      ORDER BY t.id ASC`,
     { type: QueryTypes.SELECT },
@@ -162,7 +162,7 @@ export async function saveOutput(body: Record<string, string>): Promise<void> {
         `INSERT INTO laporan_2023.output (thang, kddept, periode, namaoutput, catatan, username, "createdAt", "updatedAt")
          VALUES ('${safe(d.thang)}','${safe(d.dept)}','${safe(d.periode)}','${safe(body.namaoutput)}','${safe(body.catatan)}','${safe(body.username ?? "")}',NOW(),NOW())
          RETURNING id`,
-        { transaction: t, type: QueryTypes.INSERT },
+        { transaction: t, type: QueryTypes.INSERT as any },
       )) as unknown as [{ id: number }];
       id_output = row!.id;
     }
@@ -230,7 +230,7 @@ export async function saveTemuan(body: Record<string, string>): Promise<void> {
         `INSERT INTO laporan_2023.temuan_bpk (thang, kddept, periode, temuan, nilai, username, "createdAt", "updatedAt")
          VALUES ('${safe(d.thang)}','${safe(d.dept)}','${safe(d.periode)}','${safe(body.temuan)}','${safe(body.nilai)}','${safe(body.username ?? "")}',NOW(),NOW())
          RETURNING id`,
-        { transaction: t, type: QueryTypes.INSERT },
+        { transaction: t, type: QueryTypes.INSERT as any },
       )) as unknown as [{ id: number }];
       id_temuan = row!.id;
     }
