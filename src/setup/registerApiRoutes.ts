@@ -36,6 +36,7 @@ import laporanRoutes from "../routes/laporanRoutes.js";
 import ikuPaRoutes from "../routes/ikuPaRoutes.js";
 import { mbgRoutes } from "../modules/mbg/index.js";
 import { profileRoutes } from "../modules/profile/index.js";
+import { kinerjaRoutes } from "../modules/kinerja/index.js";
 
 // ... (existing code)
 
@@ -135,6 +136,7 @@ export function registerApiRoutes(app: express.Express, options: RegisterApiRout
     app.use(`${apiPrefix}/iku-pa`, ikuPaRoutes);
     app.use(`${apiPrefix}/mbg`, mbgRoutes);
     app.use(`${apiPrefix}/profile`, profileRoutes);
+    app.use(`${apiPrefix}/kinerja`, kinerjaRoutes);
 
     if (environment === "test") {
       app.use(`/cache`, cacheRoutes);
