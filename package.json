@@ -58,6 +58,7 @@
     "license": "MIT",
     "private": "false",
     "dependencies": {
+        "@google/generative-ai": "^0.24.1",
         "arima": "^0.2.8",
         "axios": "^1.15.0",
         "bcryptjs": "^3.0.3",

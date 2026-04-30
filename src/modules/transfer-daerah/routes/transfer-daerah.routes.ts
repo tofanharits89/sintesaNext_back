@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import { authenticate } from "../../../middleware/auth.js";
 import penilaianIkuRoutes from "./penilaian-iku.routes.js";
+import omspanRoutes from "./omspan.routes.js";
 import { getDatasetQuery } from "../controllers/dataset.controller.js";
 // Keep old imports for gradual migration
 import {
@@ -93,6 +94,9 @@ router.use(authenticate);
 
 // IKU Penilaian sub-router (monev kanwil & lk kppn)
 router.use("/iku", penilaianIkuRoutes);
+
+// OMSPAN sub-router (rekonsilisasi data DAU vs OMSPAN)
+router.use("/omspan", omspanRoutes);
 
 // Download Dataset - read-only query endpoint for filter options and data
 router.get("/dataset/query", getDatasetQuery);

@@ -8,6 +8,8 @@ const router = Router();
 router.get("/getKementerian", authenticate, controller.getKementerian);
 router.get("/getJenisBelanja", authenticate, controller.getJenisBelanja);
 router.get("/getPagu", authenticate, controller.getPagu);
+router.get("/uniteselon", authenticate, controller.getUnitEselon);
+router.get("/satker", authenticate, controller.getSatker);
 
 // Historical data fetching
 router.post("/getDataKinerja", authenticate, controller.getDataKinerja);
