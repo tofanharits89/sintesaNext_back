@@ -107,7 +107,10 @@ export async function checkIPBlock(
 
     next();
   } catch (error) {
-    logger.error("[IP Blocker] Error checking IP block:", error);
+    // Only log if it's not a connection issue (which is already logged by cache service)
+    if ((cache as any).isConnected) {
+      logger.error("[IP Blocker] Error checking IP block:", error);
+    }
     // Fail open - allow request if check fails
     next();
   }
@@ -125,6 +128,9 @@ export async function recordViolation(ip: string, reason: string = "rate_limit")
 
     const violationKey = `ip:violations:${ip}`;
     const blockKey = `ip:block:${ip}`;
+
+    // Only attempt if connected
+    if (!(cache as any).isConnected) return;
 
     // Get current violations
     const currentViolations = (await cache.get(violationKey)) || 0;

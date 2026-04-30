@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { QueryTypes } from "sequelize";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import logger from "../../../config/logger.js";
+import { cache } from "../../../services/infrastructure/cache/cache.js";
+import { generateCacheKey } from "../../../utils/cacheHelpers.js";
 
 /**
  * Get KKP data for KPPN/Satker level
@@ -16,6 +18,23 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     };
     const user = (req as any).user;
 
+    // Generate cache key based on query params (global cache)
+    const cacheKey = generateCacheKey("kkpKppn", { tahun, triwulan, kdkppn, kdkanwil });
+
+    // Check cache first
+    const cachedResult = await cache.get(cacheKey);
+    if (cachedResult) {
+      logger.info(`Cache HIT for KKP KPPN: ${cacheKey}`);
+      return res.status(200).json({
+        success: true,
+        data: cachedResult.data,
+        cached: true,
+        _meta: cachedResult._meta,
+      });
+    }
+
+    logger.info(`Cache MISS for KKP KPPN: ${cacheKey}`);
+
     // RBAC: Robust role detection
     const userRole = String(user.role || "").toLowerCase();
     const isKppn = userRole === "kppn" || userRole === "3";
@@ -25,8 +44,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
       userRole === "2" ||
       userRole.includes("kanwil");
 
-    let filterKppn = kdkppn ? String(kdkppn).trim() : null;
-    let filterKanwil = kdkanwil ? String(kdkanwil).trim() : null;
+    let filterKppn = kdkppn && String(kdkppn).trim() !== "all" ? String(kdkppn).trim() : null;
+    let filterKanwil = kdkanwil && String(kdkanwil).trim() !== "all" ? String(kdkanwil).trim() : null;
 
     // Debug: log user context before RBAC override
     logger.info(
@@ -34,36 +53,48 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     );
 
     if (isKppn) {
-      filterKppn = String(user.kdkppn || "").trim() || null;
-      filterKanwil = null; // Only filter by KPPN
-      logger.info(`[KKP-RBAC] KPPN user detected: ${user.username}, forcing kdkppn=${filterKppn}`);
+      if (kdkppn === "all" || filterKppn === "all") {
+        filterKppn = null; // Global data requested
+        filterKanwil = null;
+        logger.info(`[KKP-RBAC] KPPN user detected: ${user.username}, but explicitly requested global data (all).`);
+      } else {
+        filterKppn = String(user.kdkppn || "").trim() || null;
+        filterKanwil = null; // Only filter by KPPN
+        logger.info(`[KKP-RBAC] KPPN user detected: ${user.username}, forcing kdkppn=${filterKppn}`);
 
-      // Defensive check: KPPN user must have kdkppn set
-      if (!filterKppn) {
-        logger.error(
-          `[KKP-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`,
-        );
-        return res.status(403).json({
-          success: false,
-          message:
-            "User account configuration error: kdkppn is not set. Please contact administrator.",
-        });
+        // Defensive check: KPPN user must have kdkppn set
+        if (!filterKppn) {
+          logger.error(
+            `[KKP-RBAC-ERROR] KPPN user ${user.username} has NULL/empty kdkppn field! This would show all data across kanwils.`,
+          );
+          return res.status(403).json({
+            success: false,
+            message:
+              "User account configuration error: kdkppn is not set. Please contact administrator.",
+          });
+        }
       }
     } else if (isKanwil) {
-      filterKanwil = String(user.kdkanwil || "").trim() || null;
-      // Allow Kanwil users to filter by specific KPPN if explicitly provided in query
-      // This enables drill-down functionality for Kanwil users
-      if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
-        filterKppn = String(kdkppn).trim();
-        logger.info(
-          `[KKP-RBAC] Kanwil user ${user.username} filtering by specific KPPN: ${filterKppn}`,
-        );
+      if (kdkanwil === "all" || filterKanwil === "all") {
+        filterKanwil = null; // Global data requested
+        filterKppn = null;
+        logger.info(`[KKP-RBAC] Kanwil user detected: ${user.username}, but explicitly requested global data (all).`);
       } else {
-        filterKppn = null; // Show all KPPNs under this Kanwil
+        filterKanwil = String(user.kdkanwil || "").trim() || null;
+        // Allow Kanwil users to filter by specific KPPN if explicitly provided in query
+        // This enables drill-down functionality for Kanwil users
+        if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
+          filterKppn = String(kdkppn).trim();
+          logger.info(
+            `[KKP-RBAC] Kanwil user ${user.username} filtering by specific KPPN: ${filterKppn}`,
+          );
+        } else {
+          filterKppn = null; // Show all KPPNs under this Kanwil
+        }
+        logger.info(
+          `[KKP-RBAC] Kanwil user detected: ${user.username}, kdkanwil=${filterKanwil}, kdkppn=${filterKppn || "all"}`,
+        );
       }
-      logger.info(
-        `[KKP-RBAC] Kanwil user detected: ${user.username}, kdkanwil=${filterKanwil}, kdkppn=${filterKppn || "all"}`,
-      );
     }
 
     logger.info(
@@ -101,24 +132,31 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     const kanwilFilterTag = filterKanwil ? buildSargableFilter("t.kdkanwil", "kdkanwil") : "";
 
     const sql = `
-      WITH rekap_agg AS (
+      WITH base_rekap AS (
         SELECT
-          TRIM(b.kdsatker) as kdsatker,
-          MAX(b.kddept) as kddept,
-          MAX(b.nmsatker) as nmsatker,
-          MAX(b.kdkppn) as kdkppn,
-          MAX(b.nmkppn) as nmkppn,
-          MAX(b.kdkanwil) as kdkanwil,
-          MAX(COALESCE(b.nmlokasi, b.nmkanwil)) as nmlokasi,
-          MAX(b.nilai_up_kkp) AS nilai_up_kkp,
-          MAX(b.nilai_total_up) AS nilai_total_up,
-          MAX(b.nilai_gup_kkp) AS nilai_gup_kkp
+          TRIM(b.kdsatker) as kdsatker_clean,
+          b.*
         FROM rekap_kkp_${tahun} b
         WHERE b.nilai_up_kkp > 0
         ${kppnFilterRek}
         ${kanwilFilterRek}
         ${triwulanFilterRek}
-        GROUP BY TRIM(b.kdsatker)
+      ),
+
+      rekap_agg AS (
+        SELECT
+          kdsatker_clean as kdsatker,
+          MAX(kddept) as kddept,
+          MAX(nmsatker) as nmsatker,
+          MAX(kdkppn) as kdkppn,
+          MAX(nmkppn) as nmkppn,
+          MAX(kdkanwil) as kdkanwil,
+          MAX(COALESCE(nmlokasi, nmkanwil)) as nmlokasi,
+          MAX(nilai_up_kkp) AS nilai_up_kkp,
+          MAX(nilai_total_up) AS nilai_total_up,
+          MAX(nilai_gup_kkp) AS nilai_gup_kkp
+        FROM base_rekap
+        GROUP BY kdsatker_clean
       ),
       
       monitoring_agg AS (
@@ -128,10 +166,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(a.bank_penerbit) as bank_penerbit,
           MAX(a.jenis_kkp) as jenis_kkp
         FROM monitoring_kkp_${tahun} a
-        WHERE 1=1
+        WHERE a.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         ${triwulanFilterMon}
-        ${kppnFilterMon}
-        ${kanwilFilterMon}
         GROUP BY TRIM(a.kdsatker)
       ),
 
@@ -144,7 +180,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           COUNT(DISTINCT CASE WHEN dk.jns_kkp_belanja = 'Perjalanan Dinas' THEN dk.no_kartu END) AS jml_kartu_pd,
           SUM(CASE WHEN dk.jns_kkp_belanja = 'Perjalanan Dinas' THEN COALESCE(dk.nilai_limit, 0) ELSE 0 END) AS limit_pd
         FROM data_kartu_kkp_${tahun} dk
-        WHERE dk.tahun = :tahun
+        WHERE dk.tahun = :tahun AND dk.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(dk.kdsatker)
       ),
 
@@ -156,7 +192,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           STRING_AGG(DISTINCT TO_CHAR(c.tg_sp2d, 'DD-MM-YYYY'), ', ') AS tanggal_sp2d_list,
           STRING_AGG(DISTINCT c.nmakun, ', ') AS jenis_belanja_list
         FROM transaksi_kkp_${tahun} c
-        WHERE 1=1 ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
+        WHERE c.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
+        ${triwulan ? `AND c.triwulan <= :triwulan` : ""}
         GROUP BY TRIM(c.kdsatker)
       ),
 
@@ -165,7 +202,8 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           TRIM(t.kdsatker) AS kdsatker,
           SUM(t.nilai_tagihan) AS nilai_tagihan
         FROM tagihan_kkp_${tahun} t
-        WHERE 1=1 ${triwulanFilterTag} ${kppnFilterTag} ${kanwilFilterTag}
+        WHERE t.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
+        ${triwulanFilterTag}
         GROUP BY TRIM(t.kdsatker)
       ),
 
@@ -175,12 +213,14 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(p.no_surat) as no_surat,
           MAX(p.tg_surat) as tg_surat
         FROM persetujuan_kkp_${tahun} p
+        WHERE p.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(p.kdsatker)
       ),
 
       bank_agg AS (
         SELECT TRIM(b.kdsatker) as kdsatker, MAX(b.nmbank) as bank_penerbit
         FROM monitoring_bank_kkp_${tahun} b
+        WHERE b.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(b.kdsatker)
       ),
 
@@ -192,6 +232,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(k.detil_masukan_kendala) as detil_masukan_kendala
         FROM monev_kkp_kendala k
         WHERE k.tahun = :tahun_kendala AND k.triwulan = :triwulan_kendala
+        AND k.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(k.kdsatker)
       ),
       
@@ -204,6 +245,7 @@ export const getKkpKppn = async (req: Request, res: Response) => {
           MAX(sat.tanggal_jth_tempo) as tanggal_jth_tempo
         FROM monev_kkp_satker sat
         WHERE sat.tahun = :tahun_kendala
+        AND sat.kdsatker IN (SELECT kdsatker_clean FROM base_rekap)
         GROUP BY TRIM(sat.kdsatker)
       )
 
@@ -270,16 +312,25 @@ export const getKkpKppn = async (req: Request, res: Response) => {
     logger.info(
       `[KKP-RBAC-DEBUG] getKkpKppn returned ${data.length} rows for user=${user.username}, filterKanwil=${filterKanwil}, filterKppn=${filterKppn}`,
     );
-    if (data.length > 0) {
-      const firstRow = data[0] as any;
-      logger.info(
-        `[KKP-RBAC-DEBUG] First row kdkanwil=${firstRow.kdkanwil}, kdkppn=${firstRow.kdkppn}`,
-      );
-    }
+
+    const ttlSeconds = 12 * 60 * 60;
+    const nowUtcMs = Date.now();
+    const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+    const jakartaIso = new Date(nowUtcMs).toISOString();
+
+    const meta = {
+      asOfJakarta: jakartaIso,
+      cacheExpiresAtUtc: expiresUtcIso,
+      cacheMaxAgeSeconds: ttlSeconds,
+    };
+
+    // Cache the result wrapped with metadata
+    await cache.set(cacheKey, { data, _meta: meta }, { ttl: ttlSeconds });
 
     return res.status(200).json({
       success: true,
       data,
+      _meta: meta,
     });
   } catch (error: any) {
     logger.error("Error in getKkpKppn:", error);
@@ -852,6 +903,160 @@ export const getKartuKkp = async (req: Request, res: Response) => {
     return res.status(200).json({ success: true, data });
   } catch (error: any) {
     logger.error("Error in getKartuKkp:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Get KKP Sankey data: jns_kkp_prinsipal → kode_akun flow aggregation
+ * Used for the Sankey chart on the dashboard
+ */
+export const getKkpSankeyData = async (req: Request, res: Response) => {
+  try {
+    const { tahun = "2026", triwulan, kdkppn, kdkanwil } = req.query as {
+      tahun?: string;
+      triwulan?: string;
+      kdkppn?: string;
+      kdkanwil?: string;
+    };
+    const user = (req as any).user;
+
+    // Generate cache key
+    const cacheKey = generateCacheKey("kkpSankey", { tahun, triwulan, kdkppn, kdkanwil });
+
+    // Check cache
+    const cachedResult = await cache.get(cacheKey);
+    if (cachedResult) {
+      logger.info(`Cache HIT for KKP Sankey: ${cacheKey}`);
+      return res.status(200).json({
+        success: true,
+        data: cachedResult.data,
+        cached: true,
+        _meta: cachedResult._meta,
+      });
+    }
+
+    logger.info(`Cache MISS for KKP Sankey: ${cacheKey}`);
+
+    // RBAC: Robust role detection (same as getKkpKppn)
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppn = userRole === "kppn" || userRole === "3";
+    const isKanwil =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
+    let filterKppn = kdkppn && String(kdkppn).trim() !== "all" ? String(kdkppn).trim() : null;
+    let filterKanwil = kdkanwil && String(kdkanwil).trim() !== "all" ? String(kdkanwil).trim() : null;
+
+    if (isKppn) {
+      if (kdkppn === "all" || filterKppn === "all") {
+        filterKppn = null;
+        filterKanwil = null;
+      } else {
+        filterKppn = String(user.kdkppn || "").trim() || null;
+        filterKanwil = null;
+        if (!filterKppn) {
+          return res.status(403).json({
+            success: false,
+            message: "User account configuration error: kdkppn is not set.",
+          });
+        }
+      }
+    } else if (isKanwil) {
+      if (kdkanwil === "all" || filterKanwil === "all") {
+        filterKanwil = null;
+        filterKppn = null;
+      } else {
+        filterKanwil = String(user.kdkanwil || "").trim() || null;
+        if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
+          filterKppn = String(kdkppn).trim();
+        } else {
+          filterKppn = null;
+        }
+      }
+    }
+
+    const schema = `monev${tahun}`;
+    const triwulanFilter = triwulan ? `AND c.triwulan <= :triwulan` : "";
+
+    // Build RBAC filters via JOIN to rekap_kkp to restrict by kdkppn/kdkanwil
+    const buildSargableFilter = (column: string, paramName: string) => {
+      return `AND (${column} = :${paramName} OR ${column} = :${paramName}_unpadded OR ${column} = :${paramName}_padded)`;
+    };
+
+    const kppnFilterRek = filterKppn ? buildSargableFilter("r.kdkppn", "kdkppn") : "";
+    const kanwilFilterRek = filterKanwil ? buildSargableFilter("r.kdkanwil", "kdkanwil") : "";
+
+    const sql = `
+      WITH eligible_satkers AS (
+        SELECT DISTINCT TRIM(b.kdsatker) AS kdsatker
+        FROM "${schema}"."rekap_kkp_${tahun}" b
+        WHERE b.nilai_up_kkp > 0
+        ${triwulan ? `AND b.triwulan <= :triwulan` : ""}
+        ${kppnFilterRek.replace(/r\./g, "b.")}
+        ${kanwilFilterRek.replace(/r\./g, "b.")}
+      )
+      SELECT
+        COALESCE(NULLIF(TRIM(c.jns_kkp_prinsipal), ''), 'Tidak Diketahui') AS jns_kkp_prinsipal,
+        TRIM(c.kdakun) AS kdakun,
+        MAX(c.nmakun) AS nmakun,
+        COUNT(*) AS jml_transaksi,
+        SUM(COALESCE(c.nilai_akun, 0)) AS total_nilai
+      FROM "${schema}"."transaksi_kkp_${tahun}" c
+      INNER JOIN eligible_satkers es ON TRIM(c.kdsatker) = es.kdsatker
+      WHERE 1=1
+        ${triwulanFilter}
+        AND TRIM(c.kdakun) <> ''
+      GROUP BY COALESCE(NULLIF(TRIM(c.jns_kkp_prinsipal), ''), 'Tidak Diketahui'), TRIM(c.kdakun)
+      ORDER BY total_nilai DESC
+    `;
+
+    const replacements: any = {};
+    if (triwulan) replacements.triwulan = triwulan;
+
+    if (filterKppn) {
+      replacements.kdkppn = filterKppn;
+      replacements.kdkppn_unpadded = filterKppn.replace(/^0+/, "");
+      replacements.kdkppn_padded = filterKppn.padStart(3, "0");
+    }
+
+    if (filterKanwil) {
+      replacements.kdkanwil = filterKanwil;
+      replacements.kdkanwil_unpadded = filterKanwil.replace(/^0+/, "");
+      replacements.kdkanwil_padded = filterKanwil.padStart(2, "0");
+    }
+
+    const data = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements,
+    });
+
+    logger.info(
+      `[KKP-Sankey] getKkpSankeyData returned ${data.length} rows for user=${user.username}`,
+    );
+
+    const ttlSeconds = 12 * 60 * 60;
+    const nowUtcMs = Date.now();
+    const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+    const jakartaIso = new Date(nowUtcMs).toISOString();
+
+    const meta = {
+      asOfJakarta: jakartaIso,
+      cacheExpiresAtUtc: expiresUtcIso,
+      cacheMaxAgeSeconds: ttlSeconds,
+    };
+
+    // Cache the result
+    await cache.set(cacheKey, { data, _meta: meta }, { ttl: ttlSeconds });
+
+    return res.status(200).json({ success: true, data, _meta: meta });
+  } catch (error: any) {
+    logger.error("Error in getKkpSankeyData:", error);
     return res.status(500).json({
       success: false,
       message: error.message || "Internal Server Error",

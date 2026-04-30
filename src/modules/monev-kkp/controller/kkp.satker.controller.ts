@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { QueryTypes } from "sequelize";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import logger from "../../../config/logger.js";
+import { cache } from "../../../services/infrastructure/cache/cache.js";
+import { generateCacheKey } from "../../../utils/cacheHelpers.js";
 
 /**
  * Save or update kendala/hambatan data for a satker
@@ -164,6 +166,14 @@ export const saveKendala = async (req: Request, res: Response) => {
       result = { id: nextId, action: "insert" };
     }
 
+    // Invalidate cache
+    const cacheKey = generateCacheKey("kkp:kendala", {
+      tahun: String(tahun).padStart(4, "0"),
+      triwulan: String(triwulan).charAt(0),
+      kdsatker,
+    });
+    await cache.del(cacheKey);
+
     return res.status(200).json({
       success: true,
       message: "Data kendala berhasil disimpan",
@@ -184,12 +194,26 @@ export const saveKendala = async (req: Request, res: Response) => {
 export const getKendala = async (req: Request, res: Response) => {
   try {
     const { tahun = "2026", triwulan, kdsatker } = req.query as any;
-    const user = (req as any).user;
 
     if (!kdsatker) {
       return res.status(400).json({
         success: false,
         message: "Kode Satker wajib diisi",
+      });
+    }
+
+    const cacheKey = generateCacheKey("kkp:kendala", {
+      tahun: String(tahun).padStart(4, "0"),
+      triwulan: String(triwulan).charAt(0),
+      kdsatker,
+    });
+
+    const cachedData = await cache.get(cacheKey);
+    if (cachedData) {
+      return res.status(200).json({
+        success: true,
+        data: cachedData,
+        cached: true,
       });
     }
 
@@ -223,16 +247,14 @@ export const getKendala = async (req: Request, res: Response) => {
       },
     });
 
-    if (data && (data as any[]).length > 0) {
-      return res.status(200).json({
-        success: true,
-        data: (data as any[])[0],
-      });
-    }
+    const result = data && (data as any[]).length > 0 ? (data as any[])[0] : null;
+
+    // Cache the result (even if null to prevent cache stampede)
+    await cache.set(cacheKey, result, { ttl: 3600 }); // 1 hour
 
     return res.status(200).json({
       success: true,
-      data: null,
+      data: result,
     });
   } catch (error: any) {
     logger.error("Error in getKendala:", error);

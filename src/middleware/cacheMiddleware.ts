@@ -154,7 +154,14 @@ export const cacheInvalidation = {
       "realisasiKLPerFungsi*",
       "programData*",
       "efisiensi*",
+      "*kkp*",
+      "*monev-kkp*",
     ];
+    const results = await Promise.all(patterns.map((p) => cache.clearPattern(p)));
+    return results.reduce((sum, count) => sum + count, 0);
+  },
+  invalidateMonevKkpCache: async () => {
+    const patterns = ["*kkp*", "*monev-kkp*"];
     const results = await Promise.all(patterns.map((p) => cache.clearPattern(p)));
     return results.reduce((sum, count) => sum + count, 0);
   },

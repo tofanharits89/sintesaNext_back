@@ -230,6 +230,41 @@ router.post(
 );
 
 /**
+ * Invalidate Monev KKP cache
+ * POST /api/v1/cache/invalidate/monev-kkp
+ */
+router.post(
+  "/invalidate/monev-kkp",
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const invalidatedCount = await cacheInvalidation.invalidateMonevKkpCache();
+
+      logger.info(`Monev KKP cache invalidation requested by user ${req.user?.id ?? "unknown"}`, {
+        invalidatedCount,
+        userId: req.user?.id ?? "unknown",
+      });
+
+      res.json({
+        success: true,
+        message: `Invalidated ${invalidatedCount} Monev KKP cache entries`,
+        data: {
+          cacheType: "monev-kkp",
+          invalidatedCount,
+        },
+      });
+    } catch (error: any) {
+      logger.error("Error invalidating Monev KKP cache:", error);
+      res.status(500).json({
+        success: false,
+        message: "Failed to invalidate Monev KKP cache",
+        error: error.message,
+      });
+    }
+  },
+);
+
+/**
  * Invalidate financial cache
  * POST /api/v1/cache/invalidate/financial
  */
