@@ -71,23 +71,27 @@ export const simpanPemotonganOmspan = async (
       AKUN: item.COA ? String(item.COA).substring(11, 17) : "",
     }));
 
-    // Columns persis sesuai DDL data_omspan25.data_pemotongan (quoted, tanpa "ID" — di-generate sequence)
+    // Columns persis sesuai DDL data_omspan25.data_pemotongan
     const columns = [
       "THANG", "PERIODE", "GELOMBANG", "KODE_PEMDA", "KODE_KPPN", "KODE_KANWIL",
       "JENIS_TKD", "NILAI_PEMOTONGAN", "NOMOR_ND", "COA", "AKUN", "TANGGAL_ND",
       "NAMA_PERIODE", "NAMA_DETAIL", "NM_LOKASI",
     ];
-
-    // Quoted column names for PostgreSQL case-sensitive identifiers
     const quotedCols = columns.map((c) => `"${c}"`);
+
+    // Ambil MAX("ID") untuk generate ID sekuensial (tabel tidak punya sequence)
+    const maxRows = await sequelizeMonev.query<{ maxid: number }>(
+      `SELECT COALESCE(MAX("ID"), 0) AS maxid FROM ${schema}.data_pemotongan`,
+      { type: QueryTypes.SELECT },
+    );
+    let nextId = (maxRows[0]?.maxid ?? 0) + 1;
 
     for (const row of mapped) {
       const r = row as Record<string, any>;
-      const values = columns.map((c) => r[c] ?? null);
-      // PostgreSQL uses $1, $2, ... placeholders (not ?)
+      const values = [nextId++, ...columns.map((c) => r[c] ?? null)];
       const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
       await sequelizeMonev.query(
-        `INSERT INTO ${schema}.data_pemotongan (${quotedCols.join(", ")}) VALUES (${placeholders})`,
+        `INSERT INTO ${schema}.data_pemotongan ("ID", ${quotedCols.join(", ")}) VALUES (${placeholders})`,
         { bind: values, type: QueryTypes.INSERT },
       );
     }
@@ -124,21 +128,27 @@ export const simpanPenundaanOmspan = async (
       TANGGAL_ND: parseOmspanDate(item.TANGGAL_ND),
     }));
 
-    // Columns persis sesuai DDL data_omspan25.data_penundaan (quoted, tanpa "ID")
+    // Columns persis sesuai DDL data_omspan25.data_penundaan
     const columns = [
       "THANG", "PERIODE", "GELOMBANG", "KODE_PEMDA", "JENIS_TKD", "NILAI_PENUNDAAN",
       "NOMOR_ND", "TANGGAL_ND", "NAMA_PERIODE", "NAMA_DETAIL", "NM_LOKASI",
       "KODE_KPPN", "KODE_KANWIL",
     ];
-
     const quotedCols = columns.map((c) => `"${c}"`);
+
+    // Ambil MAX("ID") untuk generate ID sekuensial
+    const maxRows = await sequelizeMonev.query<{ maxid: number }>(
+      `SELECT COALESCE(MAX("ID"), 0) AS maxid FROM ${schema}.data_penundaan`,
+      { type: QueryTypes.SELECT },
+    );
+    let nextId = (maxRows[0]?.maxid ?? 0) + 1;
 
     for (const row of mapped) {
       const r = row as Record<string, any>;
-      const values = columns.map((c) => r[c] ?? null);
+      const values = [nextId++, ...columns.map((c) => r[c] ?? null)];
       const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
       await sequelizeMonev.query(
-        `INSERT INTO ${schema}.data_penundaan (${quotedCols.join(", ")}) VALUES (${placeholders})`,
+        `INSERT INTO ${schema}.data_penundaan ("ID", ${quotedCols.join(", ")}) VALUES (${placeholders})`,
         { bind: values, type: QueryTypes.INSERT },
       );
     }
@@ -238,17 +248,22 @@ export const getRekonOmspanLive = async (
        SUM(A.SALUR) AS SALURSINTESA
        FROM ${tkd}.rekap A
        LEFT OUTER JOIN (
-         SELECT B.THANG, B.KODE_PEMDA, B.PERIODE, B.KODE_KPPN, SUM(B.NILAI_PEMOTONGAN) AS POTONGANOMSPAN
+         SELECT B."THANG", B."KODE_PEMDA", B."PERIODE", B."KODE_KPPN", SUM(B."NILAI_PEMOTONGAN") AS POTONGANOMSPAN
          FROM ${omspan}.data_pemotongan B
-         GROUP BY B.THANG, B.KODE_PEMDA, B.PERIODE, B.KODE_KPPN
-       ) POT ON A.KDPEMDA = POT.KODE_PEMDA AND A.KDKPPN = POT.KODE_KPPN AND A.BULAN = POT.PERIODE
+         GROUP BY B."THANG", B."KODE_PEMDA", B."PERIODE", B."KODE_KPPN"
+       ) POT ON A.KDPEMDA = POT."KODE_PEMDA" AND A.KDKPPN = POT."KODE_KPPN" AND A.BULAN = POT."PERIODE"
        LEFT OUTER JOIN (
-         SELECT C.THANG, C.KODE_PEMDA, C.PERIODE, C.KODE_KPPN, SUM(C.NILAI_PENUNDAAN) AS PENUNDAANOMSPAN
+         SELECT C."THANG", C."KODE_PEMDA", C."PERIODE", C."KODE_KPPN", SUM(C."NILAI_PENUNDAAN") AS PENUNDAANOMSPAN
          FROM ${omspan}.data_penundaan C
-         GROUP BY C.THANG, C.KODE_PEMDA, C.PERIODE, C.KODE_KPPN
-       ) PEN ON A.KDPEMDA = PEN.KODE_PEMDA AND A.KDKPPN = PEN.KODE_KPPN AND A.BULAN = PEN.PERIODE
+         GROUP BY C."THANG", C."KODE_PEMDA", C."PERIODE", C."KODE_KPPN"
+       ) PEN ON A.KDPEMDA = PEN."KODE_PEMDA" AND A.KDKPPN = PEN."KODE_KPPN" AND A.BULAN = PEN."PERIODE"
        WHERE A.THANG = :thang AND A.KDPEMDA = :kdpemda AND A.KDKPPN = :kdkppn AND A.BULAN = :bulan
-       GROUP BY A.THANG, A.KDPEMDA, A.BULAN, A.KDKPPN
+       GROUP BY
+         A.THANG, A.BULAN, A.NMBULAN,
+         A.KDKPPN, A.NMKPPN,
+         A.KDPEMDA, A.NMPEMDA,
+         A.PAGU, A.ALOKASI_BULAN, A.CABUT,
+         POT.POTONGANOMSPAN, PEN.PENUNDAANOMSPAN
        ORDER BY A.BULAN, A.KDKPPN, A.KDPEMDA`,
       { replacements: { thang, kdpemda, kdkppn, bulan }, type: QueryTypes.SELECT },
     );
