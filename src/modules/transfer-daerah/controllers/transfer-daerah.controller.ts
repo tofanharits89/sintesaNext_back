@@ -1083,8 +1083,51 @@ export const getKmkDauList = async (
   try {
     const { year } = req.query as { year?: string };
     const normalizedYear = year?.toString().trim();
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+    const scopedKdkppn = isKppnUser ? String(user.kdkppn || "").trim() : "";
+    const scopedKdkanwil = isKanwilUser ? String(user.kdkanwil || "").trim() : "";
 
-    const cacheKey = `kmk_dau_list_${normalizedYear || "all"}`;
+    if (isKppnUser && !scopedKdkppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkppn is not set.",
+      });
+    }
+
+    if (isKanwilUser && !scopedKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const whereParts: string[] = [];
+    const replacements: Record<string, any> = {};
+
+    if (normalizedYear) {
+      whereParts.push("TRIM(a.thang)::text = :year");
+      replacements.year = normalizedYear;
+    }
+
+    // KMK rows without unit scope remain visible; scoped rows are restricted by the logged-in unit.
+    if (scopedKdkppn) {
+      whereParts.push("(COALESCE(TRIM(a.kdkppn), '') = '' OR TRIM(a.kdkppn) = :rbac_kdkppn)");
+      replacements.rbac_kdkppn = scopedKdkppn;
+    }
+
+    if (scopedKdkanwil) {
+      whereParts.push("(COALESCE(TRIM(a.kdkppn), '') = '' OR TRIM(d.kdkanwil) = :rbac_kdkanwil)");
+      replacements.rbac_kdkanwil = scopedKdkanwil;
+    }
+
+    const cacheKey = `kmk_dau_list_${normalizedYear || "all"}_${scopedKdkanwil || "all"}_${scopedKdkppn || "all"}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       return res.json({ success: true, data: cached });
@@ -1104,7 +1147,9 @@ export const getKmkDauList = async (
              TRIM(nmjenis) AS nmjenis,
              TRIM(a.kriteria) AS kriteria,
              TRIM(nm_kriteria) AS nm_kriteria,
-             TRIM(a.status_cabut) AS status_cabut
+             TRIM(a.status_cabut) AS status_cabut,
+             NULLIF(TRIM(a.kdkppn), '') AS kdkppn,
+             NULLIF(TRIM(d.kdkanwil), '') AS kdkanwil
       FROM ${tkdTable("ref_kmk_dau", normalizedYear)} a
       LEFT OUTER JOIN (
         SELECT b.jenis, b.nmjenis AS nmjenis FROM ${tkdTable("ref_kmk", normalizedYear)} b
@@ -1116,15 +1161,24 @@ export const getKmkDauList = async (
           TRIM(c.nm_kriteria) AS nm_kriteria 
         FROM ${tkdTable("ref_kmk_dau_kriteria", normalizedYear)} c
       ) c ON TRIM(a.jenis) = TRIM(c.id) AND TRIM(a.kriteria) = TRIM(c.id_kriteria)
-      ${normalizedYear ? "WHERE TRIM(a.thang)::text = :year" : ""}
+      LEFT OUTER JOIN (
+        SELECT DISTINCT TRIM(kdkppn) AS kdkppn, TRIM(kdkanwil) AS kdkanwil
+        FROM dbref.t_kppn_2024
+      ) d ON TRIM(a.kdkppn) = TRIM(d.kdkppn)
+      ${whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : ""}
       ORDER BY a.tgl_kmk DESC, a.id DESC
     `;
 
-    logger.info("Executing KMK DAU list query", { year: normalizedYear });
+    logger.info("Executing KMK DAU list query", {
+      year: normalizedYear,
+      roleScope: userRole || undefined,
+      rbac_kdkanwil: scopedKdkanwil || undefined,
+      rbac_kdkppn: scopedKdkppn || undefined,
+    });
 
     const rows = await sequelizeMonev.query(baseSql, {
       type: QueryTypes.SELECT,
-      replacements: normalizedYear ? { year: normalizedYear } : undefined,
+      replacements,
     });
 
     cache.set(cacheKey, rows);
