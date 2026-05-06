@@ -1,7 +1,14 @@
 import type { Request, Response } from "express";
 import logger from "../../../config/logger.js";
 import { sendSuccess, sendServerError } from "../../../utils/responseHelpers.js";
-import { fetchBelanjaNegaraData, fetchPengeluaranPieChart, fetchPengeluaranBkpkTabel } from "../services/weekly.services.js";
+import { 
+  fetchBelanjaNegaraData, 
+  fetchPengeluaranPieChart, 
+  fetchPengeluaranBkpkTabel,
+  fetchPengeluaranFungsiPie,
+  fetchPengeluaranFungsiTabel,
+  fetchRealisasiKl
+} from "../services/weekly.services.js";
 import type { BelanjaNegaraQueryParams } from "../types/weekly.types.js";
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -91,6 +98,65 @@ export const getPengeluaranBkpkTabel = async (req: Request, res: Response) => {
     return sendSuccess(res, data as any, "Success", 200);
   } catch (err: any) {
     logger.error(`[Weekly BKPK] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/pengeluaran-fungsi/pie
+ * Pie Chart realisasi berdasarkan fungsi.
+ */
+export const getPengeluaranFungsiPie = async (req: Request, res: Response) => {
+  try {
+    const data = await fetchPengeluaranFungsiPie();
+    logger.info(`[Weekly Fungsi Pie] OK - ${data.length} rows, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Weekly Fungsi Pie] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/pengeluaran-fungsi/tabel
+ * Tabel Pagu, Realisasi, Blokir berdasarkan fungsi.
+ */
+export const getPengeluaranFungsiTabel = async (req: Request, res: Response) => {
+  const { tglAkhir } = req.query as Record<string, string | undefined>;
+  if (tglAkhir && !DATE_REGEX.test(tglAkhir)) {
+    return res.status(400).json({ success: false, message: "Format tglAkhir harus YYYY-MM-DD" });
+  }
+
+  try {
+    const data = await fetchPengeluaranFungsiTabel(tglAkhir);
+    logger.info(`[Weekly Fungsi Tabel] OK - ${data.length} rows, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Weekly Fungsi Tabel] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/realisasi-kl
+ * Realisasi 15 K/L dengan Pagu Terbesar
+ */
+export const getRealisasiKl = async (req: Request, res: Response) => {
+  const { tglSd26, tglAwal26, tglAkhir26, tglAkhir25 } = req.query as Record<string, string | undefined>;
+
+  const dateParams = { tglSd26, tglAwal26, tglAkhir26, tglAkhir25 };
+  for (const [name, value] of Object.entries(dateParams)) {
+    if (value && !DATE_REGEX.test(value)) {
+      return res.status(400).json({ success: false, message: `Format ${name} harus YYYY-MM-DD` });
+    }
+  }
+
+  try {
+    const data = await fetchRealisasiKl(dateParams);
+    logger.info(`[Weekly Realisasi K/L] OK - ${data.length} rows, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Weekly Realisasi K/L] Error: ${err.message}`);
     return sendServerError(res, err.message);
   }
 };

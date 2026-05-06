@@ -4,6 +4,9 @@ import {
   getBelanjaNegaraWeekly,
   getPengeluaranPieChart,
   getPengeluaranBkpkTabel,
+  getPengeluaranFungsiPie,
+  getPengeluaranFungsiTabel,
+  getRealisasiKl
 } from "../controller/weekly.controller.js";
 
 const router = express.Router();
@@ -16,6 +19,15 @@ router.get("/pengeluaran-akun/pie", authenticate, getPengeluaranPieChart);
 
 // GET /weekly/pengeluaran-akun/tabel?tglAwal=YYYY-MM-DD&tglAkhir=YYYY-MM-DD
 router.get("/pengeluaran-akun/tabel", authenticate, getPengeluaranBkpkTabel);
+
+// GET /weekly/pengeluaran-fungsi/pie
+router.get("/pengeluaran-fungsi/pie", authenticate, getPengeluaranFungsiPie);
+
+// GET /weekly/pengeluaran-fungsi/tabel
+router.get("/pengeluaran-fungsi/tabel", authenticate, getPengeluaranFungsiTabel);
+
+// GET /weekly/realisasi-kl
+router.get("/realisasi-kl", authenticate, getRealisasiKl);
 
 export default router;
 

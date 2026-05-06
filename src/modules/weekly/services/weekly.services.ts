@@ -318,3 +318,312 @@ export async function fetchPengeluaranBkpkTabel(
   });
   return results;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pengeluaran Berdasarkan Fungsi — Pie Chart
+// GET /weekly/pengeluaran-fungsi/pie
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface FungsiPieRow {
+  nama_fungsi: string;
+  total_pagu: number;
+  persentase: number;
+}
+
+export async function fetchPengeluaranFungsiPie(): Promise<FungsiPieRow[]> {
+  const sql = `
+    WITH rekap_fungsi AS (
+      SELECT 
+        CASE LEFT(TRIM(kdfungsi), 2)
+          WHEN '01' THEN 'PELAYANAN UMUM'
+          WHEN '02' THEN 'PERTAHANAN'
+          WHEN '03' THEN 'KETERTIBAN DAN KEAMANAN'
+          WHEN '04' THEN 'EKONOMI'
+          WHEN '05' THEN 'PERLINDUNGAN LINGKUNGAN HIDUP'
+          WHEN '06' THEN 'PERUMAHAN DAN FASILITAS UMUM'
+          WHEN '07' THEN 'KESEHATAN'
+          WHEN '08' THEN 'PARIWISATA'
+          WHEN '09' THEN 'AGAMA'
+          WHEN '10' THEN 'PENDIDIKAN'
+          WHEN '11' THEN 'PERLINDUNGAN SOSIAL'
+          ELSE 'FUNGSI LAINNYA'
+        END AS nama_fungsi,
+        SUM(pagu) AS total_pagu
+      FROM monev2026.pagu_real_detail_harian_2026
+      WHERE pagu > 0
+      GROUP BY LEFT(TRIM(kdfungsi), 2)
+    )
+    SELECT 
+      nama_fungsi,
+      total_pagu,
+      COALESCE(ROUND((total_pagu / NULLIF(SUM(total_pagu) OVER (), 0)) * 100, 2), 0) AS persentase
+    FROM rekap_fungsi
+    ORDER BY total_pagu DESC;
+  `;
+  const results = await sequelizeMonev.query<FungsiPieRow>(sql, {
+    type: QueryTypes.SELECT,
+  });
+  return results;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pengeluaran Berdasarkan Fungsi — Tabel
+// GET /weekly/pengeluaran-fungsi/tabel
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface FungsiTabelRow {
+  NO: string;
+  FUNGSI: string;
+  PAGU: number;
+  REALISASI: number;
+  BLOKIR: number;
+  "%": number;
+}
+
+export async function fetchPengeluaranFungsiTabel(tglAkhir = "2026-04-29"): Promise<FungsiTabelRow[]> {
+  const sql = `
+    WITH pagu_blokir_dasar AS (
+      SELECT 
+        LEFT(TRIM(kdfungsi), 2) AS kd_fungsi,
+        SUM(pagu) AS total_pagu,
+        SUM(blokir) AS total_blokir
+      FROM monev2026.pagu_real_detail_harian_2026
+      GROUP BY LEFT(TRIM(kdfungsi), 2)
+    ),
+    mapping_fungsi AS (
+      SELECT DISTINCT kdsatker, kdprogram, kdgiat, kdfungsi
+      FROM monev2026.pagu_real_detail_harian_2026
+      WHERE kdfungsi IS NOT NULL
+    ),
+    real_dasar AS (
+      SELECT 
+        LEFT(TRIM(m.kdfungsi), 2) AS kd_fungsi,
+        SUM(r."RUPIAH") AS total_realisasi
+      FROM monev2026.pa_realisasi_2026 r
+      LEFT JOIN mapping_fungsi m 
+        ON r."KDSATKER" = m.kdsatker 
+        AND r."KDPROGRAM" = m.kdprogram 
+        AND r."KDGIAT" = m.kdgiat
+      WHERE r."TGSP2D" <= :tglAkhir
+      GROUP BY LEFT(TRIM(m.kdfungsi), 2)
+    ),
+    gabungan_dasar AS (
+      SELECT 
+        COALESCE(p.kd_fungsi, r.kd_fungsi) AS kd_fungsi,
+        COALESCE(p.total_pagu, 0) AS total_pagu,
+        COALESCE(p.total_blokir, 0) AS total_blokir,
+        COALESCE(r.total_realisasi, 0) AS total_realisasi
+      FROM pagu_blokir_dasar p
+      FULL OUTER JOIN real_dasar r ON p.kd_fungsi = r.kd_fungsi
+    ),
+    ranked_fungsi AS (
+      SELECT 
+        kd_fungsi,
+        CASE kd_fungsi
+          WHEN '01' THEN 'PELAYANAN UMUM'
+          WHEN '02' THEN 'PERTAHANAN'
+          WHEN '03' THEN 'KETERTIBAN DAN KEAMANAN'
+          WHEN '04' THEN 'EKONOMI'
+          WHEN '05' THEN 'PERLINDUNGAN LINGKUNGAN HIDUP'
+          WHEN '06' THEN 'PERUMAHAN DAN FASILITAS UMUM'
+          WHEN '07' THEN 'KESEHATAN'
+          WHEN '08' THEN 'PARIWISATA'
+          WHEN '09' THEN 'AGAMA'
+          WHEN '10' THEN 'PENDIDIKAN'
+          WHEN '11' THEN 'PERLINDUNGAN SOSIAL'
+          ELSE 'FUNGSI LAINNYA'
+        END AS nama_fungsi,
+        total_pagu,
+        total_realisasi,
+        total_blokir,
+        ROW_NUMBER() OVER (ORDER BY total_pagu DESC) AS ranking
+      FROM gabungan_dasar
+      WHERE kd_fungsi IS NOT NULL
+    ),
+    rekap_hierarki AS (
+      SELECT 
+        ranking AS id_sort,
+        CAST(ranking AS VARCHAR) AS no_baris,
+        nama_fungsi AS uraian,
+        total_pagu,
+        total_realisasi,
+        total_blokir
+      FROM ranked_fungsi
+      UNION ALL
+      SELECT 
+        99 AS id_sort,
+        '' AS no_baris,
+        'TOTAL' AS uraian,
+        SUM(total_pagu),
+        SUM(total_realisasi),
+        SUM(total_blokir)
+      FROM ranked_fungsi
+    )
+    SELECT 
+      no_baris AS "NO",
+      uraian AS "FUNGSI",
+      ROUND((total_pagu / 1000000000.0), 2) AS "PAGU",
+      ROUND((total_realisasi / 1000000000.0), 2) AS "REALISASI",
+      ROUND((total_blokir / 1000000000.0), 2) AS "BLOKIR",
+      COALESCE(ROUND((total_realisasi / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "%"
+    FROM rekap_hierarki
+    ORDER BY id_sort ASC;
+  `;
+  const results = await sequelizeMonev.query<FungsiTabelRow>(sql, {
+    replacements: { tglAkhir },
+    type: QueryTypes.SELECT,
+  });
+  return results;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Belanja K/L: Realisasi 15 K/L dengan Pagu APBN Terbesar
+// GET /weekly/realisasi-kl
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface RealisasiKlRow {
+  "BAGIAN ANGGARAN": string;
+  "Real s.d. 29 Apr 2025": number;
+  "% thd APBN 2025": number;
+  APBN: number;
+  DIPA: number;
+  "REAL s.d. 24 April 2026": number;
+  "25 - 29 Apr 2026": number;
+  "REAL s.d. 29 Apr 2026": number;
+  "% thd APBN": number;
+  "% thd DIPA": number;
+  "Sisa Pagu APBN": number;
+  "Sisa Pagu DIPA": number;
+  "Growth YoY": number;
+}
+
+export async function fetchRealisasiKl(params: {
+  tglSd26?: string;
+  tglAwal26?: string;
+  tglAkhir26?: string;
+  tglAkhir25?: string;
+}): Promise<RealisasiKlRow[]> {
+  const {
+    tglSd26 = "2026-04-24",
+    tglAwal26 = "2026-04-25",
+    tglAkhir26 = "2026-04-29",
+    tglAkhir25 = "2025-04-29",
+  } = params;
+
+  const sql = `
+    WITH pagu_26 AS (
+        SELECT kddept, SUM(pagu_apbn) AS apbn_26, SUM(pagu_dipa) AS dipa_26
+        FROM monev2026.pagu_real_detail_harian_dipa_apbn_2026
+        WHERE kddept != '999'
+        GROUP BY kddept
+    ),
+    real_26 AS (
+        SELECT "KDDEPT" AS kddept, 
+            SUM(CASE WHEN "TGSP2D" <= :tglSd26 THEN "RUPIAH" ELSE 0 END) AS r26_sd24,
+            SUM(CASE WHEN "TGSP2D" >= :tglAwal26 AND "TGSP2D" <= :tglAkhir26 THEN "RUPIAH" ELSE 0 END) AS r26_25_29,
+            SUM(CASE WHEN "TGSP2D" <= :tglAkhir26 THEN "RUPIAH" ELSE 0 END) AS r26_sd29
+        FROM monev2026.pa_realisasi_2026
+        WHERE "KDDEPT" != '999'
+        GROUP BY "KDDEPT"
+    ),
+    pagu_25 AS (
+        SELECT kddept, SUM(pagu) AS pagu_25
+        FROM monev2025.pagu_real_detail_harian_2025
+        WHERE kddept != '999'
+        GROUP BY kddept
+    ),
+    real_25 AS (
+        SELECT kddept,
+            SUM(CASE WHEN tgsp2d <= :tglAkhir25 THEN rupiah ELSE 0 END) AS r25_yoy
+        FROM monev2025.pa_realisasi_2025
+        WHERE kddept != '999'
+        GROUP BY kddept
+    ),
+    master_dept AS (
+        SELECT kddept FROM pagu_26
+        UNION SELECT kddept FROM real_26
+        UNION SELECT kddept FROM pagu_25
+        UNION SELECT kddept FROM real_25
+    ),
+    gabungan_dasar AS (
+        SELECT
+            m.kddept,
+            COALESCE(p26.apbn_26, 0) AS apbn_26,
+            COALESCE(p26.dipa_26, 0) AS dipa_26,
+            COALESCE(r26.r26_sd24, 0) AS r26_sd24,
+            COALESCE(r26.r26_25_29, 0) AS r26_25_29,
+            COALESCE(r26.r26_sd29, 0) AS r26_sd29,
+            COALESCE(p25.pagu_25, 0) AS pagu_25,
+            COALESCE(r25.r25_yoy, 0) AS r25_yoy
+        FROM master_dept m
+        LEFT JOIN pagu_26 p26 ON m.kddept = p26.kddept
+        LEFT JOIN real_26 r26 ON m.kddept = r26.kddept
+        LEFT JOIN pagu_25 p25 ON m.kddept = p25.kddept
+        LEFT JOIN real_25 r25 ON m.kddept = r25.kddept
+    ),
+    ranked_dept AS (
+        SELECT
+            g.kddept,
+            COALESCE(d.nmdept, 'Kementerian/Lembaga Lainnya') AS nmdept,
+            g.apbn_26, g.dipa_26, g.r26_sd24, g.r26_25_29, g.r26_sd29,
+            g.pagu_25, g.r25_yoy,
+            ROW_NUMBER() OVER (ORDER BY g.apbn_26 DESC) AS ranking
+        FROM gabungan_dasar g
+        LEFT JOIN dbref.t_dept_2026 d ON g.kddept = d.kddept
+    ),
+    rekap_struktur AS (
+        SELECT
+            ranking AS id_sort,
+            CONCAT(kddept, ' - ', nmdept) AS uraian,
+            apbn_26, dipa_26, r26_sd24, r26_25_29, r26_sd29, pagu_25, r25_yoy
+        FROM ranked_dept
+        WHERE ranking <= 15
+        
+        UNION ALL
+        SELECT
+            16 AS id_sort,
+            '15 K/L Terbesar' AS uraian,
+            SUM(apbn_26), SUM(dipa_26), SUM(r26_sd24), SUM(r26_25_29), SUM(r26_sd29), SUM(pagu_25), SUM(r25_yoy)
+        FROM ranked_dept
+        WHERE ranking <= 15
+        
+        UNION ALL
+        SELECT
+            17 AS id_sort,
+            CONCAT(COUNT(*), ' K/L Lainnya') AS uraian,
+            SUM(apbn_26), SUM(dipa_26), SUM(r26_sd24), SUM(r26_25_29), SUM(r26_sd29), SUM(pagu_25), SUM(r25_yoy)
+        FROM ranked_dept
+        WHERE ranking > 15
+        HAVING COUNT(*) > 0
+        
+        UNION ALL
+        SELECT
+            18 AS id_sort,
+            'Jumlah Total' AS uraian,
+            SUM(apbn_26), SUM(dipa_26), SUM(r26_sd24), SUM(r26_25_29), SUM(r26_sd29), SUM(pagu_25), SUM(r25_yoy)
+        FROM ranked_dept
+    )
+    SELECT
+        uraian AS "BAGIAN ANGGARAN",
+        ROUND((r25_yoy / 1000000000000.0), 1) AS "Real s.d. 29 Apr 2025",
+        COALESCE(ROUND((r25_yoy / NULLIF(pagu_25, 0)) * 100, 1), 0) AS "% thd APBN 2025",
+        ROUND((apbn_26 / 1000000000000.0), 1) AS "APBN",
+        ROUND((dipa_26 / 1000000000000.0), 1) AS "DIPA",
+        ROUND((r26_sd24 / 1000000000000.0), 1) AS "REAL s.d. 24 April 2026",
+        ROUND((r26_25_29 / 1000000000000.0), 1) AS "25 - 29 Apr 2026",
+        ROUND((r26_sd29 / 1000000000000.0), 1) AS "REAL s.d. 29 Apr 2026",
+        COALESCE(ROUND((r26_sd29 / NULLIF(apbn_26, 0)) * 100, 1), 0) AS "% thd APBN",
+        COALESCE(ROUND((r26_sd29 / NULLIF(dipa_26, 0)) * 100, 1), 0) AS "% thd DIPA",
+        ROUND(((apbn_26 - r26_sd29) / 1000000000000.0), 1) AS "Sisa Pagu APBN",
+        ROUND(((dipa_26 - r26_sd29) / 1000000000000.0), 1) AS "Sisa Pagu DIPA",
+        COALESCE(ROUND(((r26_sd29 - r25_yoy) / NULLIF(r25_yoy, 0)) * 100, 1), 0) AS "Growth YoY"
+    FROM rekap_struktur
+    ORDER BY id_sort ASC;
+  `;
+
+  const results = await sequelizeMonev.query<RealisasiKlRow>(sql, {
+    replacements: { tglSd26, tglAwal26, tglAkhir26, tglAkhir25 },
+    type: QueryTypes.SELECT,
+  });
+  return results;
+}
