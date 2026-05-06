@@ -6,7 +6,9 @@ import {
   getPengeluaranBkpkTabel,
   getPengeluaranFungsiPie,
   getPengeluaranFungsiTabel,
-  getRealisasiKl
+  getRealisasiKl,
+  getResumeTkdHeader,
+  getResumeTkdBody
 } from "../controller/weekly.controller.js";
 
 const router = express.Router();
@@ -28,6 +30,12 @@ router.get("/pengeluaran-fungsi/tabel", authenticate, getPengeluaranFungsiTabel)
 
 // GET /weekly/realisasi-kl
 router.get("/realisasi-kl", authenticate, getRealisasiKl);
+
+// GET /weekly/resume-tkd/header
+router.get("/resume-tkd/header", authenticate, getResumeTkdHeader);
+
+// GET /weekly/resume-tkd/body
+router.get("/resume-tkd/body", authenticate, getResumeTkdBody);
 
 export default router;
 

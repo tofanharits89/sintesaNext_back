@@ -627,3 +627,149 @@ export async function fetchRealisasiKl(params: {
   });
   return results;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Resume TKD: Header
+// GET /weekly/resume-tkd/header
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ResumeTkdHeaderRow {
+  uraian: string;
+  "Penyaluran (Rp Triliun)": number;
+  "% dari Pagu": number;
+  "Growth YoY (%)": number;
+}
+
+export async function fetchResumeTkdHeader(params: {
+  tglSd26?: string;
+  tglAkhir25?: string;
+}): Promise<ResumeTkdHeaderRow[]> {
+  const {
+    tglSd26 = "2026-04-24",
+    tglAkhir25 = "2025-04-24",
+  } = params;
+
+  const sql = `
+    WITH pagu_tkd AS (
+        SELECT SUM(pagu) AS total_pagu
+        FROM monev2026.pagu_real_detail_harian_2026
+        WHERE kdakun LIKE '6%' OR kdakun LIKE '7%'
+    ),
+    real_tkd_2026 AS (
+        SELECT SUM("RUPIAH") AS real_26
+        FROM monev2026.pa_realisasi_2026
+        WHERE ("KDAKUN" LIKE '6%' OR "KDAKUN" LIKE '7%')
+          AND "TGSP2D" <= :tglSd26
+    ),
+    real_tkd_2025 AS (
+        SELECT SUM(rupiah) AS real_25
+        FROM monev2025.pa_realisasi_2025
+        WHERE (kdakun LIKE '6%' OR kdakun LIKE '7%')
+          AND tgsp2d <= :tglAkhir25
+    )
+    SELECT 
+        'Total Penyaluran TKD' AS uraian,
+        ROUND((COALESCE(r26.real_26, 0) / 1000000000000.0), 2) AS "Penyaluran (Rp Triliun)",
+        COALESCE(ROUND((r26.real_26 / NULLIF(p.total_pagu, 0)) * 100, 2), 0) AS "% dari Pagu",
+        COALESCE(ROUND(((r26.real_26 - r25.real_25) / NULLIF(r25.real_25, 0)) * 100, 2), 0) AS "Growth YoY (%)",
+        ROUND((COALESCE(p.total_pagu, 0) / 1000000000000.0), 2) AS "Pagu (Rp Triliun)"
+    FROM pagu_tkd p
+    CROSS JOIN real_tkd_2026 r26
+    CROSS JOIN real_tkd_2025 r25;
+  `;
+
+  const results = await sequelizeMonev.query<ResumeTkdHeaderRow>(sql, {
+    replacements: { tglSd26, tglAkhir25 },
+    type: QueryTypes.SELECT,
+  });
+  return results;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Resume TKD: Body
+// GET /weekly/resume-tkd/body
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ResumeTkdBodyRow {
+  "JENIS TKD": string;
+  "2026 (Rp Triliun)": number;
+  "2025 (Rp Triliun)": number;
+  "GROWTH YoY (%)": number;
+}
+
+export async function fetchResumeTkdBody(params: {
+  tglAkhir26?: string;
+  tglAkhir25Body?: string;
+}): Promise<ResumeTkdBodyRow[]> {
+  const {
+    tglAkhir26 = "2026-04-29",
+    tglAkhir25Body = "2025-04-29",
+  } = params;
+
+  const sql = `
+    WITH master_tkd AS (
+        SELECT 1 AS id_sort, 'DAU' AS jenis_tkd UNION ALL
+        SELECT 2, 'DBH' UNION ALL
+        SELECT 3, 'DAK Fisik' UNION ALL
+        SELECT 4, 'Dana Desa' UNION ALL
+        SELECT 5, 'Infis' UNION ALL
+        SELECT 6, 'Otsus' UNION ALL
+        SELECT 7, 'Dais' UNION ALL
+        SELECT 8, 'Hibah' UNION ALL
+        SELECT 9, 'DAK Nonfisik'
+    ),
+    real_26 AS (
+        SELECT
+            CASE
+                WHEN LEFT("KDAKUN", 2) = '62' THEN 'DAU'
+                WHEN LEFT("KDAKUN", 2) = '61' THEN 'DBH'
+                WHEN LEFT("KDAKUN", 2) = '63' THEN 'DAK Fisik'
+                WHEN LEFT("KDAKUN", 2) = '66' THEN 'Dana Desa'
+                WHEN LEFT("KDAKUN", 3) = '643' THEN 'Infis'
+                WHEN LEFT("KDAKUN", 3) = '641' THEN 'Otsus'
+                WHEN LEFT("KDAKUN", 3) = '642' THEN 'Dais'
+                WHEN LEFT("KDAKUN", 2) = '67' THEN 'Hibah'
+                WHEN LEFT("KDAKUN", 2) = '65' THEN 'DAK Nonfisik'
+            END AS jenis_tkd,
+            SUM("RUPIAH") AS real_26
+        FROM monev2026.pa_realisasi_2026
+        WHERE "TGSP2D" <= :tglAkhir26 
+          AND LEFT("KDAKUN", 1) IN ('6', '7')
+        GROUP BY 1
+    ),
+    real_25 AS (
+        SELECT
+            CASE
+                WHEN LEFT(kdakun, 2) = '62' THEN 'DAU'
+                WHEN LEFT(kdakun, 2) = '61' THEN 'DBH'
+                WHEN LEFT(kdakun, 2) = '63' THEN 'DAK Fisik'
+                WHEN LEFT(kdakun, 2) = '66' THEN 'Dana Desa'
+                WHEN LEFT(kdakun, 3) = '643' THEN 'Infis'
+                WHEN LEFT(kdakun, 3) = '641' THEN 'Otsus'
+                WHEN LEFT(kdakun, 3) = '642' THEN 'Dais'
+                WHEN LEFT(kdakun, 2) = '67' THEN 'Hibah'
+                WHEN LEFT(kdakun, 2) = '65' THEN 'DAK Nonfisik'
+            END AS jenis_tkd,
+            SUM(rupiah) AS real_25
+        FROM monev2025.pa_realisasi_2025
+        WHERE tgsp2d <= :tglAkhir25Body 
+          AND LEFT(kdakun, 1) IN ('6', '7')
+        GROUP BY 1
+    )
+    SELECT
+        m.jenis_tkd AS "JENIS TKD",
+        ROUND((COALESCE(r26.real_26, 0) / 1000000000000.0), 2) AS "2026 (Rp Triliun)",
+        ROUND((COALESCE(r25.real_25, 0) / 1000000000000.0), 2) AS "2025 (Rp Triliun)",
+        COALESCE(ROUND(((r26.real_26 - r25.real_25) / NULLIF(r25.real_25, 0)) * 100, 2), 0) AS "GROWTH YoY (%)"
+    FROM master_tkd m
+    LEFT JOIN real_26 r26 ON m.jenis_tkd = r26.jenis_tkd
+    LEFT JOIN real_25 r25 ON m.jenis_tkd = r25.jenis_tkd
+    ORDER BY m.id_sort ASC;
+  `;
+
+  const results = await sequelizeMonev.query<ResumeTkdBodyRow>(sql, {
+    replacements: { tglAkhir26, tglAkhir25Body },
+    type: QueryTypes.SELECT,
+  });
+  return results;
+}

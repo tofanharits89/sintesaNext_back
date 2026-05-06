@@ -7,7 +7,9 @@ import {
   fetchPengeluaranBkpkTabel,
   fetchPengeluaranFungsiPie,
   fetchPengeluaranFungsiTabel,
-  fetchRealisasiKl
+  fetchRealisasiKl,
+  fetchResumeTkdHeader,
+  fetchResumeTkdBody
 } from "../services/weekly.services.js";
 import type { BelanjaNegaraQueryParams } from "../types/weekly.types.js";
 
@@ -157,6 +159,54 @@ export const getRealisasiKl = async (req: Request, res: Response) => {
     return sendSuccess(res, data as any, "Success", 200);
   } catch (err: any) {
     logger.error(`[Weekly Realisasi K/L] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/resume-tkd/header
+ * Infografis Header Resume TKD
+ */
+export const getResumeTkdHeader = async (req: Request, res: Response) => {
+  const { tglSd26, tglAkhir25 } = req.query as Record<string, string | undefined>;
+  const dateParams = { tglSd26, tglAkhir25 };
+
+  for (const [name, value] of Object.entries(dateParams)) {
+    if (value && !DATE_REGEX.test(value)) {
+      return res.status(400).json({ success: false, message: `Format ${name} harus YYYY-MM-DD` });
+    }
+  }
+
+  try {
+    const data = await fetchResumeTkdHeader(dateParams);
+    logger.info(`[Weekly Resume TKD Header] OK, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Weekly Resume TKD Header] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/resume-tkd/body
+ * Bar Chart Body Resume TKD
+ */
+export const getResumeTkdBody = async (req: Request, res: Response) => {
+  const { tglAkhir26, tglAkhir25Body } = req.query as Record<string, string | undefined>;
+  const dateParams = { tglAkhir26, tglAkhir25Body };
+
+  for (const [name, value] of Object.entries(dateParams)) {
+    if (value && !DATE_REGEX.test(value)) {
+      return res.status(400).json({ success: false, message: `Format ${name} harus YYYY-MM-DD` });
+    }
+  }
+
+  try {
+    const data = await fetchResumeTkdBody(dateParams);
+    logger.info(`[Weekly Resume TKD Body] OK, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Weekly Resume TKD Body] Error: ${err.message}`);
     return sendServerError(res, err.message);
   }
 };
