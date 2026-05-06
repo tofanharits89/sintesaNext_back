@@ -440,6 +440,7 @@ export const getKkpMonitoringKppn = async (req: Request, res: Response) => {
       )
       SELECT
         a.kdkppn,
+        MAX(a.kdkanwil) as kdkanwil,
         MAX(a.nmkppn) as nmkppn,
         COUNT(DISTINCT a.kdsatker) as jumlah_satker_up_kkp,
         COUNT(DISTINCT CASE WHEN s.nilai_trans_sp2d > 0 THEN a.kdsatker END) as jumlah_satker_transaksi,

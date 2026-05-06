@@ -139,7 +139,19 @@ export const getMbgQuickStats = async (req: Request, res: Response) => {
     );
 
     const result = await fetchMbgQuickStats(selectedYear);
-    return sendSuccess(res, result, "Success", 200);
+
+    const ttlSeconds = 12 * 60 * 60; // 12 hours
+    const nowUtcMs = Date.now();
+    const expiresUtcIso = new Date(nowUtcMs + ttlSeconds * 1000).toISOString();
+    const jakartaIso = new Date(nowUtcMs).toISOString();
+
+    const meta = {
+      asOfJakarta: jakartaIso,
+      cacheExpiresAtUtc: expiresUtcIso,
+      cacheMaxAgeSeconds: ttlSeconds,
+    };
+
+    return sendSuccess(res, result, "Success", 200, { _meta: meta });
   } catch (error: any) {
     logger.error(`Error fetching MBG quick stats: ${error.message}`);
     logger.error(`Error stack: ${error.stack}`);

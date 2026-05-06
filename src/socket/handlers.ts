@@ -318,6 +318,8 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
           role: connectedSocket.user.role,
           nmkanwil: connectedSocket.user.nmkanwil,
           nmkppn: connectedSocket.user.nmkppn,
+          kdkanwil: connectedSocket.user.kdkanwil,
+          kdkppn: connectedSocket.user.kdkppn,
         },
         connectedAt: (connectedSocket as any)._connectedAt || new Date().toISOString(),
         loginAt: (connectedSocket as any)._loginAt || new Date().toISOString(),

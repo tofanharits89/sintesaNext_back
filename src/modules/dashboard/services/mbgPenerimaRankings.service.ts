@@ -19,6 +19,7 @@ export type MbgRankedItem = {
   value: number;
   percentage: number;
   target?: number | null;
+  attainment?: number | null;
 };
 
 function toNumber(value: unknown): number {
@@ -144,21 +145,18 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
   const pct = (v: number, t: number) => (t > 0 ? parseFloat(((v / t) * 100).toFixed(2)) : 0);
 
   // ── Penerima items ────────────────────────────────────────────────────────
-  const penerima: MbgRankedItem[] = penerimaRows.slice(0, 10).map((r) => {
+  const totalRealisasiPenerima = penerimaRows.reduce((s, x) => s + toNumber(x.realisasi_penerima), 0);
+
+  const penerima: MbgRankedItem[] = penerimaRows.map((r) => {
     const val = toNumber(r.realisasi_penerima);
     const target = toNumber(r.target_penerima);
-    const pct_ = toNumber(r.persen_capaian_target);
+    const attainment = toNumber(r.persen_capaian_target);
     return {
       name: String(r.nama_provinsi ?? ""),
       value: val,
       target: target > 0 ? target : null,
-      percentage:
-        target > 0
-          ? pct_
-          : pct(
-              val,
-              penerimaRows.reduce((s, x) => s + toNumber(x.realisasi_penerima), 0),
-            ),
+      percentage: pct(val, totalRealisasiPenerima),
+      attainment: target > 0 ? attainment : null,
     };
   });
 
@@ -172,7 +170,6 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
 
   const sppg: MbgRankedItem[] = [...sppgRows]
     .sort((a, b) => toNumber(b.sppg_val) - toNumber(a.sppg_val))
-    .slice(0, 10)
     .map((r) => ({
       name: String(r.name ?? ""),
       value: toNumber(r.sppg_val),
@@ -181,7 +178,6 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
 
   const petugas: MbgRankedItem[] = [...sppgRows]
     .sort((a, b) => toNumber(b.petugas_val) - toNumber(a.petugas_val))
-    .slice(0, 10)
     .map((r) => ({
       name: String(r.name ?? ""),
       value: toNumber(r.petugas_val),

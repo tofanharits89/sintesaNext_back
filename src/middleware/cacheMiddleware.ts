@@ -122,6 +122,7 @@ export const healthCache = () => cacheMiddleware({ defaultTTL: 60 });
 export const staticCache = () => cacheMiddleware({ defaultTTL: 3600 });
 export const apiCache = () => cacheMiddleware({ defaultTTL: 300 });
 export const dashboardCache = () => cacheMiddleware({ defaultTTL: 600 });
+export const twelveHourCache = () => cacheMiddleware({ defaultTTL: 43200 });
 export const dailyPrivateAlignedCache = () => cacheMiddleware({ defaultTTL: 86400 });
 
 /**
@@ -130,11 +131,11 @@ export const dailyPrivateAlignedCache = () => cacheMiddleware({ defaultTTL: 8640
 export const cacheCleanup = {
   getStats: () => cache.getStats(),
   resetStats: () => cache.resetStats(),
-  performCleanup: async () => await cache.clearPattern('*'),
-  
+  performCleanup: async () => await cache.clearPattern("*"),
+
   getHitRate: async () => 0,
   getMemoryUsage: async () => ({ used: 0, available: 0 }),
-  getCacheSize: async () => ({ keys: 0, size: 0 })
+  getCacheSize: async () => ({ keys: 0, size: 0 }),
 };
 
 export const cacheInvalidation = {
@@ -156,6 +157,8 @@ export const cacheInvalidation = {
       "efisiensi*",
       "*kkp*",
       "*monev-kkp*",
+      "*mbg*",
+      "*financial*",
     ];
     const results = await Promise.all(patterns.map((p) => cache.clearPattern(p)));
     return results.reduce((sum, count) => sum + count, 0);
