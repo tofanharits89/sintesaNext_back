@@ -9,6 +9,8 @@ import {
   getTagihanKkp,
   getKartuKkp,
   getKkpSankeyData,
+  getKkpDataTransaksi,
+  getKkpDashboard,
 } from "../controller/kkp.monitoring.controller.js";
 import {
   kirimLaporan,
@@ -29,6 +31,7 @@ import { authenticate } from "../../../middleware/auth.js";
 const router = Router();
 
 router.get("/kppn", authenticate, getKkpKppn);
+router.get("/dashboard", authenticate, getKkpDashboard);
 router.get("/kanwil/monitoring-kppn", authenticate, getKkpMonitoringKppn);
 router.get("/kanwil/ref-kppn", authenticate, getKkpRefKppn);
 router.get("/kanwil/ref-kanwil", authenticate, getKkpRefKanwil);
@@ -37,6 +40,7 @@ router.get("/tagihan-kkp", authenticate, getTagihanKkp);
 router.get("/kartu-kkp", authenticate, getKartuKkp);
 router.get("/sankey-data", authenticate, getKkpSankeyData);
 router.get("/direktorat/monitoring-kanwil", authenticate, getKkpMonitoringKanwil);
+router.get("/direktorat/data-transaksi", authenticate, getKkpDataTransaksi);
 router.get("/kendala", authenticate, getKendala);
 router.post("/kendala", authenticate, saveKendala);
 router.delete("/kendala", authenticate, deleteKendala);
