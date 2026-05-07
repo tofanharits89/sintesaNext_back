@@ -846,11 +846,13 @@ export const getKkpDataTransaksi = async (req: Request, res: Response) => {
         TRIM(t.no_sp2d) as no_sp2d,
         t.nilai_akun as nilai_transaksi,
         TRIM(t.jns_kkp_prinsipal) as jns_kkp_prinsipal,
+        COALESCE(t.jml_transaksi, 0) as jml_transaksi,
         TRIM(t.kdakun) as kdakun,
         TRIM(t.nmakun) as nmakun,
         t.triwulan,
         COUNT(*) OVER() as total_count,
-        SUM(t.nilai_akun) OVER() as global_total_nilai
+        SUM(t.nilai_akun) OVER() as global_total_nilai,
+        SUM(t.jml_transaksi) OVER() as global_total_jml
       FROM "${schema}"."transaksi_kkp_${tahun}" t
       INNER JOIN eligible_satkers es ON TRIM(t.kdsatker) = es.kdsatker
       LEFT JOIN rekap_labels rl ON TRIM(t.kdsatker) = rl.kdsatker
@@ -867,13 +869,15 @@ export const getKkpDataTransaksi = async (req: Request, res: Response) => {
 
     const total = data.length > 0 ? parseInt((data[0] as any).total_count || "0") : 0;
     const globalTotalNilai = data.length > 0 ? Number((data[0] as any).global_total_nilai || 0) : 0;
+    const globalTotalJml = data.length > 0 ? Number((data[0] as any).global_total_jml || 0) : 0;
 
     return res.status(200).json({
       success: true,
       data,
       total,
       totals: {
-        nilaiTransaksi: globalTotalNilai
+        nilaiTransaksi: globalTotalNilai,
+        jmlTransaksi: globalTotalJml,
       },
       page: pageNum,
       limit: limitNum
