@@ -74,9 +74,20 @@ export class RbacQueryService {
     }
 
     // Handle Kertas Kerja tables which use 'kode_kanwil' instead of 'kdkanwil'
-    // and 'kdkppn' might also vary.
-    if (rawSql.includes("data_bgn.") || rawSql.includes("permasalahan") || rawSql.includes("indikator_")) {
+    // These tables don't have a 'kdkppn' column, so KPPN users must fall back
+    // to their parent kanwil's 'kode_kanwil' filter.
+    const isKertasKerja = rawSql.includes("data_bgn.") || rawSql.includes("permasalahan") || rawSql.includes("indikator_");
+    if (isKertasKerja) {
       clause = clause.replace(/\bkdkanwil\b/g, "kode_kanwil");
+
+      // KPPN users: replace kdkppn filter with parent kanwil filter (kode_kanwil)
+      if (user?.role === "kppn" && user?.kdkanwil) {
+        const safeKanwil = String(user.kdkanwil).replace(/'/g, "''");
+        const alias = detectedAlias && ![
+          "where", "join", "left", "inner", "on", "group", "order", "limit"
+        ].includes(detectedAlias.toLowerCase()) ? `${detectedAlias}.` : "";
+        clause = `${alias}kode_kanwil = '${safeKanwil}'`;
+      }
     }
 
     // Normalize SQL (strip trailing semicolons)
