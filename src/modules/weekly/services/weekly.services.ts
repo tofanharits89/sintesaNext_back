@@ -23,9 +23,16 @@ export async function fetchBelanjaNegaraData(
     tglReal2025 = "2025-05-31",
   } = params;
 
+  // Pre-calculate max dates to use in WHERE clauses for performance
+  // This ensures we don't scan rows past the needed cutoff
+  const maxDate26 = tglAkhir2026;
+  const maxDate25 = tglReal2025 > tglYoy2025 ? tglReal2025 : tglYoy2025;
+
   const sql = `
     WITH pagu_26 AS (
-      SELECT kddept, LEFT(kdakun, 2) AS jenbel, SUM(pagu_apbn) AS total_apbn, SUM(pagu_dipa) AS total_dipa
+      SELECT kddept, LEFT(kdakun, 2) AS jenbel, 
+        SUM(CASE WHEN kddept = '999' THEN pagu_dipa ELSE pagu_apbn END) AS total_apbn, 
+        SUM(pagu_dipa) AS total_dipa
       FROM monev2026.pagu_real_detail_harian_dipa_apbn_2026
       GROUP BY kddept, LEFT(kdakun, 2)
     ),
@@ -35,11 +42,13 @@ export async function fetchBelanjaNegaraData(
         SUM(CASE WHEN "TGSP2D" >= :tglAwal2026 AND "TGSP2D" <= :tglAkhir2026 THEN "RUPIAH" ELSE 0 END) AS real_25_29,
         SUM(CASE WHEN "TGSP2D" <= :tglAkhir2026 THEN "RUPIAH" ELSE 0 END) AS real_sd_29
       FROM monev2026.pa_realisasi_2026
+      WHERE "TGSP2D" <= :maxDate26
       GROUP BY "KDDEPT", LEFT("KDAKUN", 2)
     ),
     pagu_25 AS (
-      SELECT kddept, LEFT(kdakun, 2) AS jenbel, SUM(pagu) AS total_pagu_25
-      FROM monev2025.pagu_real_detail_harian_2025
+      SELECT kddept, LEFT(kdakun, 2) AS jenbel, 
+        SUM(CASE WHEN kddept = '999' THEN pagu_dipa ELSE pagu_apbn END) AS total_pagu_25
+      FROM monev2025.pagu_real_detail_harian_dipa_apbn_2025
       GROUP BY kddept, LEFT(kdakun, 2)
     ),
     real_25 AS (
@@ -47,6 +56,7 @@ export async function fetchBelanjaNegaraData(
         SUM(CASE WHEN tgsp2d >= '2025-01-01' AND tgsp2d <= :tglReal2025 THEN rupiah ELSE 0 END) AS total_real_25,
         SUM(CASE WHEN tgsp2d <= :tglYoy2025 THEN rupiah ELSE 0 END) AS real_yoy_25
       FROM monev2025.pa_realisasi_2025
+      WHERE tgsp2d <= :maxDate25
       GROUP BY kddept, LEFT(kdakun, 2)
     ),
     master_key AS (
@@ -69,7 +79,7 @@ export async function fetchBelanjaNegaraData(
         CASE
           WHEN mk.kddept != '999'                              THEN 'KL'
           WHEN mk.kddept = '999' AND mk.jenbel LIKE '5%'     THEN 'NON_KL'
-          WHEN mk.kddept = '999' AND mk.jenbel NOT LIKE '5%' THEN 'TKD'
+          WHEN mk.kddept = '999' AND mk.jenbel LIKE '6%'     THEN 'TKD'
         END AS kategori
       FROM master_key mk
       LEFT JOIN pagu_26 p26 ON mk.kddept = p26.kddept AND mk.jenbel = p26.jenbel
@@ -82,7 +92,7 @@ export async function fetchBelanjaNegaraData(
         SUM(total_apbn) AS apbn, SUM(total_dipa) AS dipa,
         SUM(real_sd_24) AS r24, SUM(real_25_29) AS r25_29, SUM(real_sd_29) AS r29,
         SUM(total_pagu_25) AS p25, SUM(total_real_25) AS r25, SUM(real_yoy_25) AS ryoy25
-      FROM gabungan_dasar
+      FROM gabungan_dasar WHERE kategori IS NOT NULL
       UNION ALL
       SELECT '2_PP', 'PEMERINTAH PUSAT',
         SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
@@ -172,6 +182,8 @@ export async function fetchBelanjaNegaraData(
       tglAkhir2026,
       tglYoy2025,
       tglReal2025,
+      maxDate26,
+      maxDate25,
     },
     type: QueryTypes.SELECT,
   });
