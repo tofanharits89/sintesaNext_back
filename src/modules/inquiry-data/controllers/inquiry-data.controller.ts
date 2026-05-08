@@ -18,6 +18,7 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
       format = "json",
       page = 1,
       pageSize = DEFAULT_JSON_PAGE_SIZE,
+      limit,
     } = ((req as any).body || {}) as any;
 
     if (!encryptedQuery) {
@@ -27,7 +28,7 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
     const user = (req as any).user;
 
     if (format === "csv") {
-      const csv = await inquiryExecutionService.executeQueryCsv(encryptedQuery, user);
+      const csv = await inquiryExecutionService.executeQueryCsv(encryptedQuery, user, limit);
 
       // Disable compression for CSV downloads
       res.setHeader("x-no-compression", "1");
@@ -44,7 +45,7 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
     (req as any).headers["x-compression-level"] = "3";
 
     if (format === "excel") {
-      const result = await inquiryExecutionService.executeQueryExcel(encryptedQuery, user);
+      const result = await inquiryExecutionService.executeQueryExcel(encryptedQuery, user, limit);
       return res.status(200).json(result);
     }
 

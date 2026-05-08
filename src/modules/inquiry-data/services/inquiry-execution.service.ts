@@ -93,7 +93,7 @@ export class InquiryExecutionService {
   /**
    * Execute query and return CSV
    */
-  async executeQueryCsv(encryptedQuery: string, user: any): Promise<string> {
+  async executeQueryCsv(encryptedQuery: string, user: any, limit?: number): Promise<string> {
     // Decrypt
     let rawSql = this.encryptionService.decrypt(encryptedQuery);
 
@@ -114,7 +114,7 @@ export class InquiryExecutionService {
 
     // Execute with cap
     const hasLimit = this.validationService.hasLimitClause.bind(this.validationService);
-    const { data, columns } = await this.paginationService.runWithCap(rawSql, hasLimit);
+    const { data, columns } = await this.paginationService.runWithCap(rawSql, hasLimit, limit);
 
     // Convert to CSV
     return this.exportService.toCsv(data, columns);
@@ -123,7 +123,7 @@ export class InquiryExecutionService {
   /**
    * Execute query and return data for Excel
    */
-  async executeQueryExcel(encryptedQuery: string, user: any): Promise<any> {
+  async executeQueryExcel(encryptedQuery: string, user: any, limit?: number): Promise<any> {
     // Decrypt
     let rawSql = this.encryptionService.decrypt(encryptedQuery);
 
@@ -144,7 +144,7 @@ export class InquiryExecutionService {
 
     // Execute with cap
     const hasLimit = this.validationService.hasLimitClause.bind(this.validationService);
-    const result = await this.paginationService.runWithCap(rawSql, hasLimit);
+    const result = await this.paginationService.runWithCap(rawSql, hasLimit, limit);
 
     return { success: true, ...result, format: "excel" };
   }

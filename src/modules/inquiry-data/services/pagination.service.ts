@@ -4,7 +4,7 @@ import { isSummableColumn } from "../utils/sql-analyzer.util.js";
 
 const MAX_JSON_PAGE_SIZE = 5000;
 const DEFAULT_JSON_PAGE_SIZE = 100;
-const MAX_DOWNLOAD_ROWS = 50000;
+const MAX_DOWNLOAD_ROWS = 500000;
 
 /**
  * Pagination Service
