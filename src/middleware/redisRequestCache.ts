@@ -72,6 +72,7 @@ export function redisRequestCache(options: Options = {}) {
       "/saved-queries",
       "/monitoring",     // monitoring endpoints must reflect real-time data
       "/ikpa",           // IKPA monitoring data must reflect the latest updates immediately
+      "/monev-kkp",      // skip global cache, use internal controller cache for dashboard only
     ],
     skipMethods = ["POST", "PUT", "PATCH", "DELETE"],
   } = options;
@@ -85,7 +86,21 @@ export function redisRequestCache(options: Options = {}) {
         return next();
       }
       if (skipMethods.includes(req.method)) return next();
-      if (skipPaths.some((p) => req.path.includes(p))) return next();
+      
+      // Path-based exclusions
+      if (skipPaths.some((p) => req.path.includes(p))) {
+        // Special allowance: we want to cache ONLY the dashboard endpoints for monev-kkp
+        // to keep it performant while ensuring reports are fresh.
+        if (req.path.includes("/monev-kkp")) {
+          const isDashboard = 
+            req.path.endsWith("/dashboard") || 
+            req.path.endsWith("/sankey-data");
+          if (!isDashboard) return next();
+        } else {
+          return next();
+        }
+      }
+
       // Do not cache real-time analytics endpoints by default
       if (
         req.path.includes('/analytics/login-history') ||
