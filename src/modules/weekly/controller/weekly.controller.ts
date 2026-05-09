@@ -73,8 +73,13 @@ export const getBelanjaNegaraWeekly = async (req: Request, res: Response) => {
  * Realisasi per jenis belanja (Pegawai, Barang, Modal, Bansos) untuk Pie Chart.
  */
 export const getPengeluaranPieChart = async (req: Request, res: Response) => {
+  const { tglAkhir } = req.query as Record<string, string | undefined>;
+  if (tglAkhir && !DATE_REGEX.test(tglAkhir)) {
+    return res.status(400).json({ success: false, message: "Format tglAkhir harus YYYY-MM-DD" });
+  }
+
   try {
-    const data = await fetchPengeluaranPieChart();
+    const data = await fetchPengeluaranPieChart(tglAkhir);
     logger.info(`[Weekly Pie] OK - ${data.length} rows, user=${(req as any).user?.id}`);
     return sendSuccess(res, data as any, "Success", 200);
   } catch (err: any) {

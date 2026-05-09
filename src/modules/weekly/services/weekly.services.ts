@@ -160,13 +160,13 @@ export async function fetchBelanjaNegaraData(
     SELECT
       uraian,
       p25   AS "Pagu 2025",
-      r25   AS "Realisasi 2025 (s.d. Mei)",
+      r25   AS "real_sd_prev_year",
       ROUND((r25  / NULLIF(p25,  0)) * 100, 2) AS "% Capaian 2025",
       apbn  AS "APBN 2026",
       dipa  AS "DIPA 2026",
-      r24   AS "Realisasi s.d. 24 Apr 2026",
-      r25_29 AS "Realisasi 25-29 Apr 2026",
-      r29   AS "Realisasi s.d. 29 Apr 2026",
+      r24   AS "real_sd_prev",
+      r25_29 AS "real_weekly",
+      r29   AS "real_sd_curr",
       ROUND((r29  / NULLIF(apbn, 0)) * 100, 2) AS "% thd APBN",
       ROUND((r29  / NULLIF(dipa, 0)) * 100, 2) AS "% thd DIPA",
       (apbn - r29) AS "Sisa Pagu APBN",
@@ -202,7 +202,7 @@ export interface PieChartRow {
   persentase: number;
 }
 
-export async function fetchPengeluaranPieChart(): Promise<PieChartRow[]> {
+export async function fetchPengeluaranPieChart(tglAkhir?: string): Promise<PieChartRow[]> {
   const sql = `
     WITH rekap_chart AS (
       SELECT
@@ -215,6 +215,7 @@ export async function fetchPengeluaranPieChart(): Promise<PieChartRow[]> {
         SUM("RUPIAH") AS total_realisasi
       FROM monev2026.pa_realisasi_2026
       WHERE LEFT("KDAKUN", 2) IN ('51', '52', '53', '57')
+        ${tglAkhir ? 'AND "TGSP2D" <= :tglAkhir' : ""}
       GROUP BY
         CASE
           WHEN LEFT("KDAKUN", 2) = '51' THEN 'Pegawai'
@@ -231,6 +232,7 @@ export async function fetchPengeluaranPieChart(): Promise<PieChartRow[]> {
     ORDER BY total_realisasi DESC;
   `;
   const results = await sequelizeMonev.query<PieChartRow>(sql, {
+    replacements: { tglAkhir },
     type: QueryTypes.SELECT,
   });
   return results;
@@ -267,7 +269,7 @@ export async function fetchPengeluaranBkpkTabel(
         SUM(CASE WHEN "TGSP2D" >= :tglAwal AND "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_25_29,
         SUM(CASE WHEN "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_sd_29
       FROM monev2026.pa_realisasi_2026
-      WHERE "KDAKUN" LIKE '5%'
+      WHERE "KDAKUN" LIKE '5%' AND "TGSP2D" <= :tglAkhir
       GROUP BY LEFT("KDAKUN", 4)
     ),
     master_akun AS (
@@ -318,8 +320,8 @@ export async function fetchPengeluaranBkpkTabel(
       no_baris        AS "No",
       uraian          AS "Akun Belanja (BKPK)",
       ROUND((apbn      / 1000000000000.0), 1) AS "APBN 2026",
-      ROUND((real_25_29 / 1000000000000.0), 1) AS "Realisasi 25 - 29 Apr 2026",
-      ROUND((real_sd_29 / 1000000000000.0), 1) AS "Realisasi s.d. 29 Apr 2026",
+      ROUND((real_25_29 / 1000000000000.0), 1) AS "real_weekly",
+      ROUND((real_sd_29 / 1000000000000.0), 1) AS "real_sd_curr",
       COALESCE(ROUND((real_sd_29 / NULLIF(apbn, 0)) * 100, 1), 0) AS "% thd APBN"
     FROM rekap_hierarki
     ORDER BY id_sort ASC;
@@ -617,13 +619,13 @@ export async function fetchRealisasiKl(params: {
     )
     SELECT
         uraian AS "BAGIAN ANGGARAN",
-        ROUND((r25_yoy / 1000000000000.0), 1) AS "Real s.d. 29 Apr 2025",
+        ROUND((r25_yoy / 1000000000000.0), 1) AS "real_sd_prev_year",
         COALESCE(ROUND((r25_yoy / NULLIF(pagu_25, 0)) * 100, 1), 0) AS "% thd APBN 2025",
         ROUND((apbn_26 / 1000000000000.0), 1) AS "APBN",
         ROUND((dipa_26 / 1000000000000.0), 1) AS "DIPA",
-        ROUND((r26_sd24 / 1000000000000.0), 1) AS "REAL s.d. 24 April 2026",
-        ROUND((r26_25_29 / 1000000000000.0), 1) AS "25 - 29 Apr 2026",
-        ROUND((r26_sd29 / 1000000000000.0), 1) AS "REAL s.d. 29 Apr 2026",
+        ROUND((r26_sd24 / 1000000000000.0), 1) AS "real_sd_prev",
+        ROUND((r26_25_29 / 1000000000000.0), 1) AS "real_weekly",
+        ROUND((r26_sd29 / 1000000000000.0), 1) AS "real_sd_curr",
         COALESCE(ROUND((r26_sd29 / NULLIF(apbn_26, 0)) * 100, 1), 0) AS "% thd APBN",
         COALESCE(ROUND((r26_sd29 / NULLIF(dipa_26, 0)) * 100, 1), 0) AS "% thd DIPA",
         ROUND(((apbn_26 - r26_sd29) / 1000000000000.0), 1) AS "Sisa Pagu APBN",
