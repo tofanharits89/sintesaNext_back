@@ -45,7 +45,8 @@
         "migrate:saved-queries:scope": "node scripts/migrate-scope-005.js",
         "seed:saved-queries": "node scripts/seed-saved-queries.js",
         "migrate:backfill:last-message-at:dry": "node scripts/backfill-last-message-at.js --dry-run",
-        "migrate:backfill:last-message-at": "node scripts/backfill-last-message-at.js"
+        "migrate:backfill:last-message-at": "node scripts/backfill-last-message-at.js",
+        "update:agregat": "node scripts/update-agregat-realisasi.js"
     },
     "keywords": [
         "express",

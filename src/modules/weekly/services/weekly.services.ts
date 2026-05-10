@@ -37,13 +37,13 @@ export async function fetchBelanjaNegaraData(
       GROUP BY kddept, LEFT(kdakun, 2)
     ),
     real_26 AS (
-      SELECT "KDDEPT" AS kddept, LEFT("KDAKUN", 2) AS jenbel,
-        SUM(CASE WHEN "TGSP2D" <= :tglSd2026   THEN "RUPIAH" ELSE 0 END) AS real_sd_24,
-        SUM(CASE WHEN "TGSP2D" >= :tglAwal2026 AND "TGSP2D" <= :tglAkhir2026 THEN "RUPIAH" ELSE 0 END) AS real_25_29,
-        SUM(CASE WHEN "TGSP2D" <= :tglAkhir2026 THEN "RUPIAH" ELSE 0 END) AS real_sd_29
-      FROM monev2026.pa_realisasi_2026
-      WHERE "TGSP2D" <= :maxDate26
-      GROUP BY "KDDEPT", LEFT("KDAKUN", 2)
+      SELECT kddept, jenbel,
+        SUM(CASE WHEN tgsp2d <= :tglSd2026   THEN total_rupiah ELSE 0 END) AS real_sd_24,
+        SUM(CASE WHEN tgsp2d >= :tglAwal2026 AND tgsp2d <= :tglAkhir2026 THEN total_rupiah ELSE 0 END) AS real_25_29,
+        SUM(CASE WHEN tgsp2d <= :tglAkhir2026 THEN total_rupiah ELSE 0 END) AS real_sd_29
+      FROM monev2026.agregat_realisasi_harian_2026
+      WHERE tgsp2d <= :maxDate26
+      GROUP BY kddept, jenbel
     ),
     pagu_25 AS (
       SELECT kddept, LEFT(kdakun, 2) AS jenbel, 
@@ -52,12 +52,12 @@ export async function fetchBelanjaNegaraData(
       GROUP BY kddept, LEFT(kdakun, 2)
     ),
     real_25 AS (
-      SELECT kddept, LEFT(kdakun, 2) AS jenbel,
-        SUM(CASE WHEN tgsp2d >= '2025-01-01' AND tgsp2d <= :tglReal2025 THEN rupiah ELSE 0 END) AS total_real_25,
-        SUM(CASE WHEN tgsp2d <= :tglYoy2025 THEN rupiah ELSE 0 END) AS real_yoy_25
-      FROM monev2025.pa_realisasi_2025
+      SELECT kddept, jenbel,
+        SUM(CASE WHEN tgsp2d >= '2025-01-01' AND tgsp2d <= :tglReal2025 THEN total_rupiah ELSE 0 END) AS total_real_25,
+        SUM(CASE WHEN tgsp2d <= :tglYoy2025 THEN total_rupiah ELSE 0 END) AS real_yoy_25
+      FROM monev2025.agregat_realisasi_harian_2025
       WHERE tgsp2d <= :maxDate25
-      GROUP BY kddept, LEFT(kdakun, 2)
+      GROUP BY kddept, jenbel
     ),
     master_key AS (
       SELECT kddept, jenbel FROM pagu_26
@@ -86,96 +86,25 @@ export async function fetchBelanjaNegaraData(
       LEFT JOIN real_26 r26 ON mk.kddept = r26.kddept AND mk.jenbel = r26.jenbel
       LEFT JOIN pagu_25 p25 ON mk.kddept = p25.kddept AND mk.jenbel = p25.jenbel
       LEFT JOIN real_25 r25 ON mk.kddept = r25.kddept AND mk.jenbel = r25.jenbel
-    ),
-    rekap_hierarki AS (
-      SELECT '1_BN' AS sort_id, 'BELANJA NEGARA' AS uraian,
-        SUM(total_apbn) AS apbn, SUM(total_dipa) AS dipa,
-        SUM(real_sd_24) AS r24, SUM(real_25_29) AS r25_29, SUM(real_sd_29) AS r29,
-        SUM(total_pagu_25) AS p25, SUM(total_real_25) AS r25, SUM(real_yoy_25) AS ryoy25
-      FROM gabungan_dasar WHERE kategori IS NOT NULL
-      UNION ALL
-      SELECT '2_PP', 'PEMERINTAH PUSAT',
-        SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
-        SUM(total_pagu_25), SUM(total_real_25), SUM(real_yoy_25)
-      FROM gabungan_dasar WHERE kategori IN ('KL', 'NON_KL')
-      UNION ALL
-      SELECT '3_KL_00', '  Kementerian/Lembaga',
-        SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
-        SUM(total_pagu_25), SUM(total_real_25), SUM(real_yoy_25)
-      FROM gabungan_dasar WHERE kategori = 'KL'
-      UNION ALL
-      SELECT CONCAT('3_KL_', jenbel),
-        CASE
-          WHEN jenbel = '51' THEN '    51 - Pegawai'
-          WHEN jenbel = '52' THEN '    52 - Barang dan Jasa'
-          WHEN jenbel = '53' THEN '    53 - Modal'
-          WHEN jenbel = '57' THEN '    57 - Bansos'
-          ELSE CONCAT('    ', jenbel, ' - Belanja Lainnya')
-        END,
-        SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
-        SUM(total_pagu_25), SUM(total_real_25), SUM(real_yoy_25)
-      FROM gabungan_dasar WHERE kategori = 'KL' GROUP BY jenbel
-      UNION ALL
-      SELECT '4_NKL_00', '  Non Kementerian/Lembaga',
-        SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
-        SUM(total_pagu_25), SUM(total_real_25), SUM(real_yoy_25)
-      FROM gabungan_dasar WHERE kategori = 'NON_KL'
-      UNION ALL
-      SELECT CONCAT('4_NKL_', jenbel),
-        CASE
-          WHEN jenbel = '51' THEN '    51 - Pegawai'
-          WHEN jenbel = '52' THEN '    52 - Barang dan Jasa'
-          WHEN jenbel = '54' THEN '    54 - Kewajiban Utang'
-          WHEN jenbel = '55' THEN '    55 - Subsidi'
-          WHEN jenbel = '56' THEN '    56 - Hibah'
-          WHEN jenbel = '57' THEN '    57 - Bansos'
-          WHEN jenbel = '58' THEN '    58 - Lainnya'
-          WHEN jenbel = '59' THEN '    59 - Penyesuaian'
-          ELSE CONCAT('    ', jenbel, ' - Belanja Lainnya')
-        END,
-        SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
-        SUM(total_pagu_25), SUM(total_real_25), SUM(real_yoy_25)
-      FROM gabungan_dasar WHERE kategori = 'NON_KL' GROUP BY jenbel
-      UNION ALL
-      SELECT '5_TKD_00', 'TRANSFER KE DAERAH',
-        SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
-        SUM(total_pagu_25), SUM(total_real_25), SUM(real_yoy_25)
-      FROM gabungan_dasar WHERE kategori = 'TKD'
-      UNION ALL
-      SELECT CONCAT('5_TKD_', jenbel),
-        CASE
-          WHEN jenbel = '61' THEN '    61 - DBH'
-          WHEN jenbel = '62' THEN '    62 - DAU'
-          WHEN jenbel = '63' THEN '    63 - DAK Fisik'
-          WHEN jenbel = '64' THEN '    64 - DID, OTSUS & DIY'
-          WHEN jenbel = '65' THEN '    65 - DAK Non Fisik'
-          WHEN jenbel = '66' THEN '    66 - Dana Desa'
-          WHEN jenbel = '67' THEN '    67 - Hibah ke Daerah'
-          ELSE CONCAT('    ', jenbel, ' - Transfer Lainnya')
-        END,
-        SUM(total_apbn), SUM(total_dipa), SUM(real_sd_24), SUM(real_25_29), SUM(real_sd_29),
-        SUM(total_pagu_25), SUM(total_real_25), SUM(real_yoy_25)
-      FROM gabungan_dasar WHERE kategori = 'TKD' GROUP BY jenbel
     )
-    SELECT
-      uraian,
-      p25   AS "Pagu 2025",
-      r25   AS "real_sd_prev_year",
-      ROUND((r25  / NULLIF(p25,  0)) * 100, 2) AS "% Capaian 2025",
-      apbn  AS "APBN 2026",
-      dipa  AS "DIPA 2026",
-      r24   AS "real_sd_prev",
-      r25_29 AS "real_weekly",
-      r29   AS "real_sd_curr",
-      ROUND((r29  / NULLIF(apbn, 0)) * 100, 2) AS "% thd APBN",
-      ROUND((r29  / NULLIF(dipa, 0)) * 100, 2) AS "% thd DIPA",
-      (apbn - r29) AS "Sisa Pagu APBN",
-      ROUND(((r29 - ryoy25) / NULLIF(ryoy25, 0)) * 100, 2) AS "Growth YoY (%)"
-    FROM rekap_hierarki
-    ORDER BY sort_id ASC;
+    SELECT * FROM gabungan_dasar WHERE kategori IS NOT NULL;
   `;
 
-  const results = await sequelizeMonev.query<BelanjaNegaraRawRow>(sql, {
+  interface GabunganDasarRow {
+    kddept: string;
+    jenbel: string;
+    total_apbn: string | number;
+    total_dipa: string | number;
+    real_sd_24: string | number;
+    real_25_29: string | number;
+    real_sd_29: string | number;
+    total_pagu_25: string | number;
+    total_real_25: string | number;
+    real_yoy_25: string | number;
+    kategori: 'KL' | 'NON_KL' | 'TKD';
+  }
+
+  const results = await sequelizeMonev.query<GabunganDasarRow>(sql, {
     replacements: {
       tglSd2026,
       tglAwal2026,
@@ -188,7 +117,118 @@ export async function fetchBelanjaNegaraData(
     type: QueryTypes.SELECT,
   });
 
-  return results;
+  const createRow = (sort_id: string, uraian: string) => ({
+    sort_id,
+    uraian,
+    p25: 0, r25: 0, apbn: 0, dipa: 0, r24: 0, r25_29: 0, r29: 0, ryoy25: 0
+  });
+
+  const aggregate = (row: ReturnType<typeof createRow>, data: GabunganDasarRow) => {
+    row.p25 += Number(data.total_pagu_25) || 0;
+    row.r25 += Number(data.total_real_25) || 0;
+    row.apbn += Number(data.total_apbn) || 0;
+    row.dipa += Number(data.total_dipa) || 0;
+    row.r24 += Number(data.real_sd_24) || 0;
+    row.r25_29 += Number(data.real_25_29) || 0;
+    row.r29 += Number(data.real_sd_29) || 0;
+    row.ryoy25 += Number(data.real_yoy_25) || 0;
+  };
+
+  const bn = createRow('1_BN', 'BELANJA NEGARA');
+  const pp = createRow('2_PP', 'PEMERINTAH PUSAT');
+  const kl = createRow('3_KL_00', '  Kementerian/Lembaga');
+  const kl_jenbel: Record<string, ReturnType<typeof createRow>> = {};
+  const nkl = createRow('4_NKL_00', '  Non Kementerian/Lembaga');
+  const nkl_jenbel: Record<string, ReturnType<typeof createRow>> = {};
+  const tkd = createRow('5_TKD_00', 'TRANSFER KE DAERAH');
+  const tkd_jenbel: Record<string, ReturnType<typeof createRow>> = {};
+
+  const getKlLabel = (jenbel: string) => {
+    if (jenbel === '51') return '    51 - Pegawai';
+    if (jenbel === '52') return '    52 - Barang dan Jasa';
+    if (jenbel === '53') return '    53 - Modal';
+    if (jenbel === '57') return '    57 - Bansos';
+    return `    ${jenbel} - Belanja Lainnya`;
+  };
+
+  const getNklLabel = (jenbel: string) => {
+    if (jenbel === '51') return '    51 - Pegawai';
+    if (jenbel === '52') return '    52 - Barang dan Jasa';
+    if (jenbel === '54') return '    54 - Kewajiban Utang';
+    if (jenbel === '55') return '    55 - Subsidi';
+    if (jenbel === '56') return '    56 - Hibah';
+    if (jenbel === '57') return '    57 - Bansos';
+    if (jenbel === '58') return '    58 - Lainnya';
+    if (jenbel === '59') return '    59 - Penyesuaian';
+    return `    ${jenbel} - Belanja Lainnya`;
+  };
+
+  const getTkdLabel = (jenbel: string) => {
+    if (jenbel === '61') return '    61 - DBH';
+    if (jenbel === '62') return '    62 - DAU';
+    if (jenbel === '63') return '    63 - DAK Fisik';
+    if (jenbel === '64') return '    64 - DID, OTSUS & DIY';
+    if (jenbel === '65') return '    65 - DAK Non Fisik';
+    if (jenbel === '66') return '    66 - Dana Desa';
+    if (jenbel === '67') return '    67 - Hibah ke Daerah';
+    return `    ${jenbel} - Transfer Lainnya`;
+  };
+
+  for (const row of results) {
+    if (!row.kategori) continue;
+    aggregate(bn, row);
+    
+    if (row.kategori === 'KL' || row.kategori === 'NON_KL') {
+      aggregate(pp, row);
+    }
+    
+    if (row.kategori === 'KL') {
+      aggregate(kl, row);
+      if (!kl_jenbel[row.jenbel]) kl_jenbel[row.jenbel] = createRow(`3_KL_${row.jenbel}`, getKlLabel(row.jenbel));
+      aggregate(kl_jenbel[row.jenbel], row);
+    }
+    
+    if (row.kategori === 'NON_KL') {
+      aggregate(nkl, row);
+      if (!nkl_jenbel[row.jenbel]) nkl_jenbel[row.jenbel] = createRow(`4_NKL_${row.jenbel}`, getNklLabel(row.jenbel));
+      aggregate(nkl_jenbel[row.jenbel], row);
+    }
+    
+    if (row.kategori === 'TKD') {
+      aggregate(tkd, row);
+      if (!tkd_jenbel[row.jenbel]) tkd_jenbel[row.jenbel] = createRow(`5_TKD_${row.jenbel}`, getTkdLabel(row.jenbel));
+      aggregate(tkd_jenbel[row.jenbel], row);
+    }
+  }
+
+  const combined = [
+    bn,
+    pp,
+    kl,
+    ...Object.values(kl_jenbel),
+    nkl,
+    ...Object.values(nkl_jenbel),
+    tkd,
+    ...Object.values(tkd_jenbel)
+  ];
+
+  combined.sort((a, b) => a.sort_id.localeCompare(b.sort_id));
+
+  return combined.map(r => ({
+    uraian: r.uraian,
+    "Pagu 2025": r.p25,
+    real_sd_prev_year: r.r25,
+    "% Capaian 2025": r.p25 ? Number(((r.r25 / r.p25) * 100).toFixed(2)) : null,
+    "APBN 2026": r.apbn,
+    "DIPA 2026": r.dipa,
+    real_sd_prev: r.r24,
+    real_weekly: r.r25_29,
+    real_sd_curr: r.r29,
+    "% thd APBN": r.apbn ? Number(((r.r29 / r.apbn) * 100).toFixed(2)) : null,
+    "% thd DIPA": r.dipa ? Number(((r.r29 / r.dipa) * 100).toFixed(2)) : null,
+    "Sisa Pagu APBN": r.apbn - r.r29,
+    "Growth YoY (%)": r.ryoy25 ? Number((((r.r29 - r.ryoy25) / r.ryoy25) * 100).toFixed(2)) : null
+  } as any));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
