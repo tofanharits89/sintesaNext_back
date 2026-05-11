@@ -8,7 +8,8 @@ import {
   getPengeluaranFungsiTabel,
   getRealisasiKl,
   getResumeTkdHeader,
-  getResumeTkdBody
+  getResumeTkdBody,
+  getProgresMbg
 } from "../controller/weekly.controller.js";
 
 const router = express.Router();
@@ -36,6 +37,8 @@ router.get("/resume-tkd/header", authenticate, getResumeTkdHeader);
 
 // GET /weekly/resume-tkd/body
 router.get("/resume-tkd/body", authenticate, getResumeTkdBody);
+// GET /weekly/progres-mbg
+router.get("/progres-mbg", authenticate, getProgresMbg);
 
 export default router;
 

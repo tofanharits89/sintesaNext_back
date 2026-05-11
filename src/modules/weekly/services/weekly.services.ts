@@ -827,3 +827,429 @@ export async function fetchResumeTkdBody(params: {
   });
   return results;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Progres MBG
+// GET /weekly/progres-mbg
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function fetchProgresMbg(params: {
+  tglAwal?: string;
+  tglAkhir?: string;
+}) {
+  const {
+    tglAwal = "2026-04-25",
+    tglAkhir = "2026-04-29",
+  } = params;
+
+  const awal = new Date(tglAwal);
+  awal.setDate(awal.getDate() - 1);
+  const tglSdPrev = awal.toISOString().split('T')[0];
+
+  const sqlTabel1 = `
+WITH pagu_prog AS (
+    SELECT 
+        TRIM(kdprogram) AS kdprogram,
+        SUM(pagu) AS total_pagu
+    FROM monev2026.pagu_real_detail_harian_2026
+    WHERE kddept = '128'
+    GROUP BY TRIM(kdprogram)
+),
+real_prog AS (
+    SELECT 
+        TRIM("KDPROGRAM") AS kdprogram,
+        SUM(CASE WHEN "TGSP2D" <= :tglSdPrev THEN "RUPIAH" ELSE 0 END) AS real_w1,
+        SUM(CASE WHEN "TGSP2D" >= :tglAwal AND "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_pekan_ini,
+        SUM(CASE WHEN "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_sd_pekan
+    FROM monev2026.pa_realisasi_2026
+    WHERE "KDDEPT" = '128'
+    GROUP BY TRIM("KDPROGRAM")
+),
+master_program_unik AS (
+    SELECT DISTINCT TRIM(kdprogram) AS kdprogram, nmprogram
+    FROM dbref.t_program_2026
+    WHERE kddept = '128'
+),
+gabungan AS (
+    SELECT 
+        COALESCE(p.kdprogram, r.kdprogram) AS kdprogram,
+        COALESCE(prg.nmprogram, 'Program Lainnya') AS nmprogram,
+        COALESCE(p.total_pagu, 0) AS total_pagu,
+        COALESCE(r.real_w1, 0) AS real_w1,
+        COALESCE(r.real_pekan_ini, 0) AS real_pekan_ini,
+        COALESCE(r.real_sd_pekan, 0) AS real_sd_pekan
+    FROM pagu_prog p
+    FULL OUTER JOIN real_prog r ON p.kdprogram = r.kdprogram
+    LEFT JOIN master_program_unik prg ON COALESCE(p.kdprogram, r.kdprogram) = prg.kdprogram
+),
+rekap_baris AS (
+    SELECT 
+        1 AS id_sort,
+        nmprogram AS uraian,
+        total_pagu,
+        real_w1,
+        real_pekan_ini,
+        real_sd_pekan
+    FROM gabungan
+    UNION ALL
+    SELECT 
+        99 AS id_sort,
+        'Total' AS uraian,
+        SUM(total_pagu),
+        SUM(real_w1),
+        SUM(real_pekan_ini),
+        SUM(real_sd_pekan)
+    FROM gabungan
+)
+SELECT 
+    uraian AS "Program",
+    ROUND((total_pagu / 1000000000.0), 2) AS "Pagu",
+    ROUND((real_w1 / 1000000000.0), 2) AS "Real s.d. W-1",
+    COALESCE(ROUND((real_w1 / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% W-1",
+    ROUND((real_pekan_ini / 1000000000.0), 2) AS "Real Pekan ini",
+    COALESCE(ROUND((real_pekan_ini / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% Pekan ini",
+    ROUND((real_sd_pekan / 1000000000.0), 2) AS "Real s.d. Pekan ini",
+    COALESCE(ROUND((real_sd_pekan / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% s.d. Pekan ini"
+FROM rekap_baris
+ORDER BY id_sort ASC, total_pagu DESC;
+  `;
+
+  const sqlTabel2 = `
+WITH pagu_fungsi AS (
+    SELECT 
+        LEFT(TRIM(kdfungsi), 2) AS kd_fungsi,
+        SUM(pagu) AS total_pagu
+    FROM monev2026.pagu_real_detail_harian_2026
+    WHERE kddept = '128'
+    GROUP BY LEFT(TRIM(kdfungsi), 2)
+),
+real_fungsi AS (
+    SELECT 
+        LEFT(TRIM(g.kdfungsi), 2) AS kd_fungsi,
+        SUM(CASE WHEN r."TGSP2D" <= :tglSdPrev THEN r."RUPIAH" ELSE 0 END) AS real_w1,
+        SUM(CASE WHEN r."TGSP2D" >= :tglAwal AND r."TGSP2D" <= :tglAkhir THEN r."RUPIAH" ELSE 0 END) AS real_pekan_ini,
+        SUM(CASE WHEN r."TGSP2D" <= :tglAkhir THEN r."RUPIAH" ELSE 0 END) AS real_sd_pekan
+    FROM monev2026.pa_realisasi_2026 r
+    LEFT JOIN dbref.t_giat_2026 g 
+        ON TRIM(r."KDDEPT") = TRIM(g.kddept)
+        AND TRIM(r."KDUNIT") = TRIM(g.kdunit)
+        AND TRIM(r."KDPROGRAM") = TRIM(g.kdprogram)
+        AND TRIM(r."KDGIAT") = TRIM(g.kdgiat)
+    WHERE r."KDDEPT" = '128'
+    GROUP BY LEFT(TRIM(g.kdfungsi), 2)
+),
+gabungan AS (
+    SELECT 
+        COALESCE(p.kd_fungsi, r.kd_fungsi) AS kd_fungsi,
+        CASE COALESCE(p.kd_fungsi, r.kd_fungsi)
+            WHEN '01' THEN 'Pelayanan Umum'
+            WHEN '02' THEN 'Pertahanan'
+            WHEN '03' THEN 'Ketertiban dan Keamanan'
+            WHEN '04' THEN 'Ekonomi'
+            WHEN '05' THEN 'Perlindungan Lingkungan Hidup'
+            WHEN '06' THEN 'Perumahan dan Fasilitas Umum'
+            WHEN '07' THEN 'Kesehatan'
+            WHEN '08' THEN 'Pariwisata'
+            WHEN '09' THEN 'Agama'
+            WHEN '10' THEN 'Pendidikan'
+            WHEN '11' THEN 'Perlindungan Sosial'
+            ELSE 'Fungsi Lainnya'
+        END AS nm_fungsi,
+        COALESCE(p.total_pagu, 0) AS total_pagu,
+        COALESCE(r.real_w1, 0) AS real_w1,
+        COALESCE(r.real_pekan_ini, 0) AS real_pekan_ini,
+        COALESCE(r.real_sd_pekan, 0) AS real_sd_pekan
+    FROM pagu_fungsi p
+    FULL OUTER JOIN real_fungsi r ON p.kd_fungsi = r.kd_fungsi
+),
+rekap_baris AS (
+    SELECT 
+        1 AS id_sort,
+        nm_fungsi AS uraian,
+        total_pagu,
+        real_w1,
+        real_pekan_ini,
+        real_sd_pekan
+    FROM gabungan
+    UNION ALL
+    SELECT 
+        99 AS id_sort,
+        'Total' AS uraian,
+        SUM(total_pagu),
+        SUM(real_w1),
+        SUM(real_pekan_ini),
+        SUM(real_sd_pekan)
+    FROM gabungan
+)
+SELECT 
+    uraian AS "Fungsi",
+    ROUND((total_pagu / 1000000000.0), 2) AS "Pagu",
+    ROUND((real_w1 / 1000000000.0), 2) AS "Real s.d. W-1",
+    COALESCE(ROUND((real_w1 / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% W-1",
+    ROUND((real_pekan_ini / 1000000000.0), 2) AS "Real Pekan ini",
+    COALESCE(ROUND((real_pekan_ini / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% Pekan ini",
+    ROUND((real_sd_pekan / 1000000000.0), 2) AS "Real s.d. Pekan ini",
+    COALESCE(ROUND((real_sd_pekan / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% s.d. Pekan ini"
+FROM rekap_baris
+ORDER BY id_sort ASC, total_pagu DESC;
+  `;
+
+  const sqlTabel3 = `
+WITH pagu_akun AS (
+    SELECT 
+        LEFT(TRIM(kdakun), 2) AS jenbel,
+        SUM(pagu) AS total_pagu
+    FROM monev2026.pagu_real_detail_harian_2026
+    WHERE kddept = '128' AND kdakun LIKE '5%'
+    GROUP BY LEFT(TRIM(kdakun), 2)
+),
+real_akun AS (
+    SELECT 
+        LEFT(TRIM("KDAKUN"), 2) AS jenbel,
+        SUM(CASE WHEN "TGSP2D" <= :tglSdPrev THEN "RUPIAH" ELSE 0 END) AS real_w1,
+        SUM(CASE WHEN "TGSP2D" >= :tglAwal AND "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_pekan_ini,
+        SUM(CASE WHEN "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_sd_pekan
+    FROM monev2026.pa_realisasi_2026
+    WHERE "KDDEPT" = '128' AND "KDAKUN" LIKE '5%'
+    GROUP BY LEFT(TRIM("KDAKUN"), 2)
+),
+gabungan AS (
+    SELECT 
+        COALESCE(p.jenbel, r.jenbel) AS jenbel,
+        CASE COALESCE(p.jenbel, r.jenbel)
+            WHEN '51' THEN '51/ belanja pegawai'
+            WHEN '52' THEN '52/ belanja barang (a.l. banper MBG, dll)'
+            WHEN '53' THEN '53/ belanja modal (a.l. dapur)'
+            WHEN '57' THEN '57/ belanja bantuan sosial'
+            WHEN '58' THEN '58/ belanja lain-lain'
+            ELSE CONCAT(COALESCE(p.jenbel, r.jenbel), '/ belanja lainnya')
+        END AS nm_jenbel,
+        COALESCE(p.total_pagu, 0) AS total_pagu,
+        COALESCE(r.real_w1, 0) AS real_w1,
+        COALESCE(r.real_pekan_ini, 0) AS real_pekan_ini,
+        COALESCE(r.real_sd_pekan, 0) AS real_sd_pekan
+    FROM pagu_akun p
+    FULL OUTER JOIN real_akun r ON p.jenbel = r.jenbel
+),
+rekap_baris AS (
+    SELECT 
+        1 AS id_sort,
+        jenbel,
+        nm_jenbel AS uraian,
+        total_pagu,
+        real_w1,
+        real_pekan_ini,
+        real_sd_pekan
+    FROM gabungan
+    UNION ALL
+    SELECT 
+        99 AS id_sort,
+        '99' AS jenbel,
+        'Total' AS uraian,
+        SUM(total_pagu),
+        SUM(real_w1),
+        SUM(real_pekan_ini),
+        SUM(real_sd_pekan)
+    FROM gabungan
+)
+SELECT 
+    uraian AS "Jenis Belanja",
+    ROUND((total_pagu / 1000000000.0), 2) AS "Pagu",
+    ROUND((real_w1 / 1000000000.0), 2) AS "Real s.d. W-1",
+    COALESCE(ROUND((real_w1 / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% W-1",
+    ROUND((real_pekan_ini / 1000000000.0), 2) AS "Real Pekan ini",
+    COALESCE(ROUND((real_pekan_ini / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% Pekan ini",
+    ROUND((real_sd_pekan / 1000000000.0), 2) AS "Real s.d. Pekan ini",
+    COALESCE(ROUND((real_sd_pekan / NULLIF(total_pagu, 0)) * 100, 2), 0) AS "% s.d. Pekan ini"
+FROM rekap_baris
+ORDER BY id_sort ASC, jenbel ASC;
+  `;
+
+  const sqlTabel4 = `
+WITH mapping_sasaran AS (
+    SELECT 'DT' AS kdprogram, 101 AS id_sort, 'MBG Santri' AS uraian, '7072' AS kdgiat, 'QEA' AS kdoutput, '006' AS kdsoutput UNION ALL
+    SELECT 'DT', 102, 'MBG SD/MI/sederajat', '7072', 'QEA', '002' UNION ALL
+    SELECT 'DT', 103, 'MBG PAUD/RA/TK/sederajat', '7072', 'QEA', '001' UNION ALL
+    SELECT 'DT', 104, 'MBG SLB', '7072', 'QEA', '005' UNION ALL
+    SELECT 'DT', 105, 'MBG SMA/MA/SMK/sederajat', '7072', 'QEA', '004' UNION ALL
+    SELECT 'DT', 106, 'MBG SMP/MTs/sederajat', '7072', 'QEA', '003' UNION ALL
+    SELECT 'DT', 107, 'MBG Balita', '7073', 'QEA', '005' UNION ALL
+    SELECT 'DT', 108, 'MBG Ibu Hamil', '7073', 'QEA', '002' UNION ALL
+    SELECT 'DT', 109, 'MBG Ibu Menyusui', '7073', 'QEA', '006' UNION ALL
+    SELECT 'DT', 110, 'MBG sasaran lainnya lingkup kesehatan', '7073', 'QEA', '007' UNION ALL
+    SELECT 'DT', 111, 'MBG sasaran lainnya lingkup pendidikan', '7072', 'QEA', '007' UNION ALL
+    SELECT 'WA', 201, 'Layanan Perkantoran', 'XXXX', 'YYY', 'ZZZ' UNION ALL
+    SELECT 'WA', 202, 'Sarana Teknologi Informasi Terintegrasi Untuk Mendukung SPPG', 'AAAA', 'BBB', 'CCC'
+),
+penerima_data AS (
+    SELECT 
+        CASE
+            WHEN id_penerima = '7' THEN 'MBG Santri'
+            WHEN id_penerima IN ('1', '17', '18') THEN 'MBG PAUD/RA/TK/sederajat'
+            WHEN id_penerima IN ('19', '20', '8', '9', '21', '22') THEN 'MBG SD/MI/sederajat'
+            WHEN id_penerima = '2' THEN 'MBG SLB'
+            WHEN id_penerima IN ('12', '13', '14', '15', '24', '16') THEN 'MBG SMA/MA/SMK/sederajat'
+            WHEN id_penerima IN ('10', '11', '23') THEN 'MBG SMP/MTs/sederajat'
+            WHEN id_penerima = '4' THEN 'MBG Balita'
+            WHEN id_penerima = '5' THEN 'MBG Ibu Hamil'
+            WHEN id_penerima = '6' THEN 'MBG Ibu Menyusui'
+            WHEN id_penerima IN ('25', '26') THEN 'MBG sasaran lainnya lingkup kesehatan'
+            WHEN id_penerima IN ('3', '31', '32') THEN 'MBG sasaran lainnya lingkup pendidikan'
+            ELSE 'Lainnya'
+        END AS uraian_sasaran,
+        SUM(nilai) AS jml_penerima
+    FROM data_bgn_2025.a_mbg_penerima_2026
+    WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_2026)
+    GROUP BY 1
+),
+pagu_detail AS (
+    SELECT 
+        TRIM(kdprogram) AS kdprogram,
+        TRIM(kdgiat) AS kdgiat,
+        TRIM(kdoutput) AS kdoutput,
+        TRIM(kdsoutput) AS kdsoutput,
+        SUM(pagu) AS pagu
+    FROM monev2026.m_detail_harian_2026
+    WHERE kddept = '128' AND TRIM(kdprogram) IN ('DT', 'WA')
+    GROUP BY TRIM(kdprogram), TRIM(kdgiat), TRIM(kdoutput), TRIM(kdsoutput)
+),
+real_detail AS (
+    SELECT 
+        TRIM(kdprogram) AS kdprogram,
+        TRIM(kdgiat) AS kdgiat,
+        TRIM(kdoutput) AS kdoutput,
+        TRIM(kdsoutput) AS kdsoutput,
+        SUM(CASE WHEN tglsp2d <= :tglAkhir THEN realisasi ELSE 0 END) AS real_sd_pekan,
+        SUM(CASE WHEN tglsp2d >= :tglAwal AND tglsp2d <= :tglAkhir THEN realisasi ELSE 0 END) AS real_pekan_ini
+    FROM monev2026.a_realisasi_bgn_2026
+    WHERE kddept = '128' AND TRIM(kdprogram) IN ('DT', 'WA')
+    GROUP BY TRIM(kdprogram), TRIM(kdgiat), TRIM(kdoutput), TRIM(kdsoutput)
+),
+combined_detail AS (
+    SELECT 
+        COALESCE(p.kdprogram, r.kdprogram) AS kdprogram,
+        COALESCE(p.kdgiat, r.kdgiat) AS kdgiat,
+        COALESCE(p.kdoutput, r.kdoutput) AS kdoutput,
+        COALESCE(p.kdsoutput, r.kdsoutput) AS kdsoutput,
+        COALESCE(p.pagu, 0) AS pagu,
+        COALESCE(r.real_sd_pekan, 0) AS real_sd_pekan,
+        COALESCE(r.real_pekan_ini, 0) AS real_pekan_ini
+    FROM pagu_detail p
+    FULL OUTER JOIN real_detail r 
+        ON p.kdprogram = r.kdprogram 
+        AND p.kdgiat = r.kdgiat 
+        AND p.kdoutput = r.kdoutput 
+        AND p.kdsoutput = r.kdsoutput
+),
+rekap_mapping AS (
+    SELECT 
+        m.kdprogram,
+        m.id_sort,
+        m.uraian,
+        COALESCE(c.pagu, 0) AS pagu,
+        COALESCE(c.real_sd_pekan, 0) AS real_sd_pekan,
+        COALESCE(c.real_pekan_ini, 0) AS real_pekan_ini,
+        COALESCE(pn.jml_penerima, 0) AS jml_penerima
+    FROM mapping_sasaran m
+    LEFT JOIN combined_detail c
+        ON m.kdprogram = c.kdprogram
+        AND m.kdgiat = c.kdgiat 
+        AND m.kdoutput = c.kdoutput 
+        AND m.kdsoutput = c.kdsoutput
+    LEFT JOIN penerima_data pn ON m.uraian = pn.uraian_sasaran
+),
+rekap_lainnya_dt AS (
+    SELECT 
+        'DT' AS kdprogram, 113 AS id_sort, 'Lainnya' AS uraian,
+        SUM(COALESCE(c.pagu, 0)) AS pagu,
+        SUM(COALESCE(c.real_sd_pekan, 0)) AS real_sd_pekan,
+        SUM(COALESCE(c.real_pekan_ini, 0)) AS real_pekan_ini,
+        0 AS jml_penerima
+    FROM combined_detail c
+    LEFT JOIN mapping_sasaran m 
+        ON c.kdprogram = m.kdprogram AND c.kdgiat = m.kdgiat AND c.kdoutput = m.kdoutput AND c.kdsoutput = m.kdsoutput
+    WHERE c.kdprogram = 'DT' AND m.kdprogram IS NULL
+    GROUP BY c.kdprogram
+    HAVING SUM(COALESCE(c.pagu, 0)) != 0 OR SUM(COALESCE(c.real_sd_pekan, 0)) != 0
+),
+rekap_lainnya_wa AS (
+    SELECT 
+        'WA' AS kdprogram, 203 AS id_sort, 'Lainnya' AS uraian,
+        SUM(COALESCE(c.pagu, 0)) AS pagu,
+        SUM(COALESCE(c.real_sd_pekan, 0)) AS real_sd_pekan,
+        SUM(COALESCE(c.real_pekan_ini, 0)) AS real_pekan_ini,
+        0 AS jml_penerima
+    FROM combined_detail c
+    LEFT JOIN mapping_sasaran m 
+        ON c.kdprogram = m.kdprogram AND c.kdgiat = m.kdgiat AND c.kdoutput = m.kdoutput AND c.kdsoutput = m.kdsoutput
+    WHERE c.kdprogram = 'WA' AND m.kdprogram IS NULL
+    GROUP BY c.kdprogram
+    HAVING SUM(COALESCE(c.pagu, 0)) != 0 OR SUM(COALESCE(c.real_sd_pekan, 0)) != 0
+),
+rekap_subtotal_mbg AS (
+    SELECT 
+        'DT' AS kdprogram, 112 AS id_sort, 'Sub MBG (Banper)' AS uraian,
+        SUM(pagu) AS pagu, SUM(real_sd_pekan) AS real_sd_pekan, SUM(real_pekan_ini) AS real_pekan_ini, SUM(jml_penerima) AS jml_penerima
+    FROM rekap_mapping WHERE kdprogram = 'DT'
+),
+total_dt AS (
+    SELECT 
+        'DT' AS kdprogram, 100 AS id_sort, 'Pemenuhan Gizi Nasional' AS uraian,
+        SUM(pagu) AS pagu, SUM(real_sd_pekan) AS real_sd_pekan, SUM(real_pekan_ini) AS real_pekan_ini,
+        (SELECT SUM(jml_penerima) FROM penerima_data) AS jml_penerima
+    FROM (
+        SELECT pagu, real_sd_pekan, real_pekan_ini FROM rekap_mapping WHERE kdprogram = 'DT'
+        UNION ALL SELECT pagu, real_sd_pekan, real_pekan_ini FROM rekap_lainnya_dt
+    ) sub
+),
+total_wa AS (
+    SELECT 
+        'WA' AS kdprogram, 200 AS id_sort, 'Dukungan Manajemen' AS uraian,
+        SUM(pagu) AS pagu, SUM(real_sd_pekan) AS real_sd_pekan, SUM(real_pekan_ini) AS real_pekan_ini, 0 AS jml_penerima
+    FROM (
+        SELECT pagu, real_sd_pekan, real_pekan_ini FROM rekap_mapping WHERE kdprogram = 'WA'
+        UNION ALL SELECT pagu, real_sd_pekan, real_pekan_ini FROM rekap_lainnya_wa
+    ) sub
+),
+grand_total AS (
+    SELECT 
+        'ALL' AS kdprogram, 999 AS id_sort, 'Total' AS uraian,
+        SUM(pagu) AS pagu, SUM(real_sd_pekan) AS real_sd_pekan, SUM(real_pekan_ini) AS real_pekan_ini, SUM(jml_penerima) AS jml_penerima
+    FROM (
+        SELECT pagu, real_sd_pekan, real_pekan_ini, jml_penerima FROM total_dt
+        UNION ALL SELECT pagu, real_sd_pekan, real_pekan_ini, jml_penerima FROM total_wa
+    ) sub
+),
+semua_baris AS (
+    SELECT * FROM total_dt
+    UNION ALL SELECT * FROM rekap_mapping WHERE kdprogram = 'DT'
+    UNION ALL SELECT * FROM rekap_subtotal_mbg
+    UNION ALL SELECT * FROM rekap_lainnya_dt
+    UNION ALL SELECT * FROM total_wa
+    UNION ALL SELECT * FROM rekap_mapping WHERE kdprogram = 'WA'
+    UNION ALL SELECT * FROM rekap_lainnya_wa
+    UNION ALL SELECT * FROM grand_total
+)
+SELECT 
+    uraian AS "Belanja per Program",
+    ROUND((pagu / 1000000000.0), 2) AS "Pagu (Miliar)",
+    ROUND((real_sd_pekan / 1000000000.0), 2) AS "Real s.d. Pekan ini",
+    ROUND((real_pekan_ini / 1000000000.0), 2) AS "Real Pekan ini",
+    COALESCE(ROUND((real_pekan_ini / NULLIF(pagu, 0)) * 100, 2), 0) AS "% Pekan ini",
+    NULLIF(jml_penerima, 0) AS "Jlh Penerima s.d. Pekan ini"
+FROM semua_baris
+ORDER BY id_sort ASC;
+  `;
+
+  const replacements = { tglSdPrev, tglAwal, tglAkhir };
+
+  const [tabel1, tabel2, tabel3, tabel4] = await Promise.all([
+    sequelizeMonev.query(sqlTabel1, { replacements, type: QueryTypes.SELECT }),
+    sequelizeMonev.query(sqlTabel2, { replacements, type: QueryTypes.SELECT }),
+    sequelizeMonev.query(sqlTabel3, { replacements, type: QueryTypes.SELECT }),
+    sequelizeMonev.query(sqlTabel4, { replacements, type: QueryTypes.SELECT }),
+  ]);
+
+  return { tabel1, tabel2, tabel3, tabel4 };
+}
+

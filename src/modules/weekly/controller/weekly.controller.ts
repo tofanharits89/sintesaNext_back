@@ -215,3 +215,28 @@ export const getResumeTkdBody = async (req: Request, res: Response) => {
     return sendServerError(res, err.message);
   }
 };
+
+/**
+ * GET /weekly/progres-mbg
+ * MBG Progress Tables
+ */
+export const getProgresMbg = async (req: Request, res: Response) => {
+  const { tglAwal, tglAkhir } = req.query as Record<string, string | undefined>;
+  if (tglAwal && !DATE_REGEX.test(tglAwal)) {
+    return res.status(400).json({ success: false, message: "Format tglAwal harus YYYY-MM-DD" });
+  }
+  if (tglAkhir && !DATE_REGEX.test(tglAkhir)) {
+    return res.status(400).json({ success: false, message: "Format tglAkhir harus YYYY-MM-DD" });
+  }
+
+  try {
+    const { fetchProgresMbg } = await import("../services/weekly.services.js");
+    const data = await fetchProgresMbg({ tglAwal, tglAkhir });
+    logger.info(`[Weekly Progres MBG] OK, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Weekly Progres MBG] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
