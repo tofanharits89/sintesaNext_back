@@ -643,10 +643,14 @@ export const getProgramData = async (req: Request, res: Response) => {
   );
 
   try {
-    const { programType, year } = (req as any).query as { programType?: string; year?: string };
+    const { programType, year, kanwil } = (req as any).query as {
+      programType?: string;
+      year?: string;
+      kanwil?: string;
+    };
 
     logger.info(
-      `Fetching program data with programType: ${programType}, year: ${year} for user ${(req as any).user.id} (${(req as any).user.username})`,
+      `Fetching program data with programType: ${programType}, year: ${year}, kanwil: ${kanwil || "semua"} for user ${(req as any).user.id} (${(req as any).user.username})`,
     );
 
     // Validate inputs
@@ -668,7 +672,7 @@ export const getProgramData = async (req: Request, res: Response) => {
     }
 
     // Generate cache key
-    const cacheKey = generateCacheKey("programData", { programType, year });
+    const cacheKey = generateCacheKey("programData", { programType, year, kanwil: kanwil || "semua" });
 
     // Check cache first
     const cachedResult = await cache.get(cacheKey);
@@ -678,160 +682,7 @@ export const getProgramData = async (req: Request, res: Response) => {
     }
 
     logger.info(`Cache MISS for program-data: ${cacheKey}`);
-
-    // Build the query depending on programType
-    const isStrategis = programType === "strategis";
-    const query = isStrategis
-      ? `
-      SELECT
-        z.*,
-        b.sat,
-        b.vol,
-        b.realfisik1, b.persen1,
-        b.realfisik2, b.persen2,
-        b.realfisik3, b.persen3,
-        b.realfisik4, b.persen4,
-        b.realfisik5, b.persen5,
-        b.realfisik6, b.persen6,
-        b.realfisik7, b.persen7,
-        b.realfisik8, b.persen8,
-        b.realfisik9, b.persen9,
-        b.realfisik10, b.persen10,
-        b.realfisik11, b.persen11,
-        b.realfisik12, b.persen12
-      FROM (
-        SELECT
-          a.kddept, a.nmdept,
-          a.kdunit, a.nmunit,
-          a.kdsatker, a.nmsatker,
-          a.kddekon, a.nmdekon,
-          a.kdprogram, a.nmprogram,
-          a.kdgiat, a.nmgiat,
-          a.kdoutput, a.nmoutput,
-          a.kdsoutput, a.ursoutput,
-          a.kdkanwil, a.nmkanwil,
-          a.kdkppn, a.nmkppn,
-          a.kdlokasi, a.nmlokasi,
-          a.kdkabkota, a.nmkabkota,
-          a.kdprogis, a.nmprogis,
-          SUM(a.pagu) AS pagu,
-          SUM(a.real1) AS real1,
-          SUM(a.real2) AS real2,
-          SUM(a.real3) AS real3,
-          SUM(a.real4) AS real4,
-          SUM(a.real5) AS real5,
-          SUM(a.real6) AS real6,
-          SUM(a.real7) AS real7,
-          SUM(a.real8) AS real8,
-          SUM(a.real9) AS real9,
-          SUM(a.real10) AS real10,
-          SUM(a.real11) AS real11,
-          SUM(a.real12) AS real12,
-          SUM(a.blokir) AS blokir
-        FROM monev${year}.smry_program_strategis_${year} a
-        GROUP BY
-          a.kddept, a.nmdept,
-          a.kdunit, a.nmunit,
-          a.kdsatker, a.nmsatker,
-          a.kddekon, a.nmdekon,
-          a.kdprogram, a.nmprogram,
-          a.kdgiat, a.nmgiat,
-          a.kdoutput, a.nmoutput,
-          a.kdsoutput, a.ursoutput,
-          a.kdkanwil, a.nmkanwil,
-          a.kdkppn, a.nmkppn,
-          a.kdlokasi, a.nmlokasi,
-          a.kdkabkota, a.nmkabkota,
-          a.kdprogis, a.nmprogis
-      ) z
-      LEFT JOIN monev${year}.pagu_output_${year}_new b ON z.kdsatker = b.kdsatker
-        AND z.kdprogram = b.kdprogram
-        AND z.kdgiat = b.kdgiat
-        AND z.kdoutput = b.kdoutput
-        AND z.kdsoutput = b.kdsoutput
-      ORDER BY
-        z.kdprogis,
-        z.kdprogram,
-        z.kdgiat,
-        z.kdoutput,
-        z.kdsoutput
-    `
-      : `
-      SELECT
-        z.*,
-        b.sat,
-        b.vol,
-        b.realfisik1, b.persen1,
-        b.realfisik2, b.persen2,
-        b.realfisik3, b.persen3,
-        b.realfisik4, b.persen4,
-        b.realfisik5, b.persen5,
-        b.realfisik6, b.persen6,
-        b.realfisik7, b.persen7,
-        b.realfisik8, b.persen8,
-        b.realfisik9, b.persen9,
-        b.realfisik10, b.persen10,
-        b.realfisik11, b.persen11,
-        b.realfisik12, b.persen12
-      FROM (
-        SELECT
-          a.kddept, a.nmdept,
-          a.kdunit, a.nmunit,
-          a.kdsatker, a.nmsatker,
-          a.kddekon, a.nmdekon,
-          a.kdprogram, a.nmprogram,
-          a.kdgiat, a.nmgiat,
-          a.kdoutput, a.nmoutput,
-          a.kdsoutput, a.nmsoutput,
-          a.kdkanwil, a.nmkanwil,
-          a.kdkppn, a.nmkppn,
-          a.kdlokasi, a.nmlokasi,
-          a.kdkabkota, a.nmkabkota,
-          a.kdpriopres, a.nmpriopres,
-          SUM(a.pagu) AS pagu,
-          SUM(a.real1) AS real1,
-          SUM(a.real2) AS real2,
-          SUM(a.real3) AS real3,
-          SUM(a.real4) AS real4,
-          SUM(a.real5) AS real5,
-          SUM(a.real6) AS real6,
-          SUM(a.real7) AS real7,
-          SUM(a.real8) AS real8,
-          SUM(a.real9) AS real9,
-          SUM(a.real10) AS real10,
-          SUM(a.real11) AS real11,
-          SUM(a.real12) AS real12,
-          SUM(a.blokir) AS blokir
-        FROM monev${year}.smry_prioritas_presiden_${year} a
-        GROUP BY
-          a.kddept, a.nmdept,
-          a.kdunit, a.nmunit,
-          a.kdsatker, a.nmsatker,
-          a.kddekon, a.nmdekon,
-          a.kdprogram, a.nmprogram,
-          a.kdgiat, a.nmgiat,
-          a.kdoutput, a.nmoutput,
-          a.kdsoutput, a.nmsoutput,
-          a.kdkanwil, a.nmkanwil,
-          a.kdkppn, a.nmkppn,
-          a.kdlokasi, a.nmlokasi,
-          a.kdkabkota, a.nmkabkota,
-          a.kdpriopres, a.nmpriopres
-      ) z
-      LEFT JOIN monev${year}.pagu_output_${year}_new b
-        ON z.kdsatker = b.kdsatker
-        AND z.kdprogram = b.kdprogram
-        AND z.kdgiat = b.kdgiat
-        AND z.kdoutput = b.kdoutput
-        AND z.kdsoutput = b.kdsoutput
-      ORDER BY
-        z.kdpriopres,
-        z.kdprogram,
-        z.kdgiat,
-        z.kdoutput,
-        z.kdsoutput
-    `;
-    const programData = await fetchProgramData(programType as any, year);
+    const programData = await fetchProgramData(programType as any, year, kanwil);
 
     // Cache the result for 12 hours
     await cache.set(cacheKey, programData, { ttl: 12 * 60 * 60 });
