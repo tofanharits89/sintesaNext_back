@@ -154,14 +154,13 @@ router.get(
 router.get(
   "/mbg/petugas-provinsi",
   authenticate,
-  twelveHourCache(),
   getMbgPetugasProvinsi,
 );
-router.get("/mbg/petugas-data", authenticate, twelveHourCache(), getMbgPetugasData);
+router.get("/mbg/petugas-data", authenticate, getMbgPetugasData);
 
 // MBG – SPPG
-router.get("/mbg/sppg-kanwil", authenticate, twelveHourCache(), getMbgSppgKanwil);
-router.get("/mbg/sppg-data", authenticate, twelveHourCache(), getMbgSppgData);
+router.get("/mbg/sppg-kanwil", authenticate, getMbgSppgKanwil);
+router.get("/mbg/sppg-data", authenticate, getMbgSppgData);
 
 // MBG – Unduh Data
 router.get("/mbg/unduh-data", authenticate, getMbgUnduhData);

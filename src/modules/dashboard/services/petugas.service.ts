@@ -13,23 +13,24 @@ export interface PetugasRow {
 // ---------------------------------------------------------------------------
 // Distinct provinsi list (optionally filtered by kanwil)
 // ---------------------------------------------------------------------------
-export async function fetchPetugasProvinsi(kdkanwil?: string): Promise<string[]> {
+export async function fetchPetugasProvinsi(year: string = "2026", kdkanwil?: string): Promise<string[]> {
   const replacements: Record<string, string> = {};
   let sql: string;
 
   if (kdkanwil) {
     sql = `
-      SELECT DISTINCT nmprov
-      FROM data_bgn_2025.a_mbg_petugas_2025
-      WHERE kode_kanwil = :kdkanwil
-      ORDER BY nmprov
+      SELECT DISTINCT prov AS nmprov
+      FROM data_bgn_2025.lokus_mbg_rekap
+      WHERE kdkanwil = :kdkanwil
+      ORDER BY prov
     `;
     replacements.kdkanwil = kdkanwil;
   } else {
     sql = `
-      SELECT DISTINCT nmprov
-      FROM data_bgn_2025.a_mbg_petugas_2025
-      ORDER BY nmprov
+      SELECT DISTINCT prov AS nmprov
+      FROM data_bgn_2025.lokus_mbg_rekap
+      WHERE prov IS NOT NULL
+      ORDER BY prov
     `;
   }
 
@@ -43,21 +44,23 @@ export async function fetchPetugasProvinsi(kdkanwil?: string): Promise<string[]>
 // ---------------------------------------------------------------------------
 // Aggregated data per tipe_petugas for a given province
 // ---------------------------------------------------------------------------
-export async function fetchPetugasData(provinsi: string, kdkanwil?: string): Promise<PetugasRow[]> {
+export async function fetchPetugasData(
+  provinsi: string,
+  year: string = "2026",
+  kdkanwil?: string,
+): Promise<PetugasRow[]> {
   const replacements: Record<string, string> = { provinsi };
-  let whereClause = `WHERE nmprov = :provinsi`;
-
-  if (kdkanwil) {
-    whereClause += ` AND kode_kanwil = :kdkanwil`;
-    replacements.kdkanwil = kdkanwil;
-  }
+  const whereParts: string[] = [];
+  
+  whereParts.push(`nmprov = :provinsi`);
+  whereParts.push(`tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})`);
 
   const sql = `
     SELECT
       tipe_petugas,
       SUM(nilai)::integer AS jumlah
-    FROM data_bgn_2025.a_mbg_petugas_2025
-    ${whereClause}
+    FROM data_bgn_2025.a_mbg_petugas_${year}
+    WHERE ${whereParts.join(" AND ")}
     GROUP BY tipe_petugas
     ORDER BY jumlah DESC
   `;

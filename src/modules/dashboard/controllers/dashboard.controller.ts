@@ -1243,8 +1243,9 @@ export const getOwidKomoditasExport = async (req: Request, res: Response) => {
 
 export const getMbgPetugasProvinsi = async (req: Request, res: Response) => {
   try {
-    const { kdkanwil } = (req as any).query as { kdkanwil?: string };
-    const data = await fetchPetugasProvinsi(kdkanwil);
+    const { kdkanwil, year } = (req as any).query as { kdkanwil?: string; year?: string };
+    const selectedYear = year || "2026";
+    const data = await fetchPetugasProvinsi(selectedYear, kdkanwil);
     return sendSuccess(res, { provinsi: data } as any, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching Petugas provinsi: ${error.message}`);
@@ -1254,14 +1255,16 @@ export const getMbgPetugasProvinsi = async (req: Request, res: Response) => {
 
 export const getMbgPetugasData = async (req: Request, res: Response) => {
   try {
-    const { provinsi, kdkanwil } = (req as any).query as {
+    const { provinsi, kdkanwil, year } = (req as any).query as {
       provinsi?: string;
       kdkanwil?: string;
+      year?: string;
     };
+    const selectedYear = year || "2026";
     if (!provinsi) {
       return sendSuccess(res, { rows: [] } as any, "Success", 200);
     }
-    const rows = await fetchPetugasData(provinsi, kdkanwil);
+    const rows = await fetchPetugasData(provinsi, selectedYear, kdkanwil);
     return sendSuccess(res, { rows } as any, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching Petugas data: ${error.message}`);
@@ -1275,8 +1278,9 @@ export const getMbgPetugasData = async (req: Request, res: Response) => {
 
 export const getMbgSppgKanwil = async (req: Request, res: Response) => {
   try {
-    const { kdkanwil } = (req as any).query as { kdkanwil?: string };
-    const data = await fetchSppgKanwil(kdkanwil);
+    const { kdkanwil, year } = (req as any).query as { kdkanwil?: string; year?: string };
+    const selectedYear = year || "2026";
+    const data = await fetchSppgKanwil(selectedYear, kdkanwil);
     return sendSuccess(res, { kanwil: data } as any, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching SPPG kanwil: ${error.message}`);
@@ -1286,17 +1290,19 @@ export const getMbgSppgKanwil = async (req: Request, res: Response) => {
 
 export const getMbgSppgData = async (req: Request, res: Response) => {
   try {
-    const { kanwil, kdkanwil } = (req as any).query as {
+    const { kanwil, kdkanwil, year } = (req as any).query as {
       kanwil?: string;
       kdkanwil?: string;
+      year?: string;
     };
+    const selectedYear = year || "2026";
     const kanwilList = kanwil
       ? kanwil
           .split(",")
           .map((k) => k.trim())
           .filter(Boolean)
       : [];
-    const rows = await fetchSppgData(kanwilList, kdkanwil);
+    const rows = await fetchSppgData(kanwilList, selectedYear, kdkanwil);
     return sendSuccess(res, { rows } as any, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching SPPG data: ${error.message}`);
