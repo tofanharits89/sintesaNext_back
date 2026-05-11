@@ -45,8 +45,22 @@ export const postInquiryQuery = async (req: Request, res: Response) => {
     (req as any).headers["x-compression-level"] = "3";
 
     if (format === "excel") {
-      const result = await inquiryExecutionService.executeQueryExcel(encryptedQuery, user, limit);
-      return res.status(200).json(result);
+      const excelBuffer = await inquiryExecutionService.executeQueryExcel(encryptedQuery, user, limit);
+
+      // XLSX is already ZIP-compressed internally — disable HTTP compression
+      res.setHeader("x-no-compression", "1");
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="inquiry_data_${Date.now()}.xlsx"`,
+      );
+      res.setHeader("Content-Length", excelBuffer.length.toString());
+      res.setHeader("Cache-Control", "no-cache");
+
+      return res.status(200).send(excelBuffer);
     }
 
     // Default: JSON with pagination

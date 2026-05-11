@@ -121,9 +121,9 @@ export class InquiryExecutionService {
   }
 
   /**
-   * Execute query and return data for Excel
+   * Execute query and return Excel buffer (.xlsx)
    */
-  async executeQueryExcel(encryptedQuery: string, user: any, limit?: number): Promise<any> {
+  async executeQueryExcel(encryptedQuery: string, user: any, limit?: number): Promise<Buffer> {
     // Decrypt
     let rawSql = this.encryptionService.decrypt(encryptedQuery);
 
@@ -144,10 +144,12 @@ export class InquiryExecutionService {
 
     // Execute with cap
     const hasLimit = this.validationService.hasLimitClause.bind(this.validationService);
-    const result = await this.paginationService.runWithCap(rawSql, hasLimit, limit);
+    const { data, columns } = await this.paginationService.runWithCap(rawSql, hasLimit, limit);
 
-    return { success: true, ...result, format: "excel" };
+    // Build Excel buffer server-side
+    return this.exportService.toExcelBuffer(data, columns);
   }
+
 
   /**
    * Preview converted query without execution
