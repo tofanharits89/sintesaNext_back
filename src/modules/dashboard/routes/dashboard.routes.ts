@@ -8,6 +8,7 @@ import {
   getPenerimaByRegency,
   getMbgPenerimaRankings,
   getMbgProvRankings,
+  getMbgRegencyRankings,
   getMbgRealisasiBgn,
   getMbgSebaranPenerima,
   getMbgEfektivitasProgram,
@@ -62,6 +63,7 @@ router.get(
   getMbgPenerimaRankings,
 );
 router.get("/mbg/province-rankings", authenticate, twelveHourCache(), getMbgProvRankings);
+router.get("/mbg/regency-rankings", authenticate, twelveHourCache(), getMbgRegencyRankings);
 router.get("/mbg/realisasi-bgn", authenticate, twelveHourCache(), getMbgRealisasiBgn);
 router.get(
   "/mbg/sebaran-penerima",

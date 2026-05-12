@@ -216,3 +216,104 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
 
   return { penerima, sppg, petugas, supplier, kelompok, mitra };
 }
+
+/**
+ * Returns per-regency rankings for all indicators within a specific province.
+ */
+export async function fetchRegencyRankings(
+  provName: string,
+  year: string = "2026",
+): Promise<MbgProvRankingsResult> {
+  const provFilter = "UPPER(TRIM(nmprov)) = UPPER(TRIM(:provName))";
+
+  // 1. Penerima
+  const penerimaQuery = `
+    WITH latest AS (
+      SELECT MAX(tgtarik) AS max_tgtarik
+      FROM data_bgn_2025.a_mbg_penerima_${year}
+    )
+    SELECT
+      nmkabkota AS name,
+      COALESCE(SUM(nilai), 0)::numeric AS total_val
+    FROM data_bgn_2025.a_mbg_penerima_${year}
+    WHERE ${provFilter}
+      AND tgtarik = (SELECT max_tgtarik FROM latest)
+    GROUP BY nmkabkota
+    ORDER BY total_val DESC
+  `;
+
+  // 2. SPPG + Petugas
+  const sppgPetugasQuery = `
+    WITH latest_sppg AS (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year}),
+         latest_petugas AS (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})
+    SELECT
+      nmkabkota AS name,
+      SUM(CASE WHEN type = 'sppg'    THEN nilai ELSE 0 END) AS sppg_val,
+      SUM(CASE WHEN type = 'petugas' THEN nilai ELSE 0 END) AS petugas_val
+    FROM (
+      SELECT 'sppg'    AS type, nmkabkota, nilai FROM data_bgn_2025.a_mbg_sppg_${year}    WHERE ${provFilter} AND tgtarik = (SELECT * FROM latest_sppg)
+      UNION ALL
+      SELECT 'petugas' AS type, nmkabkota, nilai FROM data_bgn_2025.a_mbg_petugas_${year} WHERE ${provFilter} AND tgtarik = (SELECT * FROM latest_petugas)
+    ) combined
+    GROUP BY nmkabkota
+  `;
+
+  // 3. Supplier, Kelompok, Mitra
+  const makeSimpleQuery = (table: string) => `
+    WITH latest AS (
+      SELECT MAX(tgtarik) AS max_tgtarik
+      FROM data_bgn_2025.${table}_${year}
+    )
+    SELECT nmkabkota AS name, COALESCE(SUM(nilai), 0)::numeric AS total_val
+    FROM data_bgn_2025.${table}_${year}
+    WHERE ${provFilter}
+      AND tgtarik = (SELECT max_tgtarik FROM latest)
+    GROUP BY nmkabkota
+    ORDER BY total_val DESC
+  `;
+
+  const [penerimaRows, sppgRows, supplierRows, kelompokRows, mitraRows] = await Promise.all([
+    sequelizeMonev.query(penerimaQuery, {
+      type: QueryTypes.SELECT,
+      replacements: { provName },
+    }) as Promise<any[]>,
+    sequelizeMonev.query(sppgPetugasQuery, {
+      type: QueryTypes.SELECT,
+      replacements: { provName },
+    }) as Promise<any[]>,
+    sequelizeMonev.query(makeSimpleQuery("a_mbg_supplier"), {
+      type: QueryTypes.SELECT,
+      replacements: { provName },
+    }) as Promise<any[]>,
+    sequelizeMonev.query(makeSimpleQuery("a_mbg_kelompok"), {
+      type: QueryTypes.SELECT,
+      replacements: { provName },
+    }) as Promise<any[]>,
+    sequelizeMonev.query(makeSimpleQuery("a_mbg_mitra"), {
+      type: QueryTypes.SELECT,
+      replacements: { provName },
+    }) as Promise<any[]>,
+  ]);
+
+  const pct = (v: number, t: number) => (t > 0 ? parseFloat(((v / t) * 100).toFixed(2)) : 0);
+
+  const buildRanking = (rows: any[], valKey: string): MbgRankedItem[] => {
+    const total = rows.reduce((s, r) => s + toNumber(r[valKey]), 0);
+    return rows
+      .map((r) => ({
+        name: String(r.name ?? ""),
+        value: toNumber(r[valKey]),
+        percentage: pct(toNumber(r[valKey]), total),
+      }))
+      .sort((a, b) => b.value - a.value);
+  };
+
+  return {
+    penerima: buildRanking(penerimaRows, "total_val"),
+    sppg: buildRanking(sppgRows, "sppg_val"),
+    petugas: buildRanking(sppgRows, "petugas_val"),
+    supplier: buildRanking(supplierRows, "total_val"),
+    kelompok: buildRanking(kelompokRows, "total_val"),
+    mitra: buildRanking(mitraRows, "total_val"),
+  };
+}

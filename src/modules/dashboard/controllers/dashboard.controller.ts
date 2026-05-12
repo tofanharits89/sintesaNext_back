@@ -30,6 +30,7 @@ import {
 import {
   fetchMbgPenerimaRankings,
   fetchProvRankings,
+  fetchRegencyRankings,
 } from "../services/mbgPenerimaRankings.service.js";
 import { fetchRealisasiBgn } from "../services/mbgRealisasiBgn.service.js";
 import { fetchSebaranPenerima } from "../services/mbgSebaranPenerima.service.js";
@@ -251,6 +252,27 @@ export const getMbgProvRankings = async (req: Request, res: Response) => {
     return sendSuccess(res, data, "Success", 200);
   } catch (error: any) {
     logger.error(`Error fetching MBG province rankings: ${error.message}`);
+    return sendServerError(res, "Database error");
+  }
+};
+
+/**
+ * Get per-regency rankings for a given province (penerima, sppg, petugas, supplier, kelompok, mitra).
+ */
+export const getMbgRegencyRankings = async (req: Request, res: Response) => {
+  try {
+    const { prov, year } = (req as any).query as { prov?: string; year?: string };
+    const selectedYear = year || "2026";
+    if (!prov || typeof prov !== "string" || !prov.trim()) {
+      return res.status(400).json({ success: false, message: "Parameter prov wajib diisi" });
+    }
+    logger.info(
+      `Fetching MBG regency rankings prov=${prov.trim()}, year=${selectedYear} for user ${(req as any).user.id}`,
+    );
+    const data = await fetchRegencyRankings(prov.trim(), selectedYear);
+    return sendSuccess(res, data, "Success", 200);
+  } catch (error: any) {
+    logger.error(`Error fetching MBG regency rankings: ${error.message}`);
     return sendServerError(res, "Database error");
   }
 };
