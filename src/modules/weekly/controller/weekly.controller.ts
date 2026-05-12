@@ -240,3 +240,75 @@ export const getProgresMbg = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * GET /weekly/spasial-mbg?tglAwal=YYYY-MM-DD&tglAkhir=YYYY-MM-DD
+ * Realisasi MBG per Provinsi (Progres Spasial)
+ */
+export const getSpasialMbg = async (req: Request, res: Response) => {
+  const { tglAwal, tglAkhir } = req.query as Record<string, string | undefined>;
+  if (tglAwal && !DATE_REGEX.test(tglAwal)) {
+    return res.status(400).json({ success: false, message: "Format tglAwal harus YYYY-MM-DD" });
+  }
+  if (tglAkhir && !DATE_REGEX.test(tglAkhir)) {
+    return res.status(400).json({ success: false, message: "Format tglAkhir harus YYYY-MM-DD" });
+  }
+
+  try {
+    const { fetchSpasialMbg } = await import("../services/weekly.services.js");
+    const data = await fetchSpasialMbg({ tglAwal, tglAkhir });
+    logger.info(`[Weekly Spasial MBG] OK - ${data.length} rows, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Weekly Spasial MBG] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/spasial-mbg/pie-penerima
+ * Donut chart: Jumlah Penerima vs Potensi Penerima
+ */
+export const getSpasialMbgPiePenerima = async (req: Request, res: Response) => {
+  try {
+    const { fetchSpasialMbgPiePenerima } = await import("../services/weekly.services.js");
+    const data = await fetchSpasialMbgPiePenerima();
+    logger.info(`[Spasial MBG Pie Penerima] OK, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Spasial MBG Pie Penerima] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/spasial-mbg/pie-sppg
+ * Donut chart: Jumlah SPPG vs Rencana SPPG
+ */
+export const getSpasialMbgPieSppg = async (req: Request, res: Response) => {
+  try {
+    const { fetchSpasialMbgPieSppg } = await import("../services/weekly.services.js");
+    const data = await fetchSpasialMbgPieSppg();
+    logger.info(`[Spasial MBG Pie SPPG] OK, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Spasial MBG Pie SPPG] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+
+/**
+ * GET /weekly/spasial-mbg/bar-top10
+ * Bar chart: Top-10 Provinsi berdasarkan Jumlah Penerima
+ */
+export const getSpasialMbgBarTop10 = async (req: Request, res: Response) => {
+  try {
+    const { fetchSpasialMbgBarTop10 } = await import("../services/weekly.services.js");
+    const data = await fetchSpasialMbgBarTop10();
+    logger.info(`[Spasial MBG Bar Top10] OK - ${data.length} rows, user=${(req as any).user?.id}`);
+    return sendSuccess(res, data as any, "Success", 200);
+  } catch (err: any) {
+    logger.error(`[Spasial MBG Bar Top10] Error: ${err.message}`);
+    return sendServerError(res, err.message);
+  }
+};
+

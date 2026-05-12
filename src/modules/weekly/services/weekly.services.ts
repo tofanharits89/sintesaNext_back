@@ -177,23 +177,23 @@ export async function fetchBelanjaNegaraData(
   for (const row of results) {
     if (!row.kategori) continue;
     aggregate(bn, row);
-    
+
     if (row.kategori === 'KL' || row.kategori === 'NON_KL') {
       aggregate(pp, row);
     }
-    
+
     if (row.kategori === 'KL') {
       aggregate(kl, row);
       if (!kl_jenbel[row.jenbel]) kl_jenbel[row.jenbel] = createRow(`3_KL_${row.jenbel}`, getKlLabel(row.jenbel));
       aggregate(kl_jenbel[row.jenbel], row);
     }
-    
+
     if (row.kategori === 'NON_KL') {
       aggregate(nkl, row);
       if (!nkl_jenbel[row.jenbel]) nkl_jenbel[row.jenbel] = createRow(`4_NKL_${row.jenbel}`, getNklLabel(row.jenbel));
       aggregate(nkl_jenbel[row.jenbel], row);
     }
-    
+
     if (row.kategori === 'TKD') {
       aggregate(tkd, row);
       if (!tkd_jenbel[row.jenbel]) tkd_jenbel[row.jenbel] = createRow(`5_TKD_${row.jenbel}`, getTkdLabel(row.jenbel));
@@ -255,6 +255,7 @@ export async function fetchPengeluaranPieChart(tglAkhir?: string): Promise<PieCh
         SUM("RUPIAH") AS total_realisasi
       FROM monev2026.pa_realisasi_2026
       WHERE LEFT("KDAKUN", 2) IN ('51', '52', '53', '57')
+        AND "KDDEPT" != '999'
         ${tglAkhir ? 'AND "TGSP2D" <= :tglAkhir' : ""}
       GROUP BY
         CASE
@@ -301,6 +302,7 @@ export async function fetchPengeluaranBkpkTabel(
       SELECT LEFT(kdakun, 4) AS akun_4, SUM(pagu_apbn) AS total_apbn
       FROM monev2026.pagu_real_detail_harian_dipa_apbn_2026
       WHERE kdakun LIKE '5%'
+        AND kddept != '999'
       GROUP BY LEFT(kdakun, 4)
     ),
     real_4digit AS (
@@ -309,7 +311,8 @@ export async function fetchPengeluaranBkpkTabel(
         SUM(CASE WHEN "TGSP2D" >= :tglAwal AND "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_25_29,
         SUM(CASE WHEN "TGSP2D" <= :tglAkhir THEN "RUPIAH" ELSE 0 END) AS real_sd_29
       FROM monev2026.pa_realisasi_2026
-      WHERE "KDAKUN" LIKE '5%' AND "TGSP2D" <= :tglAkhir
+      WHERE "KDAKUN" LIKE '5%'
+        AND "KDDEPT" != '999'
       GROUP BY LEFT("KDAKUN", 4)
     ),
     master_akun AS (
@@ -357,12 +360,12 @@ export async function fetchPengeluaranBkpkTabel(
       FROM ranked_akun
     )
     SELECT
-      no_baris        AS "No",
-      uraian          AS "Akun Belanja (BKPK)",
-      ROUND((apbn      / 1000000000000.0), 1) AS "APBN 2026",
-      ROUND((real_25_29 / 1000000000000.0), 1) AS "real_weekly",
-      ROUND((real_sd_29 / 1000000000000.0), 1) AS "real_sd_curr",
-      COALESCE(ROUND((real_sd_29 / NULLIF(apbn, 0)) * 100, 1), 0) AS "% thd APBN"
+      no_baris                                                          AS "No",
+      uraian                                                            AS "Akun Belanja (BKPK)",
+      ROUND((apbn       / 1000000000000.0), 1)                         AS "APBN 2026",
+      ROUND((real_25_29 / 1000000000000.0), 1)                         AS "Realisasi 25 - 29 Apr 2026",
+      ROUND((real_sd_29 / 1000000000000.0), 1)                         AS "Realisasi s.d. 29 Apr 2026",
+      COALESCE(ROUND((real_sd_29 / NULLIF(apbn, 0)) * 100, 1), 0)      AS "% thd APBN"
     FROM rekap_hierarki
     ORDER BY id_sort ASC;
   `;
@@ -621,7 +624,7 @@ export async function fetchRealisasiKl(params: {
             COALESCE(d.nmdept, 'Kementerian/Lembaga Lainnya') AS nmdept,
             g.apbn_26, g.dipa_26, g.r26_sd24, g.r26_25_29, g.r26_sd29,
             g.pagu_25, g.r25_yoy,
-            ROW_NUMBER() OVER (ORDER BY g.apbn_26 DESC) AS ranking
+            ROW_NUMBER() OVER (ORDER BY g.dipa_26 DESC) AS ranking
         FROM gabungan_dasar g
         LEFT JOIN dbref.t_dept_2026 d ON g.kddept = d.kddept
     ),
@@ -1252,4 +1255,174 @@ ORDER BY id_sort ASC;
 
   return { tabel1, tabel2, tabel3, tabel4 };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Progres Spasial MBG — per Provinsi
+// GET /weekly/spasial-mbg?tglAwal=YYYY-MM-DD&tglAkhir=YYYY-MM-DD
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SpasialMbgRow {
+  PROVINSI: string;
+  "SPPG *": number;
+  "PENERIMA (JUTA)*": number;
+  "TENAGA KERJA (RIBU)*": number;
+  "REALISASI (MILIAR)**": number;
+}
+
+export async function fetchSpasialMbg(params: {
+  tglAwal?: string;
+  tglAkhir?: string;
+}): Promise<SpasialMbgRow[]> {
+  const {
+    tglAwal  = "2026-01-01",
+    tglAkhir = new Date().toISOString().slice(0, 10),
+  } = params;
+
+  const sql = `
+    WITH realisasi_prov AS (
+      SELECT
+        TRIM(ref.kdprov)   AS kdprov,
+        SUM(r.nilai)       AS total_realisasi
+      FROM data_bgn_2025.realisasi_mbg_detail_2026 r
+      JOIN bot.ref_sppg ref ON TRIM(r.norekening) = TRIM(ref.norekening)
+      WHERE r.tglsp2d >= :tglAwal
+        AND r.tglsp2d <= :tglAkhir
+      GROUP BY TRIM(ref.kdprov)
+    )
+    SELECT
+      UPPER(s.wilnama)                                                    AS "PROVINSI",
+      COALESCE(s.jumlahsppg, 0)                                          AS "SPPG *",
+      COALESCE(ROUND((s.jumlahpenerima / 1000000.0), 2), 0)              AS "PENERIMA (JUTA)*",
+      COALESCE(ROUND((s.jumlahpetugas  / 1000.0),    2), 0)              AS "TENAGA KERJA (RIBU)*",
+      COALESCE(ROUND((rp.total_realisasi / 1000000000.0), 2), 0)         AS "REALISASI (MILIAR)**"
+    FROM data_bgn_2025.data_summary_prov s
+    LEFT JOIN realisasi_prov rp ON TRIM(s.wilkode) = rp.kdprov
+    WHERE s.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.data_summary_prov)
+    ORDER BY s.wilnama ASC;
+  `;
+
+  const data = await sequelizeMonev.query<SpasialMbgRow>(sql, {
+    replacements: { tglAwal, tglAkhir },
+    type: QueryTypes.SELECT,
+  });
+
+  // Compute totals row
+  const total: SpasialMbgRow = {
+    PROVINSI: "TOTAL",
+    "SPPG *":               data.reduce((s, r) => s + Number(r["SPPG *"])                , 0),
+    "PENERIMA (JUTA)*":     Math.round(data.reduce((s, r) => s + Number(r["PENERIMA (JUTA)*"])    , 0) * 100) / 100,
+    "TENAGA KERJA (RIBU)*": Math.round(data.reduce((s, r) => s + Number(r["TENAGA KERJA (RIBU)*"]) , 0) * 100) / 100,
+    "REALISASI (MILIAR)**": Math.round(data.reduce((s, r) => s + Number(r["REALISASI (MILIAR)**"]) , 0) * 100) / 100,
+  };
+
+  return [...data, total];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Spasial MBG — Pie Chart Penerima
+// GET /weekly/spasial-mbg/pie-penerima
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SpasialPiePenerimaRow {
+  "Nilai Slice Biru (Aktual)": number;
+  "Nilai Slice Kuning (Sisa Target)": number;
+  "Legend Aktual": string;
+  "Legend Potensi": string;
+  "Teks Tengah Donut": string;
+}
+
+export async function fetchSpasialMbgPiePenerima(): Promise<SpasialPiePenerimaRow[]> {
+  const sql = `
+    WITH target_data AS (
+      SELECT SUM(CAST(NULLIF(TRIM(total), '') AS NUMERIC)) AS potensi_penerima
+      FROM data_bgn_2025.target_penerima
+    ),
+    actual_data AS (
+      SELECT SUM(nilai) AS jumlah_penerima
+      FROM data_bgn_2025.a_mbg_penerima_2026
+      WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_2026)
+    )
+    SELECT
+      COALESCE(a.jumlah_penerima, 0)                                      AS "Nilai Slice Biru (Aktual)",
+      COALESCE(t.potensi_penerima - a.jumlah_penerima, 0)                 AS "Nilai Slice Kuning (Sisa Target)",
+      CONCAT('Jumlah Penerima sebesar ', ROUND((a.jumlah_penerima / 1000000.0), 2), ' Juta') AS "Legend Aktual",
+      CONCAT('Potensi Penerima sebesar ', ROUND((t.potensi_penerima / 1000000.0), 2), ' Juta') AS "Legend Potensi",
+      CONCAT(
+        REPLACE(
+          CAST(ROUND((a.jumlah_penerima / NULLIF(t.potensi_penerima, 0)) * 100, 2) AS VARCHAR),
+          '.', ','
+        ),
+        '%'
+      ) AS "Teks Tengah Donut"
+    FROM actual_data a
+    CROSS JOIN target_data t;
+  `;
+  return sequelizeMonev.query<SpasialPiePenerimaRow>(sql, { type: QueryTypes.SELECT });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Spasial MBG — Pie Chart SPPG
+// GET /weekly/spasial-mbg/pie-sppg
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SpasialPieSppgRow {
+  "Nilai Slice Hijau (Aktual)": number;
+  "Nilai Slice Merah (Sisa Target)": number;
+  "Legend Aktual": string;
+  "Legend Rencana": string;
+  "Teks Tengah Donut": string;
+}
+
+export async function fetchSpasialMbgPieSppg(): Promise<SpasialPieSppgRow[]> {
+  const sql = `
+    WITH target_data AS (
+      SELECT 30000.0 AS rencana_sppg
+    ),
+    actual_data AS (
+      SELECT COALESCE(SUM(nilai), 0) AS jumlah_sppg
+      FROM data_bgn_2025.a_mbg_sppg_2026
+      WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_2026)
+    )
+    SELECT
+      a.jumlah_sppg                                                         AS "Nilai Slice Hijau (Aktual)",
+      GREATEST(0, t.rencana_sppg - a.jumlah_sppg)                          AS "Nilai Slice Merah (Sisa Target)",
+      CONCAT('Jumlah SPPG sebanyak ', REPLACE(TO_CHAR(a.jumlah_sppg, 'FM999,999,999'), ',', '.'))    AS "Legend Aktual",
+      CONCAT('Rencana SPPG sebanyak ', REPLACE(TO_CHAR(t.rencana_sppg, 'FM999,999,999'), ',', '.')) AS "Legend Rencana",
+      CONCAT(
+        REPLACE(
+          CAST(ROUND((a.jumlah_sppg / NULLIF(t.rencana_sppg, 0)) * 100, 2) AS VARCHAR),
+          '.', ','
+        ),
+        '%'
+      ) AS "Teks Tengah Donut"
+    FROM actual_data a
+    CROSS JOIN target_data t;
+  `;
+  return sequelizeMonev.query<SpasialPieSppgRow>(sql, { type: QueryTypes.SELECT });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Spasial MBG — Bar Chart Top-10 Penerima per Provinsi
+// GET /weekly/spasial-mbg/bar-top10
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SpasialBarTop10Row {
+  Wilayah: string;
+  "Jumlah Penerima": number;
+}
+
+export async function fetchSpasialMbgBarTop10(): Promise<SpasialBarTop10Row[]> {
+  const sql = `
+    SELECT
+      UPPER(TRIM(wilnama))                                                  AS "Wilayah",
+      COALESCE(ROUND((jumlahpenerima / 1000000.0), 2), 0)                  AS "Jumlah Penerima"
+    FROM data_bgn_2025.data_summary_prov
+    WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.data_summary_prov)
+    ORDER BY jumlahpenerima DESC
+    LIMIT 10;
+  `;
+  return sequelizeMonev.query<SpasialBarTop10Row>(sql, { type: QueryTypes.SELECT });
+}
+
+
 

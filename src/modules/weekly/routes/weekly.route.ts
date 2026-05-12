@@ -9,7 +9,11 @@ import {
   getRealisasiKl,
   getResumeTkdHeader,
   getResumeTkdBody,
-  getProgresMbg
+  getProgresMbg,
+  getSpasialMbg,
+  getSpasialMbgPiePenerima,
+  getSpasialMbgPieSppg,
+  getSpasialMbgBarTop10,
 } from "../controller/weekly.controller.js";
 
 const router = express.Router();
@@ -39,6 +43,18 @@ router.get("/resume-tkd/header", authenticate, getResumeTkdHeader);
 router.get("/resume-tkd/body", authenticate, getResumeTkdBody);
 // GET /weekly/progres-mbg
 router.get("/progres-mbg", authenticate, getProgresMbg);
+
+// GET /weekly/spasial-mbg?tglAwal=YYYY-MM-DD&tglAkhir=YYYY-MM-DD
+router.get("/spasial-mbg", authenticate, getSpasialMbg);
+
+// GET /weekly/spasial-mbg/pie-penerima
+router.get("/spasial-mbg/pie-penerima", authenticate, getSpasialMbgPiePenerima);
+
+// GET /weekly/spasial-mbg/pie-sppg
+router.get("/spasial-mbg/pie-sppg", authenticate, getSpasialMbgPieSppg);
+
+// GET /weekly/spasial-mbg/bar-top10
+router.get("/spasial-mbg/bar-top10", authenticate, getSpasialMbgBarTop10);
 
 export default router;
 
