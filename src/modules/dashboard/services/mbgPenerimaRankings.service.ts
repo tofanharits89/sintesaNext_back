@@ -12,6 +12,9 @@ export type MbgProvRankingsResult = {
   penerima: MbgRankedItem[];
   sppg: MbgRankedItem[];
   petugas: MbgRankedItem[];
+  supplier: MbgRankedItem[];
+  kelompok: MbgRankedItem[];
+  mitra: MbgRankedItem[];
 };
 
 export type MbgRankedItem = {
@@ -80,25 +83,18 @@ export async function fetchMbgPenerimaRankings(
 }
 
 /**
- * Returns per-province rankings for penerima, sppg, and petugas.
- * Penerima uses a dedicated query that joins target_penerima via kdprov.
+ * Returns per-province rankings for penerima, sppg, petugas, supplier, kelompok, mitra.
+ * All queries are driven from the raw data tables (not reference tables) so every province
+ * that appears on the map also appears in the rankings.
  */
 export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvRankingsResult> {
-  // ── 1. Penerima: realisasi + target joined via kdprov ─────────────────────
+  // ── 1. Penerima: realisasi + optional target joined via kdprov ────────────
+  // Driven from the raw penerima table so no province is dropped.
+  // target_penerima is joined optionally (LEFT JOIN from realisasi side).
   const penerimaQuery = `
     WITH latest AS (
       SELECT MAX(tgtarik) AS max_tgtarik
       FROM data_bgn_2025.a_mbg_penerima_${year}
-    ),
-    target_data AS (
-      SELECT
-        kdprov,
-        prov AS nama_provinsi,
-        COALESCE(
-          NULLIF(REGEXP_REPLACE(TRIM(total), '[^0-9]', '', 'g'), '')::numeric,
-          0
-        ) AS target_penerima
-      FROM data_bgn_2025.target_penerima
     ),
     realisasi_data AS (
       SELECT
@@ -108,19 +104,27 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
       FROM data_bgn_2025.a_mbg_penerima_${year}
       WHERE tgtarik = (SELECT max_tgtarik FROM latest)
       GROUP BY kdprov, nmprov
+    ),
+    target_data AS (
+      SELECT
+        kdprov,
+        COALESCE(
+          NULLIF(REGEXP_REPLACE(TRIM(total), '[^0-9]', '', 'g'), '')::numeric,
+          0
+        ) AS target_penerima
+      FROM data_bgn_2025.target_penerima
     )
     SELECT
-      t.kdprov,
-      COALESCE(r.nmprov, t.nama_provinsi) AS nama_provinsi,
-      t.target_penerima,
-      COALESCE(r.realisasi_penerima, 0) AS realisasi_penerima,
+      r.nmprov AS nama_provinsi,
+      r.realisasi_penerima,
+      COALESCE(t.target_penerima, 0) AS target_penerima,
       ROUND(
-        (COALESCE(r.realisasi_penerima, 0) / NULLIF(t.target_penerima, 0)) * 100,
+        (r.realisasi_penerima / NULLIF(COALESCE(t.target_penerima, 0), 0)) * 100,
         2
       ) AS persen_capaian_target
-    FROM target_data t
-    LEFT JOIN realisasi_data r ON t.kdprov::text = r.kdprov::text
-    ORDER BY realisasi_penerima DESC, t.kdprov ASC
+    FROM realisasi_data r
+    LEFT JOIN target_data t ON r.kdprov::text = t.kdprov::text
+    ORDER BY r.realisasi_penerima DESC
   `;
 
   // ── 2. SPPG + Petugas: from UNION query ──────────────────────────────────
@@ -137,9 +141,21 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
     GROUP BY nmprov
   `;
 
-  const [penerimaRows, sppgRows] = await Promise.all([
+  // ── 3. Supplier, Kelompok, Mitra: simple per-province aggregates ──────────
+  const makeSimpleQuery = (table: string) => `
+    SELECT nmprov AS name, COALESCE(SUM(nilai), 0)::numeric AS total_val
+    FROM data_bgn_2025.${table}_${year}
+    WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.${table}_${year})
+    GROUP BY nmprov
+    ORDER BY total_val DESC
+  `;
+
+  const [penerimaRows, sppgRows, supplierRows, kelompokRows, mitraRows] = await Promise.all([
     sequelizeMonev.query(penerimaQuery, { type: QueryTypes.SELECT }) as Promise<any[]>,
     sequelizeMonev.query(sppgPetugasQuery, { type: QueryTypes.SELECT }) as Promise<any[]>,
+    sequelizeMonev.query(makeSimpleQuery("a_mbg_supplier"), { type: QueryTypes.SELECT }) as Promise<any[]>,
+    sequelizeMonev.query(makeSimpleQuery("a_mbg_kelompok"), { type: QueryTypes.SELECT }) as Promise<any[]>,
+    sequelizeMonev.query(makeSimpleQuery("a_mbg_mitra"), { type: QueryTypes.SELECT }) as Promise<any[]>,
   ]);
 
   const pct = (v: number, t: number) => (t > 0 ? parseFloat(((v / t) * 100).toFixed(2)) : 0);
@@ -164,7 +180,7 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
     `[fetchProvRankings] penerima rows=${penerimaRows.length}, sample=${JSON.stringify(penerima.slice(0, 2))}`,
   );
 
-  // ── SPPG items ────────────────────────────────────────────────────────────
+  // ── SPPG + Petugas items ──────────────────────────────────────────────────
   const totalSppg = sppgRows.reduce((s, r) => s + toNumber(r.sppg_val), 0);
   const totalPetugas = sppgRows.reduce((s, r) => s + toNumber(r.petugas_val), 0);
 
@@ -184,5 +200,19 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
       percentage: pct(toNumber(r.petugas_val), totalPetugas),
     }));
 
-  return { penerima, sppg, petugas };
+  // ── Supplier, Kelompok, Mitra items ──────────────────────────────────────
+  const buildSimpleRanking = (rows: any[]): MbgRankedItem[] => {
+    const total = rows.reduce((s, r) => s + toNumber(r.total_val), 0);
+    return rows.map((r) => ({
+      name: String(r.name ?? ""),
+      value: toNumber(r.total_val),
+      percentage: pct(toNumber(r.total_val), total),
+    }));
+  };
+
+  const supplier = buildSimpleRanking(supplierRows);
+  const kelompok = buildSimpleRanking(kelompokRows);
+  const mitra = buildSimpleRanking(mitraRows);
+
+  return { penerima, sppg, petugas, supplier, kelompok, mitra };
 }
