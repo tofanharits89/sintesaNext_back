@@ -36,14 +36,13 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
 
   const buildCategoricalQuery = (table: string, categoryCol: string) => `
     SELECT 
-      UPPER(TRIM(ref.name)) AS name, 
+      UPPER(TRIM(COALESCE(ref.name, main.nmprov))) AS name, 
       main.${categoryCol} AS category, 
       COALESCE(SUM(main.nilai), 0)::numeric AS val
     FROM data_bgn_2025.${table}_${year} main
-    JOIN (
+    LEFT JOIN (
       SELECT DISTINCT nmprov AS name, wilkode 
       FROM data_bgn_2025.a_mbg_penerima_${year}
-      WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})
     ) ref ON main.nmprov = ref.wilkode
     WHERE main.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.${table}_${year})
     GROUP BY 1, 2
@@ -148,15 +147,14 @@ export async function fetchRegencyRankings(
 
   const buildCategoricalQuery = (table: string, categoryCol: string) => `
     SELECT 
-      UPPER(TRIM(ref.name)) AS name, 
+      UPPER(TRIM(COALESCE(ref.name, main.nmkabkota))) AS name, 
       main.${categoryCol} AS category, 
       COALESCE(SUM(main.nilai), 0)::numeric AS val
     FROM data_bgn_2025.${table}_${year} main
-    JOIN (
+    LEFT JOIN (
       SELECT DISTINCT nmkabkota AS name, wilkode 
       FROM data_bgn_2025.a_mbg_penerima_${year}
       WHERE ${provFilter}
-        AND tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})
     ) ref ON main.nmkabkota = ref.wilkode
     WHERE main.${provFilter}
       AND main.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.${table}_${year})
