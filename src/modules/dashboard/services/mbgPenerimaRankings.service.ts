@@ -22,12 +22,7 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
     )
     SELECT
       nmprov AS nama_provinsi,
-      COALESCE(SUM(nilai), 0)::numeric AS realisasi_penerima,
-      COALESCE(SUM(target), 0)::numeric AS target_penerima,
-      CASE 
-        WHEN SUM(target) > 0 THEN ROUND((SUM(nilai) / SUM(target)) * 100, 2)
-        ELSE 0 
-      END AS persen_capaian_target
+      COALESCE(SUM(nilai), 0)::numeric AS realisasi_penerima
     FROM data_bgn_2025.a_mbg_penerima_${year}
     WHERE tgtarik = (SELECT max_tgtarik FROM latest)
     GROUP BY nmprov
@@ -98,14 +93,12 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
   const totalRealisasiPenerima = penerimaRows.reduce((s, x) => s + toNumber(x.realisasi_penerima), 0);
   const penerima: MbgRankedItem[] = penerimaRows.map((r) => {
     const val = toNumber(r.realisasi_penerima);
-    const target = toNumber(r.target_penerima);
-    const attainment = toNumber(r.persen_capaian_target);
     return {
       name: String(r.nama_provinsi ?? ""),
       value: val,
-      target: target > 0 ? target : null,
+      target: null,
       percentage: pct(val, totalRealisasiPenerima),
-      attainment: target > 0 ? attainment : null,
+      attainment: null,
     };
   });
 
