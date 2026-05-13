@@ -4,8 +4,10 @@ import { QueryTypes } from "sequelize";
 
 export type ProgramType = "prioritas" | "strategis";
 
-export async function fetchProgramData(programType: ProgramType, year: string) {
+export async function fetchProgramData(programType: ProgramType, year: string, kanwil?: string) {
   const isStrategis = programType === "strategis";
+
+  const whereClause = kanwil && kanwil !== "semua" ? "WHERE a.kdkanwil = :kanwil" : "";
 
   const query = isStrategis
     ? `
@@ -55,6 +57,7 @@ export async function fetchProgramData(programType: ProgramType, year: string) {
           SUM(a.real12) AS real12,
           SUM(a.blokir) AS blokir
         FROM monev${year}.smry_program_strategis_${year} a
+        ${whereClause}
         GROUP BY
           a.kddept, a.nmdept,
           a.kdunit, a.nmunit,
@@ -129,6 +132,7 @@ export async function fetchProgramData(programType: ProgramType, year: string) {
           SUM(a.real12) AS real12,
           SUM(a.blokir) AS blokir
         FROM monev${year}.smry_prioritas_presiden_${year} a
+        ${whereClause}
         GROUP BY 
           a.kddept, a.nmdept,
           a.kdunit, a.nmunit,
@@ -159,12 +163,13 @@ export async function fetchProgramData(programType: ProgramType, year: string) {
     `;
 
   logger.info("Executing program data query...");
-  logger.info(`Query will use tables: monev${year}.smry_${isStrategis ? 'program_strategis' : 'prioritas_presiden'}_${year}`);
+  logger.info(`Query will use tables: monev${year}.smry_${isStrategis ? 'program_strategis' : 'prioritas_presiden'}_${year}${kanwil && kanwil !== "semua" ? ` (filtered by kanwil: ${kanwil})` : ""}`);
 
   let results: any[];
   try {
     results = await sequelizeMonev.query(query, {
       type: QueryTypes.SELECT,
+      replacements: { kanwil },
     });
   } catch (queryError: any) {
     logger.error(`Database query failed for program data: ${queryError.message}`);

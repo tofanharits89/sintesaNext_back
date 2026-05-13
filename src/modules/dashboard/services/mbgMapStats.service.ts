@@ -22,6 +22,11 @@ type ProvinceSummaryRow = {
   jumlahkelompok: unknown;
   jumlahpenerima: unknown;
   jumlahmitra: unknown;
+  breakdown_kelompok: unknown;
+  breakdown_supplier: unknown;
+  breakdown_petugas: unknown;
+  breakdown_mitra: unknown;
+  breakdown_sppg: unknown;
 };
 
 const MBG_PROV_SUMMARY_QUERY_LEGACY = `
@@ -132,6 +137,11 @@ export type MbgProvChoroplethRow = {
   jumlahkelompok: number;
   jumlahpenerima: number;
   jumlahmitra: number;
+  breakdown_kelompok?: { category: string; value: number }[];
+  breakdown_supplier?: { category: string; value: number }[];
+  breakdown_petugas?: { category: string; value: number }[];
+  breakdown_mitra?: { category: string; value: number }[];
+  breakdown_sppg?: { category: string; value: number }[];
 };
 
 export type MbgPenerimaKabRow = {
@@ -144,13 +154,63 @@ export type MbgPenerimaKabRow = {
 function getProvSummaryQuery(year: string): string {
   return `
     SELECT
-      nmprov AS nama_provinsi,
+      combined.nmprov AS nama_provinsi,
       SUM(CASE WHEN type = 'sppg' THEN nilai ELSE 0 END) AS jumlahsppg,
       SUM(CASE WHEN type = 'petugas' THEN nilai ELSE 0 END) AS jumlahpetugas,
       SUM(CASE WHEN type = 'supplier' THEN nilai ELSE 0 END) AS jumlahsupplier,
       SUM(CASE WHEN type = 'kelompok' THEN nilai ELSE 0 END) AS jumlahkelompok,
       SUM(CASE WHEN type = 'penerima' THEN nilai ELSE 0 END) AS jumlahpenerima,
-      SUM(CASE WHEN type = 'mitra' THEN nilai ELSE 0 END) AS jumlahmitra
+      SUM(CASE WHEN type = 'mitra' THEN nilai ELSE 0 END) AS jumlahmitra,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_kelompok AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_kelompok_${year} k2
+          WHERE k2.nmprov = combined.nmprov
+            AND k2.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})
+          GROUP BY jns_kelompok
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_kelompok,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_supplier AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_supplier_${year} s2
+          WHERE s2.nmprov = combined.nmprov
+            AND s2.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_supplier_${year})
+          GROUP BY jns_supplier
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_supplier,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT tipe_petugas AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_petugas_${year} p2
+          WHERE p2.nmprov = combined.nmprov
+            AND p2.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})
+          GROUP BY tipe_petugas
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_petugas,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_mitra AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_mitra_${year} m2
+          WHERE m2.nmprov = combined.nmprov
+            AND m2.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})
+          GROUP BY jns_mitra
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_mitra,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT tipe_sppg AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_sppg_${year} sp2
+          WHERE sp2.nmprov = combined.nmprov
+            AND sp2.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})
+          GROUP BY tipe_sppg
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_sppg
     FROM (
       SELECT 'sppg' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_sppg_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})
       UNION ALL
@@ -185,6 +245,21 @@ export async function fetchMbgMapChoropleth(year: string = "2026"): Promise<MbgP
     jumlahkelompok: toNumber(row.jumlahkelompok),
     jumlahpenerima: toNumber(row.jumlahpenerima),
     jumlahmitra: toNumber(row.jumlahmitra),
+    breakdown_kelompok: Array.isArray(row.breakdown_kelompok)
+      ? (row.breakdown_kelompok as { category: string; value: number }[])
+      : undefined,
+    breakdown_supplier: Array.isArray(row.breakdown_supplier)
+      ? (row.breakdown_supplier as { category: string; value: number }[])
+      : undefined,
+    breakdown_petugas: Array.isArray(row.breakdown_petugas)
+      ? (row.breakdown_petugas as { category: string; value: number }[])
+      : undefined,
+    breakdown_mitra: Array.isArray(row.breakdown_mitra)
+      ? (row.breakdown_mitra as { category: string; value: number }[])
+      : undefined,
+    breakdown_sppg: Array.isArray(row.breakdown_sppg)
+      ? (row.breakdown_sppg as { category: string; value: number }[])
+      : undefined,
   }));
 }
 

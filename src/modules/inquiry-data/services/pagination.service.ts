@@ -4,7 +4,7 @@ import { isSummableColumn } from "../utils/sql-analyzer.util.js";
 
 const MAX_JSON_PAGE_SIZE = 5000;
 const DEFAULT_JSON_PAGE_SIZE = 100;
-const MAX_DOWNLOAD_ROWS = 500000;
+const MAX_DOWNLOAD_ROWS = 750000;
 
 /**
  * Pagination Service
@@ -78,7 +78,7 @@ export class PaginationService {
   ): Promise<QueryResult> {
     const finalSql = hasLimitFn(rawSql) ? rawSql : `${rawSql} LIMIT ${cap}`;
     const start = Date.now();
-    const [rows]: any = await (sequelizeMonev as any).query(finalSql, { raw: true, timeout: 240000 });
+    const [rows]: any = await (sequelizeMonev as any).query(finalSql, { raw: true, timeout: 360000 });
     const executionTime = Date.now() - start;
     const data = Array.isArray(rows) ? rows : [];
     const columns = data.length ? Object.keys(data[0]) : [];

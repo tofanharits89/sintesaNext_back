@@ -8,6 +8,11 @@ export type MbgQuickStatsData = {
   jumlahkelompok: number;
   jumlahpenerima: number;
   jumlahmitra: number;
+  breakdown_kelompok?: { category: string; value: number }[];
+  breakdown_supplier?: { category: string; value: number }[];
+  breakdown_petugas?: { category: string; value: number }[];
+  breakdown_mitra?: { category: string; value: number }[];
+  breakdown_sppg?: { category: string; value: number }[];
 };
 
 function toNumber(value: unknown): number {
@@ -33,7 +38,52 @@ export async function fetchMbgQuickStats(year: string = "2026"): Promise<MbgQuic
       (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_supplier_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_supplier_${year})) AS jumlahsupplier,
       (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_kelompok_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})) AS jumlahkelompok,
       (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_penerima_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})) AS jumlahpenerima,
-      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_mitra_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})) AS jumlahmitra
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_mitra_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})) AS jumlahmitra,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_kelompok AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_kelompok_${year}
+          WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})
+          GROUP BY jns_kelompok
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_kelompok,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_supplier AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_supplier_${year}
+          WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_supplier_${year})
+          GROUP BY jns_supplier
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_supplier,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT tipe_petugas AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_petugas_${year}
+          WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_petugas_${year})
+          GROUP BY tipe_petugas
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_petugas,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_mitra AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_mitra_${year}
+          WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})
+          GROUP BY jns_mitra
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_mitra,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT tipe_sppg AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_sppg_${year}
+          WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})
+          GROUP BY tipe_sppg
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_sppg
   `;
 
   const rows = (await sequelizeMonev.query(query, {
@@ -49,5 +99,20 @@ export async function fetchMbgQuickStats(year: string = "2026"): Promise<MbgQuic
     jumlahkelompok: toNumber(row.jumlahkelompok),
     jumlahpenerima: toNumber(row.jumlahpenerima),
     jumlahmitra: toNumber(row.jumlahmitra),
+    breakdown_kelompok: Array.isArray(row.breakdown_kelompok)
+      ? (row.breakdown_kelompok as { category: string; value: number }[])
+      : undefined,
+    breakdown_supplier: Array.isArray(row.breakdown_supplier)
+      ? (row.breakdown_supplier as { category: string; value: number }[])
+      : undefined,
+    breakdown_petugas: Array.isArray(row.breakdown_petugas)
+      ? (row.breakdown_petugas as { category: string; value: number }[])
+      : undefined,
+    breakdown_mitra: Array.isArray(row.breakdown_mitra)
+      ? (row.breakdown_mitra as { category: string; value: number }[])
+      : undefined,
+    breakdown_sppg: Array.isArray(row.breakdown_sppg)
+      ? (row.breakdown_sppg as { category: string; value: number }[])
+      : undefined,
   };
 }

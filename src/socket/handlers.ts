@@ -18,7 +18,9 @@ type AuthenticatedSocket = Socket & {
 };
 
 // Connection tracking
-const connectedUsers = new Map<string, AuthenticatedSocket>();
+// Connection tracking - use socket.id as key to allow multiple sessions for one user
+const connectedUsers = new Map<string, AuthenticatedSocket>(); // socketId -> socket
+
 const conversationRooms = new Map<string, Set<string>>(); // conversationId -> Set of socketIds
 let ackHandler: SimpleAcknowledgmentHandler | null = null; // Simplified acknowledgment handler
 
@@ -103,8 +105,8 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
     socket.handshake.address ||
     "Unknown";
 
-  // Track connection
-  connectedUsers.set(user.id, socket);
+  // Track connection using socket.id (not user.id) to support multiple tabs
+  connectedUsers.set(socket.id, socket);
 
   // Join user rooms
   joinUserRooms(socket, user);
@@ -121,7 +123,7 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
 
   // Handle disconnect
   socket.on("disconnect", (reason) => {
-    connectedUsers.delete(user.id);
+    connectedUsers.delete(socket.id);
     cleanupUserFromAllRooms(socket, user.id);
 
     // Notify others about user offline presence (optional)
@@ -306,9 +308,9 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
     }
   });
 
-  // Handle get online users request
   socket.on("users:get-online", (data, callback) => {
     try {
+      // Get all connected sockets and map to the format expected by the frontend
       const onlineUsers = Array.from(connectedUsers.values()).map((connectedSocket) => ({
         socketId: connectedSocket.id,
         user: {
@@ -442,10 +444,15 @@ export function getConnectionStats() {
 }
 
 /**
- * Check if user is connected
+ * Check if user is connected (has at least one active socket)
  */
 export function isUserConnected(userId: string): boolean {
-  return connectedUsers.has(userId);
+  for (const socket of connectedUsers.values()) {
+    if (socket.user.id === userId) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
