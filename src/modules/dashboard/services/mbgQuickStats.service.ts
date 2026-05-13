@@ -8,6 +8,7 @@ export type MbgQuickStatsData = {
   jumlahkelompok: number;
   jumlahpenerima: number;
   jumlahmitra: number;
+  breakdown_kelompok?: { category: string; value: number }[];
 };
 
 function toNumber(value: unknown): number {
@@ -33,7 +34,16 @@ export async function fetchMbgQuickStats(year: string = "2026"): Promise<MbgQuic
       (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_supplier_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_supplier_${year})) AS jumlahsupplier,
       (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_kelompok_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})) AS jumlahkelompok,
       (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_penerima_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_penerima_${year})) AS jumlahpenerima,
-      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_mitra_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})) AS jumlahmitra
+      (SELECT SUM(nilai) FROM data_bgn_2025.a_mbg_mitra_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_mitra_${year})) AS jumlahmitra,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_kelompok AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_kelompok_${year}
+          WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})
+          GROUP BY jns_kelompok
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_kelompok
   `;
 
   const rows = (await sequelizeMonev.query(query, {
@@ -49,5 +59,8 @@ export async function fetchMbgQuickStats(year: string = "2026"): Promise<MbgQuic
     jumlahkelompok: toNumber(row.jumlahkelompok),
     jumlahpenerima: toNumber(row.jumlahpenerima),
     jumlahmitra: toNumber(row.jumlahmitra),
+    breakdown_kelompok: Array.isArray(row.breakdown_kelompok)
+      ? (row.breakdown_kelompok as { category: string; value: number }[])
+      : undefined,
   };
 }

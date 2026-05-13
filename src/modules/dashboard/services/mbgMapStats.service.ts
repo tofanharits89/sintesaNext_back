@@ -22,6 +22,7 @@ type ProvinceSummaryRow = {
   jumlahkelompok: unknown;
   jumlahpenerima: unknown;
   jumlahmitra: unknown;
+  breakdown_kelompok: unknown;
 };
 
 const MBG_PROV_SUMMARY_QUERY_LEGACY = `
@@ -132,6 +133,7 @@ export type MbgProvChoroplethRow = {
   jumlahkelompok: number;
   jumlahpenerima: number;
   jumlahmitra: number;
+  breakdown_kelompok?: { category: string; value: number }[];
 };
 
 export type MbgPenerimaKabRow = {
@@ -144,13 +146,23 @@ export type MbgPenerimaKabRow = {
 function getProvSummaryQuery(year: string): string {
   return `
     SELECT
-      nmprov AS nama_provinsi,
+      combined.nmprov AS nama_provinsi,
       SUM(CASE WHEN type = 'sppg' THEN nilai ELSE 0 END) AS jumlahsppg,
       SUM(CASE WHEN type = 'petugas' THEN nilai ELSE 0 END) AS jumlahpetugas,
       SUM(CASE WHEN type = 'supplier' THEN nilai ELSE 0 END) AS jumlahsupplier,
       SUM(CASE WHEN type = 'kelompok' THEN nilai ELSE 0 END) AS jumlahkelompok,
       SUM(CASE WHEN type = 'penerima' THEN nilai ELSE 0 END) AS jumlahpenerima,
-      SUM(CASE WHEN type = 'mitra' THEN nilai ELSE 0 END) AS jumlahmitra
+      SUM(CASE WHEN type = 'mitra' THEN nilai ELSE 0 END) AS jumlahmitra,
+      (
+        SELECT JSON_AGG(d) FROM (
+          SELECT jns_kelompok AS category, SUM(nilai) AS value
+          FROM data_bgn_2025.a_mbg_kelompok_${year} k2
+          WHERE k2.nmprov = combined.nmprov
+            AND k2.tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})
+          GROUP BY jns_kelompok
+          ORDER BY value DESC
+        ) d
+      ) AS breakdown_kelompok
     FROM (
       SELECT 'sppg' as type, nmprov, nilai FROM data_bgn_2025.a_mbg_sppg_${year} WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_sppg_${year})
       UNION ALL
@@ -185,6 +197,9 @@ export async function fetchMbgMapChoropleth(year: string = "2026"): Promise<MbgP
     jumlahkelompok: toNumber(row.jumlahkelompok),
     jumlahpenerima: toNumber(row.jumlahpenerima),
     jumlahmitra: toNumber(row.jumlahmitra),
+    breakdown_kelompok: Array.isArray(row.breakdown_kelompok)
+      ? (row.breakdown_kelompok as { category: string; value: number }[])
+      : undefined,
   }));
 }
 

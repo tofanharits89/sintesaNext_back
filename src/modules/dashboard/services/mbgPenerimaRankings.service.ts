@@ -23,6 +23,7 @@ export type MbgRankedItem = {
   percentage: number;
   target?: number | null;
   attainment?: number | null;
+  breakdown?: { category: string; value: number }[];
 };
 
 function toNumber(value: unknown): number {
@@ -150,11 +151,19 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
     ORDER BY total_val DESC
   `;
 
+  const kelompokQuery = `
+    SELECT nmprov AS name, jns_kelompok AS category, COALESCE(SUM(nilai), 0)::numeric AS val
+    FROM data_bgn_2025.a_mbg_kelompok_${year}
+    WHERE tgtarik = (SELECT MAX(tgtarik) FROM data_bgn_2025.a_mbg_kelompok_${year})
+    GROUP BY nmprov, jns_kelompok
+    ORDER BY nmprov, val DESC
+  `;
+
   const [penerimaRows, sppgRows, supplierRows, kelompokRows, mitraRows] = await Promise.all([
     sequelizeMonev.query(penerimaQuery, { type: QueryTypes.SELECT }) as Promise<any[]>,
     sequelizeMonev.query(sppgPetugasQuery, { type: QueryTypes.SELECT }) as Promise<any[]>,
     sequelizeMonev.query(makeSimpleQuery("a_mbg_supplier"), { type: QueryTypes.SELECT }) as Promise<any[]>,
-    sequelizeMonev.query(makeSimpleQuery("a_mbg_kelompok"), { type: QueryTypes.SELECT }) as Promise<any[]>,
+    sequelizeMonev.query(kelompokQuery, { type: QueryTypes.SELECT }) as Promise<any[]>,
     sequelizeMonev.query(makeSimpleQuery("a_mbg_mitra"), { type: QueryTypes.SELECT }) as Promise<any[]>,
   ]);
 
@@ -210,8 +219,35 @@ export async function fetchProvRankings(year: string = "2026"): Promise<MbgProvR
     }));
   };
 
+  const buildBreakdownRanking = (rows: any[]): MbgRankedItem[] => {
+    const resultMap = new Map<string, { total: number; breakdown: { category: string; value: number }[] }>();
+    let grandTotal = 0;
+
+    for (const r of rows) {
+      const name = String(r.name ?? "");
+      const val = toNumber(r.val);
+      grandTotal += val;
+
+      if (!resultMap.has(name)) {
+        resultMap.set(name, { total: 0, breakdown: [] });
+      }
+      const entry = resultMap.get(name)!;
+      entry.total += val;
+      entry.breakdown.push({ category: String(r.category ?? "Lainnya"), value: val });
+    }
+
+    return Array.from(resultMap.entries())
+      .map(([name, data]) => ({
+        name,
+        value: data.total,
+        percentage: pct(data.total, grandTotal),
+        breakdown: data.breakdown,
+      }))
+      .sort((a, b) => b.value - a.value);
+  };
+
   const supplier = buildSimpleRanking(supplierRows);
-  const kelompok = buildSimpleRanking(kelompokRows);
+  const kelompok = buildBreakdownRanking(kelompokRows);
   const mitra = buildSimpleRanking(mitraRows);
 
   return { penerima, sppg, petugas, supplier, kelompok, mitra };
@@ -272,6 +308,19 @@ export async function fetchRegencyRankings(
     ORDER BY total_val DESC
   `;
 
+  const kelompokQuery = `
+    WITH latest AS (
+      SELECT MAX(tgtarik) AS max_tgtarik
+      FROM data_bgn_2025.a_mbg_kelompok_${year}
+    )
+    SELECT nmkabkota AS name, jns_kelompok AS category, COALESCE(SUM(nilai), 0)::numeric AS val
+    FROM data_bgn_2025.a_mbg_kelompok_${year}
+    WHERE ${provFilter}
+      AND tgtarik = (SELECT max_tgtarik FROM latest)
+    GROUP BY nmkabkota, jns_kelompok
+    ORDER BY nmkabkota, val DESC
+  `;
+
   const [penerimaRows, sppgRows, supplierRows, kelompokRows, mitraRows] = await Promise.all([
     sequelizeMonev.query(penerimaQuery, {
       type: QueryTypes.SELECT,
@@ -285,7 +334,7 @@ export async function fetchRegencyRankings(
       type: QueryTypes.SELECT,
       replacements: { provName },
     }) as Promise<any[]>,
-    sequelizeMonev.query(makeSimpleQuery("a_mbg_kelompok"), {
+    sequelizeMonev.query(kelompokQuery, {
       type: QueryTypes.SELECT,
       replacements: { provName },
     }) as Promise<any[]>,
@@ -308,12 +357,39 @@ export async function fetchRegencyRankings(
       .sort((a, b) => b.value - a.value);
   };
 
+  const buildBreakdownRanking = (rows: any[]): MbgRankedItem[] => {
+    const resultMap = new Map<string, { total: number; breakdown: { category: string; value: number }[] }>();
+    let grandTotal = 0;
+
+    for (const r of rows) {
+      const name = String(r.name ?? "");
+      const val = toNumber(r.val);
+      grandTotal += val;
+
+      if (!resultMap.has(name)) {
+        resultMap.set(name, { total: 0, breakdown: [] });
+      }
+      const entry = resultMap.get(name)!;
+      entry.total += val;
+      entry.breakdown.push({ category: String(r.category ?? "Lainnya"), value: val });
+    }
+
+    return Array.from(resultMap.entries())
+      .map(([name, data]) => ({
+        name,
+        value: data.total,
+        percentage: pct(data.total, grandTotal),
+        breakdown: data.breakdown,
+      }))
+      .sort((a, b) => b.value - a.value);
+  };
+
   return {
     penerima: buildRanking(penerimaRows, "total_val"),
     sppg: buildRanking(sppgRows, "sppg_val"),
     petugas: buildRanking(sppgRows, "petugas_val"),
     supplier: buildRanking(supplierRows, "total_val"),
-    kelompok: buildRanking(kelompokRows, "total_val"),
+    kelompok: buildBreakdownRanking(kelompokRows),
     mitra: buildRanking(mitraRows, "total_val"),
   };
 }
