@@ -35,7 +35,10 @@ router.get("/disposisi", authenticate, requireRole("nadine", "view"), async (req
  */
 router.get("/disposisi/detail/:id/:token", authenticate, requireRole("nadine", "view"), async (req: Request, res: Response) => {
   try {
-    const { id, token } = req.params;
+    const idParam = req.params.id;
+    const tokenParam = req.params.token;
+    const id = Array.isArray(idParam) ? idParam[0] : idParam;
+    const token = Array.isArray(tokenParam) ? tokenParam[0] : tokenParam;
     const io = req.app.get("io");
     const data = await notaDetail(id, io, token);
     return res.json({ success: true, id, data });
@@ -51,7 +54,10 @@ router.get("/disposisi/detail/:id/:token", authenticate, requireRole("nadine", "
  */
 router.get("/konsep/detail/:id/:token", authenticate, requireRole("nadine", "view"), async (req: Request, res: Response) => {
   try {
-    const { id, token } = req.params;
+    const idParam = req.params.id;
+    const tokenParam = req.params.token;
+    const id = Array.isArray(idParam) ? idParam[0] : idParam;
+    const token = Array.isArray(tokenParam) ? tokenParam[0] : tokenParam;
     const data = await konsepDetail(id, token);
     return res.json({ success: true, id, data });
   } catch (error: any) {

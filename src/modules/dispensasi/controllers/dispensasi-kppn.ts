@@ -1036,7 +1036,8 @@ export const SimpanUploadTup = async (req: Request, res: Response) => {
 
 export const downloadFileDispen = async (req: Request, res: Response) => {
   try {
-    const id = parseInt(req.params.id, 10);
+    const idParam = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const id = parseInt(idParam, 10);
     const dispenData = await Dispensasi.findByPk(id);
     if (!dispenData) return res.status(404).json({ msg: "Data tidak ditemukan" });
 
@@ -1068,7 +1069,8 @@ export const downloadFileDispen = async (req: Request, res: Response) => {
 
 export const downloadFileDispenKontrak = async (req: Request, res: Response) => {
   try {
-    const id = parseInt(req.params.id, 10);
+    const idParam = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const id = parseInt(idParam, 10);
     const dispenKontrakData = await Kontrak.findByPk(id);
     if (!dispenKontrakData) return res.status(404).json({ msg: "Data tidak ditemukan" });
 
@@ -1099,7 +1101,8 @@ export const downloadFileDispenKontrak = async (req: Request, res: Response) => 
 
 export const downloadFileDispenTup = async (req: Request, res: Response) => {
   try {
-    const id = parseInt(req.params.id, 10);
+    const idParam = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const id = parseInt(idParam, 10);
     const dispenTupData = await Tup.findByPk(id);
     if (!dispenTupData) return res.status(404).json({ msg: "Data tidak ditemukan" });
 

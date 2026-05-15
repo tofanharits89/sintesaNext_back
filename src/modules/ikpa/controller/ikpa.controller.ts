@@ -149,7 +149,8 @@ export const createIkpa = async (req: Request, res: Response) => {
 
 export const updateIkpa = async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const idParam = req.params.id;
+    const id = Array.isArray(idParam) ? idParam[0] : idParam;
     const payload: Partial<IkpaCreatePayload> = req.body;
 
     const record = await IkpaModel.findByPk(id);
@@ -178,7 +179,8 @@ export const updateIkpa = async (req: Request, res: Response) => {
 
 export const deleteIkpa = async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const idParam = req.params.id;
+    const id = Array.isArray(idParam) ? idParam[0] : idParam;
     const record = await IkpaModel.findByPk(id);
 
     if (!record) {

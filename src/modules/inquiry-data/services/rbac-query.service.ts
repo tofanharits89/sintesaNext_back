@@ -96,7 +96,7 @@ export class RbacQueryService {
     if (isPaRealisasi) {
       clause = clause.replace(
         /\b([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)\b/g,
-        (_m, alias: string, column: string) => `${alias}."${column.toUpperCase()}"`,
+        (_m: string, alias: string, column: string) => `${alias}."${column.toUpperCase()}"`,
       );
       clause = clause.replace(
         /\b(kdkanwil|kdkppn)\b/gi,
