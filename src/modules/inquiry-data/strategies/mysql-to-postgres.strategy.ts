@@ -7,6 +7,19 @@ import logger from "../../../config/logger.js";
 
 export class MySqlToPostgresStrategy {
   /**
+   * SP2D/pa_realisasi tables in PostgreSQL can expose quoted uppercase column names.
+   * Rewrite `main.kddept` style references into `main."KDDEPT"` for compatibility.
+   */
+  private normalizePaRealisasiMainColumns(sql: string): string {
+    const isPaRealisasiQuery = /\bfrom\s+[^\s;]*pa_realisasi[^\s;]*/i.test(sql);
+    if (!isPaRealisasiQuery) return sql;
+
+    return sql.replace(/\bmain\.([a-zA-Z_][a-zA-Z0-9_]*)\b/g, (_match, column: string) => {
+      return `main."${column.toUpperCase()}"`;
+    });
+  }
+
+  /**
    * Convert MySQL functions to PostgreSQL equivalents
    */
   convertFunctions(sql: string): string {
@@ -57,6 +70,7 @@ export class MySqlToPostgresStrategy {
   convert(sql: string): string {
     let result = this.convertFunctions(sql);
     result = this.convertDataTypes(result);
+    result = this.normalizePaRealisasiMainColumns(result);
     return result;
   }
 }

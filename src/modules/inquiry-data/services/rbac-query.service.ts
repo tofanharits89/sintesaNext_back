@@ -90,6 +90,20 @@ export class RbacQueryService {
       }
     }
 
+    // pa_realisasi* tables can use quoted uppercase identifiers in PostgreSQL.
+    // Ensure RBAC clause is compatible when attached after SQL optimization.
+    const isPaRealisasi = /\bfrom\s+[^\s;]*pa_realisasi[^\s;]*/i.test(rawSql);
+    if (isPaRealisasi) {
+      clause = clause.replace(
+        /\b([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)\b/g,
+        (_m, alias: string, column: string) => `${alias}."${column.toUpperCase()}"`,
+      );
+      clause = clause.replace(
+        /\b(kdkanwil|kdkppn)\b/gi,
+        (column: string) => `"${column.toUpperCase()}"`,
+      );
+    }
+
     // Normalize SQL (strip trailing semicolons)
     let sql = String(rawSql).replace(/;+\s*$/g, "");
     const lower = sql.toLowerCase();

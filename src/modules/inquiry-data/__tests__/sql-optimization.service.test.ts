@@ -48,6 +48,15 @@ describe("SqlOptimizationService", () => {
       expect(result).toContain("AS bigint");
       expect(result).not.toContain("SIGNED");
     });
+
+    it("should quote main alias columns for pa_realisasi queries", () => {
+      const sql =
+        "SELECT main.RUPIAH FROM monev2026.pa_realisasi_2026 main WHERE main.kddept = '015' AND main.kdunit = '01'";
+      const result = service.optimizeForPostgreSQL(sql);
+      expect(result).toContain('main."RUPIAH"');
+      expect(result).toContain('main."KDDEPT"');
+      expect(result).toContain('main."KDUNIT"');
+    });
   });
 
   describe("stripTrailingOrderBy", () => {

@@ -27,6 +27,9 @@ const fullSearchPath = [
 // Dedicated Sequelize instance for monev database
 // Contains both 'monev' and 'tkd' schemas
 // Optimized for PostgreSQL with mixed workload (read-heavy with complex joins)
+const MONEV_STATEMENT_TIMEOUT_MS = Number(process.env.MONEV_STATEMENT_TIMEOUT_MS || 600000); // 10 minutes
+const MONEV_QUERY_TIMEOUT_MS = Number(process.env.MONEV_QUERY_TIMEOUT_MS || 600000); // 10 minutes
+
 const sequelizeMonev: Sequelize = new Sequelize(
   process.env.MONEV_DB_NAME || process.env.TKD_DB_NAME || "monev",
   process.env.MONEV_DB_USER || process.env.TKD_DB_USER || config.database.username!,
@@ -43,10 +46,10 @@ const sequelizeMonev: Sequelize = new Sequelize(
     dialectOptions: {
       // PostgreSQL-specific optimizations
       connectTimeout: DATABASE_PATTERNS.CONNECTION_TIMEOUT,
-      // Increase statement timeout for complex queries (5 minutes)
-      statement_timeout: 300000,
+      // Increase statement timeout for complex queries
+      statement_timeout: MONEV_STATEMENT_TIMEOUT_MS,
       // Set query timeout to prevent hanging
-      query_timeout: 300000,
+      query_timeout: MONEV_QUERY_TIMEOUT_MS,
       // PostgreSQL 15+ optimized settings
       tcp_keepalives_idle: 600,
       tcp_keepalives_interval: 30,

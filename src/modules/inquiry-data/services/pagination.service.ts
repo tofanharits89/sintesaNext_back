@@ -5,6 +5,7 @@ import { isSummableColumn } from "../utils/sql-analyzer.util.js";
 const MAX_JSON_PAGE_SIZE = 5000;
 const DEFAULT_JSON_PAGE_SIZE = 100;
 const MAX_DOWNLOAD_ROWS = 750000;
+const INQUIRY_QUERY_TIMEOUT_MS = Number(process.env.INQUIRY_QUERY_TIMEOUT_MS || 600000); // 10 minutes
 
 /**
  * Pagination Service
@@ -32,12 +33,12 @@ export class PaginationService {
     const countSql = `SELECT COUNT(*) AS cnt FROM (${stripOrderByFn(rawSql)}) AS t`;
 
     const start = Date.now();
-    const [countRows]: any = await (sequelizeMonev as any).query(countSql, { raw: true, timeout: 240000 });
+    const [countRows]: any = await (sequelizeMonev as any).query(countSql, { raw: true, timeout: INQUIRY_QUERY_TIMEOUT_MS });
     const totalCount = Number(countRows?.[0]?.cnt || 0);
 
     // Data page - PostgreSQL-optimized with consistent ordering
     const dataSql = `SELECT * FROM (${rawSql}) AS t ORDER BY (SELECT 1) LIMIT ${safePageSize} OFFSET ${offset}`;
-    const [rows, metadata]: any = await (sequelizeMonev as any).query(dataSql, { raw: true, timeout: 240000 });
+    const [rows, metadata]: any = await (sequelizeMonev as any).query(dataSql, { raw: true, timeout: INQUIRY_QUERY_TIMEOUT_MS });
     const executionTime = Date.now() - start;
 
     const data = Array.isArray(rows) ? rows : [];
@@ -56,7 +57,7 @@ export class PaginationService {
     
     const selects = cols.map((c) => `SUM(COALESCE(t.${c}::numeric, 0::numeric)) AS ${c}`).join(", ");
     const totalsSql = `SELECT ${selects} FROM (${stripOrderByFn(rawSql)}) AS t`;
-    const [rows]: any = await (sequelizeMonev as any).query(totalsSql, { raw: true, timeout: 240000 });
+    const [rows]: any = await (sequelizeMonev as any).query(totalsSql, { raw: true, timeout: INQUIRY_QUERY_TIMEOUT_MS });
     const row = Array.isArray(rows) && rows.length ? rows[0] : {};
     
     const totals: Record<string, number> = {};
@@ -78,7 +79,7 @@ export class PaginationService {
   ): Promise<QueryResult> {
     const finalSql = hasLimitFn(rawSql) ? rawSql : `${rawSql} LIMIT ${cap}`;
     const start = Date.now();
-    const [rows]: any = await (sequelizeMonev as any).query(finalSql, { raw: true, timeout: 360000 });
+    const [rows]: any = await (sequelizeMonev as any).query(finalSql, { raw: true, timeout: INQUIRY_QUERY_TIMEOUT_MS });
     const executionTime = Date.now() - start;
     const data = Array.isArray(rows) ? rows : [];
     const columns = data.length ? Object.keys(data[0]) : [];
