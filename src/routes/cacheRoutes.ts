@@ -135,7 +135,8 @@ router.post(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { userId } = req.params;
+      const userIdParam = req.params.userId;
+      const userId = Array.isArray(userIdParam) ? userIdParam[0] : userIdParam;
       if (!req.user) {
         return res.status(401).json({ success: false, message: "Unauthorized" });
       }

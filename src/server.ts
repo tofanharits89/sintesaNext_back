@@ -98,6 +98,8 @@ const app = createApp(
 );
 
 const server = createServer(app);
+server.requestTimeout = Number(process.env.SERVER_REQUEST_TIMEOUT_MS || 660000); // 11 minutes
+server.headersTimeout = Number(process.env.SERVER_HEADERS_TIMEOUT_MS || 665000); // must be > requestTimeout
 
 // Configuration (centralized)
 const PORT: number = config.app.port;

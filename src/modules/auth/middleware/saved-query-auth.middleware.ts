@@ -116,7 +116,8 @@ export const verifyQueryAccessOrAdmin = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const queryId = req.params.id;
+    const queryIdParam = req.params.id;
+    const queryId = Array.isArray(queryIdParam) ? queryIdParam[0] : queryIdParam;
     const userId = req.user.id;
     const userRole = req.user.role;
 

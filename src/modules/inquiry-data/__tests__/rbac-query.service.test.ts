@@ -108,5 +108,12 @@ describe("RbacQueryService", () => {
       const sql = "SELECT * FROM main";
       expect(() => service.applyRbacToQuery(sql, user)).toThrow("Missing kdkanwil for kanwil user");
     });
+
+    it("should quote RBAC column for pa_realisasi queries", () => {
+      const user = { id: "1", role: "kanwil_djpb", kdkanwil: "01" };
+      const sql = "SELECT main.RUPIAH FROM monev2026.pa_realisasi_2026 main";
+      const result = service.applyRbacToQuery(sql, user);
+      expect(result).toContain(`main."KDKANWIL" = '01'`);
+    });
   });
 });

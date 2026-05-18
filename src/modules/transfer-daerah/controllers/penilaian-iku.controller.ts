@@ -16,7 +16,10 @@ import {
  */
 export const getReferensiIku = async (req: Request, res: Response): Promise<Response> => {
   try {
-    const { encryptedQuery } = req.params;
+    const encryptedQueryParam = req.params.encryptedQuery;
+    const encryptedQuery = Array.isArray(encryptedQueryParam)
+      ? encryptedQueryParam[0]
+      : encryptedQueryParam;
     const username = String((req as any).user?.username || req.query.user || "");
 
     if (!encryptedQuery) {
