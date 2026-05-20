@@ -674,6 +674,9 @@ export const getDauTransaksi = async (
 
       
     // The corrected query using actual table names and proper joins
+    // IMPORTANT: THANG must be included in all JOIN conditions because the tkd25 schema
+    // contains data for multiple years (2025, 2026, etc.), so without THANG in JOINs
+    // we get a cross-join across years producing duplicate rows.
     const sql = `
       SELECT
         A.id,
@@ -687,14 +690,14 @@ export const getDauTransaksi = async (
         COALESCE(D.alokasi, 0) AS alokasi,
         COALESCE(SUM_B.total_nilai, 0) AS nilai
       FROM ${tkdTable("m_transaksi", thang)} A
-      LEFT JOIN ${tkdTable("alokasi_bulanan_list", thang)} D ON TRIM(A.kdkppn) = TRIM(D.kdkppn) AND TRIM(A.bulan) = TRIM(D.bulan) AND TRIM(A.kdpemda) = TRIM(D.kdpemda)
+      LEFT JOIN ${tkdTable("alokasi_bulanan_list", thang)} D ON TRIM(A.kdkppn) = TRIM(D.kdkppn) AND TRIM(A.bulan) = TRIM(D.bulan) AND TRIM(A.kdpemda) = TRIM(D.kdpemda) AND TRIM(A.thang) = TRIM(D.thang)
       LEFT JOIN (
-        SELECT TRIM(kdkppn) AS kdkppn, TRIM(bulan) AS bulan, TRIM(kdkabkota) AS kdkabkota, SUM(nilai) AS total_nilai
+        SELECT TRIM(kdkppn) AS kdkppn, TRIM(bulan) AS bulan, TRIM(kdkabkota) AS kdkabkota, TRIM(thang) AS thang, SUM(nilai) AS total_nilai
         FROM ${tkdTable("detail_kmk_dau", thang)}
-        GROUP BY TRIM(kdkppn), TRIM(bulan), TRIM(kdkabkota)
-      ) SUM_B ON TRIM(A.kdkppn) = SUM_B.kdkppn AND TRIM(A.bulan) = SUM_B.bulan AND TRIM(A.kdpemda) = SUM_B.kdkabkota
+        GROUP BY TRIM(kdkppn), TRIM(bulan), TRIM(kdkabkota), TRIM(thang)
+      ) SUM_B ON TRIM(A.kdkppn) = SUM_B.kdkppn AND TRIM(A.bulan) = SUM_B.bulan AND TRIM(A.kdpemda) = SUM_B.kdkabkota AND TRIM(A.thang) = SUM_B.thang
       ${whereSql}
-      ORDER BY A.bulan, A.kdkppn, A.kdpemda
+      ORDER BY A.bulan DESC, A.kdkppn, A.kdpemda
     `;
 
     logger.info("Executing DAU Transaksi query", {
