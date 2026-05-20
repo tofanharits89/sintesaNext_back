@@ -64,6 +64,13 @@ function createApp(
       if (typeof res.getHeader === "function" && res.getHeader("x-no-compression")) {
         return false;
       }
+      // Never compress SSE streams - compression buffers chunks and breaks real-time delivery
+      if (typeof res.getHeader === "function") {
+        const ct = res.getHeader("content-type");
+        if (typeof ct === "string" && ct.includes("text/event-stream")) {
+          return false;
+        }
+      }
 
       // Note: Custom compression levels via x-compression-level header are logged
       // but the compression middleware doesn't support per-request level changes.

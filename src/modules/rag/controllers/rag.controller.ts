@@ -101,6 +101,7 @@ export async function chatWithRagStream(
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
+    res.setHeader("X-No-Compression", "1");
     res.flushHeaders();
 
     // Stream events from RAG service
