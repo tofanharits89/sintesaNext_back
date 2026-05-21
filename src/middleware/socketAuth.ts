@@ -15,6 +15,7 @@ import { createUserContext } from "../utils/userContext.js";
 type AuthenticatedRequest = any & {
   user?: any;
   userId?: string;
+  sessionCreatedAt?: number;
 };
 
 /**
@@ -148,6 +149,7 @@ async function socketAuthMiddleware(req: AuthenticatedRequest, res: any, next: a
     // Attach user data to request for later use
     req.userId = user.id;
     req.user = createUserContext(user);
+    req.sessionCreatedAt = session.createdAt;
 
     logger.debug(`[Socket Auth] Authentication successful for ${user.username} (${user.id})`);
     next();
@@ -194,8 +196,10 @@ export function setupSocketAuthentication(io: any) {
       // Attach to socket handshake and socket directly
       socket.handshake.userId = req.userId;
       socket.handshake.user = req.user;
+      socket.handshake.sessionCreatedAt = req.sessionCreatedAt;
       socket.user = req.user;
       socket.userId = req.userId;
+      socket._sessionCreatedAt = req.sessionCreatedAt;
 
       logger.debug(
         `[Socket Auth] Socket authenticated for user ${req.user.username} (${socket.id})`,
