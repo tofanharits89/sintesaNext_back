@@ -434,7 +434,7 @@ export const getProyeksiTkdRefKppnOptions = async (
 
     const cacheKey = `proyeksi_tkd_ref_kppn_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -521,7 +521,7 @@ export const getProyeksiTkdRefSatkerOptions = async (
 
     const cacheKey = `proyeksi_tkd_ref_satker_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -597,7 +597,7 @@ export const getUploadLaporanRefKanwilOptions = async (
 
     const cacheKey = `upload_laporan_ref_kanwil_${scopedKdkanwil || "all"}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -639,6 +639,103 @@ export const getUploadLaporanRefKanwilOptions = async (
 };
 
 /**
+ * Get Pencabutan Penundaan options for jenis=3 dropdown.
+ *
+ * Data model:
+ *  - ref_kmk_penundaan (B): holds kdkppn/kdpemda/no_kmk and monthly amounts. Can exist in any year's schema.
+ *  - ref_kmk_dau jenis='2' row (A): the penundaan master record (tgl_kmk, uraian). Matched by no_kmk only.
+ *  - ref_kmk_dau jenis='3' row (C): the pencabutan record (no_kmkcabut, tglcabut). Same no_kmk.
+ *
+ * Critical: penundaan data from prior years (e.g. 2024 in `tkd` schema) must be visible when
+ * the current transaction is in 2026 (`tkd25` schema). So we search ALL known schemas by UNION.
+ */
+export const getPencabutanPenundaanOptions = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { kdkppn, kdpemda, kriteria, thang } = req.query as {
+      kdkppn?: string;
+      kdpemda?: string;
+      kriteria?: string;
+      thang?: string;
+    };
+
+    if (!kdkppn || !kdpemda) {
+      return res.status(400).json({ success: false, message: "kdkppn and kdpemda are required" });
+    }
+
+    const monthCols = ["jan","peb","mar","apr","mei","jun","jul","ags","sep","okt","nov","des"];
+
+    const buildSchemaQuery = (schema: string) => {
+      const monthSelects = monthCols.map((m, idx) => {
+        const monthNum = idx + 1;
+        return `CASE WHEN C.tglcabut IS NOT NULL AND EXTRACT(MONTH FROM C.tglcabut) < ${monthNum} THEN 0 ELSE COALESCE(B.${m}, 0) END AS ${m}`;
+      }).join(",\n          ");
+
+      const whereParts: string[] = [
+        "TRIM(B.kdkppn) = :kdkppn",
+        "TRIM(B.kdpemda) = :kdpemda",
+        "TRIM(CAST(B.jenis AS TEXT)) = '2'",
+      ];
+      if (kriteria) {
+        whereParts.push("TRIM(CAST(B.kriteria AS TEXT)) = :kriteria");
+      }
+
+      return `
+        SELECT
+          A.id,
+          TRIM(B.no_kmk)                    AS no_kmk,
+          A.tgl_kmk,
+          C.tglcabut,
+          TRIM(C.no_kmkcabut)               AS no_kmkcabut,
+          EXTRACT(MONTH FROM C.tglcabut)    AS bulancabut,
+          TRIM(CAST(B.jenis AS TEXT))        AS jenis,
+          TRIM(CAST(B.kriteria AS TEXT))     AS kriteria,
+          TRIM(A.uraian)                    AS uraian,
+          TRIM(B.kdkppn)                    AS kdkppn,
+          TRIM(B.kdpemda)                   AS kdpemda,
+          ${monthSelects}
+        FROM ${schema}.ref_kmk_penundaan B
+        LEFT JOIN ${schema}.ref_kmk_dau A
+          ON  TRIM(A.no_kmk) = TRIM(B.no_kmk)
+          AND TRIM(CAST(A.jenis AS TEXT)) = '2'
+        LEFT JOIN ${schema}.ref_kmk_dau C
+          ON  TRIM(C.no_kmk) = TRIM(B.no_kmk)
+          AND TRIM(CAST(C.jenis AS TEXT)) = '3'
+        WHERE ${whereParts.join(" AND ")}
+      `;
+    };
+
+    // Search across all schemas: tkd25 (2025+) and tkd (prior years)
+    // De-duplicate by no_kmk in case the same entry exists in both schemas.
+    const TKD_SCHEMA_LEGACY = process.env.TKD_SCHEMA || "tkd";
+    const schemas = ["tkd25", TKD_SCHEMA_LEGACY].filter((s, i, arr) => arr.indexOf(s) === i);
+    const unionSql = schemas.map(buildSchemaQuery).join("\n        UNION\n        ");
+
+    const sql = `
+      SELECT DISTINCT ON (no_kmk) *
+      FROM (${unionSql}) combined
+      ORDER BY no_kmk, tgl_kmk DESC NULLS LAST
+    `;
+
+    const replacements: Record<string, any> = {
+      kdkppn: kdkppn.trim(),
+      kdpemda: kdpemda.trim(),
+    };
+    if (kriteria) replacements.kriteria = kriteria.trim();
+
+    logger.info("Executing getPencabutanPenundaanOptions (cross-schema)", { kdkppn, kdpemda, kriteria, thang });
+
+    const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching pencabutan penundaan options: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * Get DAU Transaksi with pagination and filtering
  */
 export const getDauTransaksi = async (
@@ -655,7 +752,7 @@ export const getDauTransaksi = async (
     const formattedBulan = Number.isFinite(bulan) ? String(bulan).padStart(2, '0') : null;
     const cacheKey = `dau_transaksi_${Number.isFinite(thang) ? thang : 'all'}_${kppn || 'all'}_${kabkota || 'all'}_${formattedBulan || 'all'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       logger.info("Returning cached data for key:", cacheKey);
       return res.json({ success: true, data: cached });
     }
@@ -674,6 +771,9 @@ export const getDauTransaksi = async (
 
       
     // The corrected query using actual table names and proper joins
+    // IMPORTANT: THANG must be included in all JOIN conditions because the tkd25 schema
+    // contains data for multiple years (2025, 2026, etc.), so without THANG in JOINs
+    // we get a cross-join across years producing duplicate rows.
     const sql = `
       SELECT
         A.id,
@@ -687,14 +787,14 @@ export const getDauTransaksi = async (
         COALESCE(D.alokasi, 0) AS alokasi,
         COALESCE(SUM_B.total_nilai, 0) AS nilai
       FROM ${tkdTable("m_transaksi", thang)} A
-      LEFT JOIN ${tkdTable("alokasi_bulanan_list", thang)} D ON TRIM(A.kdkppn) = TRIM(D.kdkppn) AND TRIM(A.bulan) = TRIM(D.bulan) AND TRIM(A.kdpemda) = TRIM(D.kdpemda)
+      LEFT JOIN ${tkdTable("alokasi_bulanan_list", thang)} D ON TRIM(A.kdkppn) = TRIM(D.kdkppn) AND TRIM(A.bulan) = TRIM(D.bulan) AND TRIM(A.kdpemda) = TRIM(D.kdpemda) AND TRIM(A.thang) = TRIM(D.thang)
       LEFT JOIN (
-        SELECT TRIM(kdkppn) AS kdkppn, TRIM(bulan) AS bulan, TRIM(kdkabkota) AS kdkabkota, SUM(nilai) AS total_nilai
+        SELECT TRIM(kdkppn) AS kdkppn, TRIM(bulan) AS bulan, TRIM(kdkabkota) AS kdkabkota, TRIM(thang) AS thang, SUM(nilai) AS total_nilai
         FROM ${tkdTable("detail_kmk_dau", thang)}
-        GROUP BY TRIM(kdkppn), TRIM(bulan), TRIM(kdkabkota)
-      ) SUM_B ON TRIM(A.kdkppn) = SUM_B.kdkppn AND TRIM(A.bulan) = SUM_B.bulan AND TRIM(A.kdpemda) = SUM_B.kdkabkota
+        GROUP BY TRIM(kdkppn), TRIM(bulan), TRIM(kdkabkota), TRIM(thang)
+      ) SUM_B ON TRIM(A.kdkppn) = SUM_B.kdkppn AND TRIM(A.bulan) = SUM_B.bulan AND TRIM(A.kdpemda) = SUM_B.kdkabkota AND TRIM(A.thang) = SUM_B.thang
       ${whereSql}
-      ORDER BY A.bulan, A.kdkppn, A.kdpemda
+      ORDER BY A.bulan DESC, A.kdkppn, A.kdpemda
     `;
 
     logger.info("Executing DAU Transaksi query", {
@@ -732,7 +832,7 @@ export const createDauDetailTransaksi = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const data = req.body as DauDetailTransaksiBody;
+    const data = req.body as any; // Cast to any to access all fields from frontend
 
     if (!data.thang || !data.kdkppn || !data.kdpemda) {
       return res.status(400).json({
@@ -741,34 +841,283 @@ export const createDauDetailTransaksi = async (
       });
     }
 
+    // ── JENIS 3: Pencabutan Penundaan ──────────────────────────────────────────
+    // Completely different write path: does NOT touch detail_kmk_dau.
+    // Exact 10-step port of the old MySQL logic to PostgreSQL.
+    if (String(data.jenis || "").trim() === "3") {
+      const thang      = String(data.thang    || "");
+      const kdkppn     = String(data.kdkppn   || "").trim();
+      const kdpemda    = String(data.kdpemda  || "").trim();
+      const noKmk      = String(data.no_kmk   || "").trim();   // penundaan KMK (= potong / kmk_tunda)
+      const kmkCabut   = String(data.kmk_cabut || "").trim();  // pencabutan KMK number
+      const bulanCabut = Number(data.bulancabut || 0);         // 1-12
+      const kriteria   = String(data.kriteria || "").trim();
+      const jenis      = "3";
+      const monthKeys  = ["jan","peb","mar","apr","mei","jun","jul","ags","sep","okt","nov","des"] as const;
+      type MonthKey    = typeof monthKeys[number];
+      // bulanCabutPadded: "01"-"12" — ALL ref_pencabutan rows use this same bulan value
+      const bulanCabutPadded = String(bulanCabut).padStart(2, "0");
+
+      if (!noKmk || !bulanCabut) {
+        return res.status(400).json({
+          success: false,
+          message: "no_kmk (penundaan) dan bulancabut wajib diisi untuk jenis 3",
+        });
+      }
+
+      // Monthly values from frontend (full rupiah, not millions)
+      const monthValues: Record<MonthKey, number> = {} as any;
+      for (const m of monthKeys) {
+        monthValues[m] = Number((data as any)[m] || 0);
+      }
+
+      // ── Step 1: Duplicate check ──────────────────────────────────────────────
+      const dupCheck = await sequelizeMonev.query(`
+        SELECT id FROM ${tkdTable("ref_kmk_pencabutan", thang)}
+        WHERE TRIM(kmk_tunda) = :no_kmk
+          AND TRIM(kriteria)  = :kriteria
+          AND TRIM(kdkppn)    = :kdkppn
+          AND TRIM(kdpemda)   = :kdpemda
+        LIMIT 1
+      `, { type: QueryTypes.SELECT, replacements: { no_kmk: noKmk, kriteria, kdkppn, kdpemda } }) as any[];
+
+      if (dupCheck.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Data KMK ini sudah pernah dilakukan pencabutan",
+        });
+      }
+
+      // ── Step 2: Clean old ref_pencabutan for this combination ────────────────
+      await sequelizeMonev.query(`
+        DELETE FROM ${tkdTable("ref_pencabutan", thang)}
+        WHERE TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(jenis)    = :jenis
+          AND TRIM(kriteria) = :kriteria
+          AND TRIM(no_kmk)   = :no_kmk
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn, jenis, kriteria, no_kmk: noKmk } });
+
+      // ── Step 3: Insert per-month rows into ref_pencabutan ────────────────────
+      // Key detail from old app: ALL rows use bulan = BULANCABUT (not per-month index).
+      for (const m of monthKeys) {
+        const val = monthValues[m];
+        if (val > 0) {
+          await sequelizeMonev.query(`
+            INSERT INTO ${tkdTable("ref_pencabutan", thang)}
+              (id, thang, jenis, kriteria, no_kmk, kmk_cabut, bulan, uang, kdpemda, kdkppn, "createdAt", "updatedAt")
+            VALUES
+              ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_pencabutan", thang)}),
+               :thang, :jenis, :kriteria, :no_kmk, :kmk_cabut, :bulan, :uang, :kdpemda, :kdkppn,
+               DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+          `, {
+            replacements: {
+              thang, jenis, kriteria, no_kmk: noKmk, kmk_cabut: kmkCabut,
+              bulan: bulanCabutPadded,  // ALL rows use BULANCABUT, not the month index
+              uang: val, kdpemda, kdkppn,
+            },
+          });
+        }
+      }
+
+      // ── Step 4: ref_pencabutan cleanup — null fields or bulan="0" ────────────
+      await sequelizeMonev.query(`
+        DELETE FROM ${tkdTable("ref_pencabutan", thang)}
+        WHERE (kdpemda IS NULL OR kdkppn IS NULL OR jenis IS NULL
+               OR kriteria IS NULL OR no_kmk IS NULL)
+           OR (TRIM(kdpemda) = :kdpemda AND TRIM(kdkppn) = :kdkppn AND TRIM(bulan) = '0')
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn } });
+
+      // ── Step 5: Clean old ref_kmk_pencabutan ─────────────────────────────────
+      await sequelizeMonev.query(`
+        DELETE FROM ${tkdTable("ref_kmk_pencabutan", thang)}
+        WHERE TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(jenis)    = :jenis
+          AND TRIM(kriteria) = :kriteria
+          AND TRIM(kmk_cabut)= :kmk_cabut
+          AND TRIM(kmk_tunda)= :no_kmk
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn, jenis, kriteria, kmk_cabut: kmkCabut, no_kmk: noKmk } });
+
+      // ── Step 6: Aggregate ref_pencabutan → pivot → bulk INSERT ref_kmk_pencabutan ──
+      // The pivot: each grouped row has a `bulan` value; the month column matching that
+      // bulan gets `uang`, all others 0. Then SUM aggregates across rows.
+      const pencabutanRows = await sequelizeMonev.query(`
+        SELECT kdkppn, kdpemda, jenis, kriteria, bulan, SUM(uang) AS uang
+        FROM ${tkdTable("ref_pencabutan", thang)}
+        WHERE TRIM(kdkppn)   = :kdkppn
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(no_kmk)   = :no_kmk
+          AND TRIM(kriteria) = :kriteria
+        GROUP BY kdkppn, kdpemda, jenis, kriteria, bulan
+      `, { type: QueryTypes.SELECT, replacements: { kdkppn, kdpemda, no_kmk: noKmk, kriteria } }) as any[];
+
+      if (pencabutanRows.length > 0) {
+        // Build pivot: each row maps its bulan to the correct month column
+        const pivot: Record<MonthKey, number> = {
+          jan:0, peb:0, mar:0, apr:0, mei:0, jun:0,
+          jul:0, ags:0, sep:0, okt:0, nov:0, des:0,
+        };
+        for (const row of pencabutanRows) {
+          const bulanNum = parseInt(String(row.bulan || "0").trim(), 10);
+          if (bulanNum >= 1 && bulanNum <= 12) {
+            pivot[monthKeys[bulanNum - 1]] = (pivot[monthKeys[bulanNum - 1]] || 0) + Number(row.uang || 0);
+          }
+        }
+        const firstRow = pencabutanRows[0];
+        await sequelizeMonev.query(`
+          INSERT INTO ${tkdTable("ref_kmk_pencabutan", thang)}
+            (id, thang, jenis, kriteria, kmk_tunda, kmk_cabut, kdkppn, kdpemda,
+             jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des,
+             "createdAt", "updatedAt")
+          VALUES
+            ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_pencabutan", thang)}),
+             :thang, :jenis, :kriteria, :no_kmk, :kmk_cabut, :kdkppn, :kdpemda,
+             :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des,
+             DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+        `, {
+          replacements: {
+            thang,
+            jenis: String(firstRow.jenis || jenis).trim(),
+            kriteria: String(firstRow.kriteria || kriteria).trim(),
+            no_kmk: noKmk, kmk_cabut: kmkCabut, kdkppn, kdpemda,
+            ...pivot,
+          },
+        });
+      }
+
+      // ── Step 7: ref_kmk_pencabutan cleanup — all-zero rows ───────────────────
+      await sequelizeMonev.query(`
+        DELETE FROM ${tkdTable("ref_kmk_pencabutan", thang)}
+        WHERE TRIM(kdpemda)  = :kdpemda AND TRIM(kdkppn) = :kdkppn
+          AND TRIM(jenis)    = :jenis   AND TRIM(kriteria) = :kriteria
+          AND TRIM(kmk_tunda)= :no_kmk
+          AND jan=0 AND peb=0 AND mar=0 AND apr=0 AND mei=0 AND jun=0
+          AND jul=0 AND ags=0 AND sep=0 AND okt=0 AND nov=0 AND des=0
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn, jenis, kriteria, no_kmk: noKmk } });
+
+      // ── Step 8: ref_penundaan UPDATE — zero months with bulan > BULANCABUT ───
+      await sequelizeMonev.query(`
+        UPDATE ${tkdTable("ref_penundaan", thang)}
+        SET uang = '0', "updatedAt" = DATE_TRUNC('second', NOW())
+        WHERE CAST(TRIM(bulan) AS INTEGER) > :bulanCabut
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(no_kmk)   = :no_kmk
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kriteria) = :kriteria
+      `, { replacements: { bulanCabut, kdkppn, no_kmk: noKmk, kdpemda, kriteria } });
+
+      // ── Step 9: ref_kmk_penundaan UPDATE — fall-through zero + set kmk_cabut ─
+      // Zero all months AFTER bulanCabut (cascade, like fall-through switch)
+      const zeroSets = monthKeys
+        .map((m, i) => (i + 1 > bulanCabut ? `${m} = 0` : null))
+        .filter(Boolean);
+
+      const updateSets9 = [
+        `kmk_cabut = :kmk_cabut`,
+        ...zeroSets,
+        `"updatedAt" = DATE_TRUNC('second', NOW())`,
+      ].join(", ");
+
+      await sequelizeMonev.query(`
+        UPDATE ${tkdTable("ref_kmk_penundaan", thang)}
+        SET ${updateSets9}
+        WHERE TRIM(no_kmk)   = :no_kmk
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(jenis)    = :jenis
+          AND TRIM(kriteria) = :kriteria
+      `, { replacements: { kmk_cabut: kmkCabut, no_kmk: noKmk, kdpemda, kdkppn, jenis, kriteria } });
+
+      // ── Step 10: ref_kmk_penundaan INSERT — "SUDAH DILAKUKAN PENCABUTAN" row ─
+      // Re-aggregate from ref_kmk_pencabutan for accurate monthly sums
+      const aggRows = await sequelizeMonev.query(`
+        SELECT kdkppn, kdpemda, jenis, kriteria,
+               SUM(jan) AS jan, SUM(peb) AS peb, SUM(mar) AS mar, SUM(apr) AS apr,
+               SUM(mei) AS mei, SUM(jun) AS jun, SUM(jul) AS jul, SUM(ags) AS ags,
+               SUM(sep) AS sep, SUM(okt) AS okt, SUM(nov) AS nov, SUM(des) AS des
+        FROM ${tkdTable("ref_kmk_pencabutan", thang)}
+        WHERE TRIM(kdkppn)   = :kdkppn
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kmk_tunda)= :no_kmk
+          AND TRIM(kriteria) = :kriteria
+        GROUP BY kdkppn, kdpemda, jenis, kriteria
+      `, { type: QueryTypes.SELECT, replacements: { kdkppn, kdpemda, no_kmk: noKmk, kriteria } }) as any[];
+
+      for (const agg of aggRows) {
+        const aggMonths: Record<MonthKey, number> = {} as any;
+        for (const m of monthKeys) aggMonths[m] = Number(agg[m] || 0);
+
+        await sequelizeMonev.query(`
+          INSERT INTO ${tkdTable("ref_kmk_penundaan", thang)}
+            (id, thang, jenis, kriteria, no_kmk, uraian, kdkppn, kdpemda,
+             jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des,
+             update_data, status_cabut, kmk_cabut, "createdAt", "updatedAt")
+          VALUES
+            ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_penundaan", thang)}),
+             :thang, :jenis, :kriteria, :no_kmk, 'SUDAH DILAKUKAN PENCABUTAN',
+             :kdkppn, :kdpemda,
+             :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des,
+             DATE_TRUNC('second', NOW()), '1', :kmk_cabut,
+             DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+        `, {
+          replacements: {
+            thang,
+            jenis: String(agg.jenis || jenis).trim(),
+            kriteria: String(agg.kriteria || kriteria).trim(),
+            no_kmk: noKmk, kdkppn, kdpemda, kmk_cabut: kmkCabut,
+            ...aggMonths,
+          },
+        });
+      }
+
+      cache.flushAll();
+      logger.info("Jenis=3 Pencabutan Penundaan selesai", { thang, kdkppn, kdpemda, noKmk, kmkCabut, bulanCabut });
+
+      return res.status(201).json({
+        success: true,
+        message: "Data Pencabutan Berhasil Disimpan",
+      });
+    }
+    // ── END JENIS 3 ────────────────────────────────────────────────────────────
+    const deleteSql = `
+      DELETE FROM ${tkdTable("detail_kmk_dau", data.thang)}
+      WHERE kdkppn = :kdkppn AND bulan = :bulan AND kdkabkota = :kdpemda AND thang = :thang 
+        AND no_kmk = :no_kmk AND kdakun = :kdakun
+    `;
+    
+    await sequelizeMonev.query(deleteSql, {
+      type: QueryTypes.DELETE,
+      replacements: {
+        kdkppn: String(data.kdkppn || ""),
+        bulan: String(data.bulan || ""),
+        kdpemda: String(data.kdpemda || ""),
+        thang: String(data.thang || ""),
+        no_kmk: String(data.no_kmk || ""),
+        kdakun: String(data.kdakun || "")
+      }
+    });
+
     const sql = `
-      INSERT INTO ${tkdTable("dau_detail_transaksi", data.thang)} 
-      (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
+      INSERT INTO ${tkdTable("detail_kmk_dau", data.thang)} 
+      (id, thang, bulan, nmbulan, kdkppn, kdkabkota, jenis_kmk, kriteria, no_kmk, kdakun, nilai, kdsatker, kdlokasi, update_data, "createdAt", "updatedAt")
       VALUES 
-      (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, NOW())
-      ON DUPLICATE KEY UPDATE
-      jan = VALUES(jan), peb = VALUES(peb), mar = VALUES(mar), apr = VALUES(apr),
-      mei = VALUES(mei), jun = VALUES(jun), jul = VALUES(jul), ags = VALUES(ags),
-      sep = VALUES(sep), okt = VALUES(okt), nov = VALUES(nov), des = VALUES(des),
-      updated_at = NOW()
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("detail_kmk_dau", data.thang)}), :thang, :bulan, :nmbulan, :kdkppn, :kdpemda, :jenis_kmk, :kriteria, :no_kmk, :kdakun, :nilai, :kdsatker, :kdlokasi, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
-      thang: data.thang,
-      kdkppn: data.kdkppn,
-      kdpemda: data.kdpemda,
-      jan: (data.jan || 0) * 1000000,
-      peb: (data.peb || 0) * 1000000,
-      mar: (data.mar || 0) * 1000000,
-      apr: (data.apr || 0) * 1000000,
-      mei: (data.mei || 0) * 1000000,
-      jun: (data.jun || 0) * 1000000,
-      jul: (data.jul || 0) * 1000000,
-      ags: (data.ags || 0) * 1000000,
-      sep: (data.sep || 0) * 1000000,
-      okt: (data.okt || 0) * 1000000,
-      nov: (data.nov || 0) * 1000000,
-      des: (data.des || 0) * 1000000,
+      thang: String(data.thang || ""),
+      bulan: String(data.bulan || ""),
+      nmbulan: String(data.nmbulan || "").toUpperCase(),
+      kdkppn: String(data.kdkppn || ""),
+      kdpemda: String(data.kdpemda || ""),
+      jenis_kmk: String(data.jenis || ""),
+      kriteria: String(data.kriteria || ""),
+      no_kmk: String(data.no_kmk || ""),
+      kdakun: String(data.kdakun || ""),
+      nilai: Number(data.nilai || 0),
+      kdsatker: String(data.kdsatker || ""),
+      kdlokasi: String(data.kdlokasi || "")
     };
 
     logger.info("Creating DAU Detail Transaksi", replacements);
@@ -777,6 +1126,121 @@ export const createDauDetailTransaksi = async (
       type: QueryTypes.INSERT,
       replacements,
     });
+
+    // --- Sync rekap table: update potongan column (or insert new row if none exists) ---
+    try {
+      // Re-aggregate total potongan for this (thang, bulan, kdkppn, kdpemda) after the insert
+      const totalPotonganRows = await sequelizeMonev.query(`
+        SELECT COALESCE(SUM(nilai), 0) AS total_potongan
+        FROM ${tkdTable("detail_kmk_dau", data.thang)}
+        WHERE TRIM(kdkppn)    = :kdkppn
+          AND TRIM(bulan)     = :bulan
+          AND TRIM(kdkabkota) = :kdpemda
+          AND TRIM(thang)     = :thang
+      `, {
+        type: QueryTypes.SELECT,
+        replacements: {
+          kdkppn:  String(data.kdkppn  || ""),
+          bulan:   String(data.bulan   || ""),
+          kdpemda: String(data.kdpemda || ""),
+          thang:   String(data.thang   || ""),
+        },
+      }) as any[];
+
+      const totalPotongan = Number(totalPotonganRows[0]?.total_potongan || 0);
+
+      // CTE upsert:
+      //  1. UPDATE existing rekap row → RETURNING id goes into `updated`
+      //  2. INSERT new row only when `updated` is empty (no row was updated)
+      //     Reference fields (nmkppn, nmpemda, alokasi_bulan, kdkanwil) are
+      //     looked up from existing tables so the new row is complete.
+      const upsertRekapSql = `
+        WITH updated AS (
+          UPDATE ${tkdTable("rekap", data.thang)}
+          SET    potongan     = :total_potongan,
+                 salur        = GREATEST(alokasi_bulan - :total_potongan, 0),
+                 "updatedAt"  = DATE_TRUNC('second', NOW())
+          WHERE  TRIM(thang)   = :thang
+            AND  TRIM(bulan)   = :bulan
+            AND  TRIM(kdkppn)  = :kdkppn
+            AND  TRIM(kdpemda) = :kdpemda
+          RETURNING id
+        )
+        INSERT INTO ${tkdTable("rekap", data.thang)}
+          (id, thang, bulan, kdkppn, nmkppn, kdpemda, nmpemda, nmbulan,
+           pagu, alokasi_bulan, tunda, cabut, potongan, salur, kdkanwil,
+           "createdAt", "updatedAt")
+        SELECT
+          (SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("rekap", data.thang)}),
+          :thang,
+          :bulan,
+          :kdkppn,
+          COALESCE(
+            (SELECT TRIM(nmkppn) FROM ${tkdTable("m_transaksi", data.thang)}
+             WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda LIMIT 1),
+            ''
+          ),
+          :kdpemda,
+          COALESCE(
+            (SELECT TRIM(nmpemda) FROM ${tkdTable("m_transaksi", data.thang)}
+             WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda LIMIT 1),
+            ''
+          ),
+          :nmbulan,
+          0,
+          COALESCE(
+            (SELECT alokasi FROM ${tkdTable("alokasi_bulanan_list", data.thang)}
+             WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
+               AND TRIM(bulan) = :bulan AND TRIM(thang) = :thang LIMIT 1),
+            0
+          ),
+          0,
+          0,
+          :total_potongan,
+          GREATEST(
+            COALESCE(
+              (SELECT alokasi FROM ${tkdTable("alokasi_bulanan_list", data.thang)}
+               WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
+                 AND TRIM(bulan) = :bulan AND TRIM(thang) = :thang LIMIT 1),
+              0
+            ) - :total_potongan,
+            0
+          ),
+          COALESCE(
+            (SELECT TRIM(kdkanwil) FROM ${tkdTable("rekap", data.thang)}
+             WHERE TRIM(kdkppn) = :kdkppn LIMIT 1),
+            ''
+          ),
+          DATE_TRUNC('second', NOW()),
+          DATE_TRUNC('second', NOW())
+        WHERE NOT EXISTS (SELECT 1 FROM updated)
+      `;
+
+      await sequelizeMonev.query(upsertRekapSql, {
+        replacements: {
+          total_potongan: totalPotongan,
+          thang:   String(data.thang   || ""),
+          bulan:   String(data.bulan   || ""),
+          kdkppn:  String(data.kdkppn  || ""),
+          kdpemda: String(data.kdpemda || ""),
+          nmbulan: String(data.nmbulan || "").toUpperCase(),
+        },
+      });
+
+      logger.info("Rekap table synced with new potongan", {
+        thang: data.thang,
+        bulan: data.bulan,
+        kdkppn: data.kdkppn,
+        kdpemda: data.kdpemda,
+        totalPotongan,
+      });
+    } catch (rekapError: any) {
+      // Log but do not abort the response — detail_kmk_dau is already committed
+      // and getDauRekapBulanan/getDauRekapByPemda compute live potongan via COALESCE
+      logger.error(`Failed to sync rekap table after potongan insert: ${rekapError.message}`, {
+        stack: rekapError.stack,
+      });
+    }
 
     // Clear related cache
     cache.flushAll();
@@ -831,32 +1295,40 @@ export const getDauRekapBulanan = async (
 
     const cacheKey = `dau_rekap_bulanan_${kdpemda}_${bulan}_${thang || 'default'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
     const sql = `
-      SELECT thang,
-             kdpemda,
-             nmpemda,
-             pagu,
-             alokasi_bulan,
-             UPPER(nmbulan) AS nmbulan,
-             bulan,
-             tunda,
-             cabut,
-             potongan,
-             salur
-      FROM ${tkdTable("rekap", thang)}
-      WHERE CAST(kdpemda AS INTEGER) = CAST(:kdpemda AS INTEGER)
-        AND CAST(bulan AS INTEGER) = CAST(:bulan AS INTEGER)
+      SELECT r.thang,
+             r.kdpemda,
+             r.nmpemda,
+             r.pagu,
+             r.alokasi_bulan,
+             UPPER(r.nmbulan) AS nmbulan,
+             r.bulan,
+             r.tunda,
+             r.cabut,
+             COALESCE(p.potongan_total, r.potongan) AS potongan,
+             r.salur
+      FROM ${tkdTable("rekap", thang)} r
+      LEFT JOIN (
+        SELECT thang, kdkabkota, bulan, SUM(nilai) AS potongan_total
+        FROM ${tkdTable("detail_kmk_dau", thang)}
+        GROUP BY thang, kdkabkota, bulan
+      ) p ON CAST(r.kdpemda AS INTEGER) = CAST(p.kdkabkota AS INTEGER)
+         AND CAST(r.bulan AS INTEGER) = CAST(p.bulan AS INTEGER)
+         AND CAST(r.thang AS INTEGER) = CAST(p.thang AS INTEGER)
+      WHERE CAST(r.kdpemda AS INTEGER) = CAST(:kdpemda AS INTEGER)
+        AND CAST(r.bulan AS INTEGER) = CAST(:bulan AS INTEGER)
+        ${thang ? 'AND CAST(r.thang AS INTEGER) = CAST(:thang AS INTEGER)' : ''}
     `;
 
-    logger.info("Executing DAU Rekap Bulanan query", { kdpemda, bulan });
+    logger.info("Executing DAU Rekap Bulanan query", { kdpemda, bulan, thang });
 
     const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
-      replacements: { kdpemda, bulan },
+      replacements: { kdpemda, bulan, thang },
     });
 
     cache.set(cacheKey, rows);
@@ -868,6 +1340,58 @@ export const getDauRekapBulanan = async (
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
+ * Get DAU Rekap Bulanan per Akun (potongan breakdown by kdakun)
+ */
+export const getDauRekapBulananPerAkun = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { kdpemda, bulan, thang } = req.query as { kdpemda?: string; bulan?: string; thang?: string };
+
+    if (!kdpemda || !bulan || kdpemda === "undefined" || kdpemda === "null" || kdpemda.trim() === "" ||
+        bulan === "undefined" || bulan === "null" || bulan.trim() === "") {
+      return res.status(400).json({
+        success: false,
+        message: "kdpemda and bulan are required",
+      });
+    }
+
+    const bulanNum = parseInt(bulan);
+    if (isNaN(bulanNum) || bulanNum < 1 || bulanNum > 12) {
+      return res.status(400).json({ success: false, message: "bulan must be between 1 and 12" });
+    }
+
+    const sql = `
+      SELECT
+        TRIM(kdakun)    AS kdakun,
+        TRIM(kdkabkota) AS kdpemda,
+        TRIM(bulan)     AS bulan,
+        TRIM(thang)     AS thang,
+        SUM(nilai)      AS nilai
+      FROM ${tkdTable("detail_kmk_dau", thang)}
+      WHERE CAST(TRIM(kdkabkota) AS INTEGER) = CAST(:kdpemda AS INTEGER)
+        AND CAST(TRIM(bulan)     AS INTEGER) = :bulanNum
+        ${thang ? 'AND CAST(TRIM(thang) AS INTEGER) = CAST(:thang AS INTEGER)' : ''}
+      GROUP BY TRIM(kdakun), TRIM(kdkabkota), TRIM(bulan), TRIM(thang)
+      ORDER BY TRIM(kdakun)
+    `;
+
+    logger.info("Executing DAU Rekap Bulanan per Akun query", { kdpemda, bulan, thang });
+
+    const rows = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdpemda: kdpemda.trim(), bulanNum, thang },
+    });
+
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching DAU Rekap Bulanan per Akun: ${error.message}`, { stack: error.stack });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -892,35 +1416,43 @@ export const getDauRekapByPemda = async (
 
     const cacheKey = `dau_rekap_${kdpemda}_${thang || 'default'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
     const sql = `
-      SELECT thang,
-             bulan,
-             kdkppn,
-             nmkppn,
-             kdpemda,
-             nmpemda,
-             nmbulan,
-             pagu,
-             alokasi_bulan,
-             tunda,
-             cabut,
-             potongan,
-             salur,
-             kdkanwil
-      FROM ${tkdTable("rekap", thang)}
-      WHERE kdpemda = :kdpemda
-      ORDER BY thang, bulan
+      SELECT r.thang,
+             r.bulan,
+             r.kdkppn,
+             r.nmkppn,
+             r.kdpemda,
+             r.nmpemda,
+             r.nmbulan,
+             r.pagu,
+             r.alokasi_bulan,
+             r.tunda,
+             r.cabut,
+             COALESCE(p.potongan_total, r.potongan) AS potongan,
+             r.salur,
+             r.kdkanwil
+      FROM ${tkdTable("rekap", thang)} r
+      LEFT JOIN (
+        SELECT thang, kdkabkota, bulan, SUM(nilai) AS potongan_total
+        FROM ${tkdTable("detail_kmk_dau", thang)}
+        GROUP BY thang, kdkabkota, bulan
+      ) p ON CAST(r.kdpemda AS INTEGER) = CAST(p.kdkabkota AS INTEGER)
+         AND CAST(r.bulan AS INTEGER) = CAST(p.bulan AS INTEGER)
+         AND CAST(r.thang AS INTEGER) = CAST(p.thang AS INTEGER)
+      WHERE r.kdpemda = :kdpemda
+        ${thang ? 'AND CAST(r.thang AS INTEGER) = CAST(:thang AS INTEGER)' : ''}
+      ORDER BY r.thang, r.bulan
     `;
 
-    logger.info("Executing DAU Rekap by pemda query", { kdpemda });
+    logger.info("Executing DAU Rekap by pemda query", { kdpemda, thang });
 
     const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
-      replacements: { kdpemda },
+      replacements: { kdpemda, thang },
     });
 
     cache.set(cacheKey, rows);
@@ -946,7 +1478,7 @@ export const getRefJenisOptions = async (
     const { year } = req.query as { year?: string };
     const cacheKey = `ref_jenis_options_${year || 'all'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -991,7 +1523,7 @@ export const getRefKriteriaByJenis = async (
 
     const cacheKey = `ref_kriteria_${jenis}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1041,7 +1573,7 @@ export const getRefDasarPemotonganByKriteria = async (
 
     const cacheKey = `ref_dasar_pemotongan_${kriteria}_${year || 'all'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1129,7 +1661,7 @@ export const getKmkDauList = async (
 
     const cacheKey = `kmk_dau_list_${normalizedYear || "all"}_${scopedKdkanwil || "all"}_${scopedKdkppn || "all"}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1329,7 +1861,7 @@ export const getDauPenundaanCabutByPemda = async (
 
     const cacheKey = `dau_penundaan_cabut_${kdpemda}_${thang || 'default'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1365,14 +1897,15 @@ export const getDauPenundaanCabutByPemda = async (
         GROUP BY d.jenis, d.kriteria, d.kmk_cabut, d.kdkppn, d.kdpemda, d.kmk_tunda
       ) d ON a.jenis = d.jenis AND a.kriteria = d.kriteria AND a.kdkppn = d.kdkppn AND a.kdpemda = d.kdpemda AND a.no_kmk = d.kmk_tunda
       WHERE a.kdpemda = :kdpemda
+        ${thang ? 'AND CAST(a.thang AS INTEGER) = CAST(:thang AS INTEGER)' : ''}
       ORDER BY a.no_kmk
     `;
 
-    logger.info("Executing Penundaan & Pencabutan by pemda query", { kdpemda });
+    logger.info("Executing DAU Penundaan Cabut query", { kdpemda, thang });
 
     const rows = await sequelizeMonev.query(sql, {
       type: QueryTypes.SELECT,
-      replacements: { kdpemda },
+      replacements: { kdpemda, thang },
     });
 
     cache.set(cacheKey, rows);
@@ -1402,7 +1935,7 @@ export const getKmkPenundaanList = async (
 
     const cacheKey = `kmk_penundaan_${no_kmk}_${thang || 'all'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1522,7 +2055,7 @@ export const getDasarPenundaanOptions = async (
     const { year } = req.query as { year?: string };
     const cacheKey = "dasar_penundaan_options";
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1572,7 +2105,7 @@ export const getDasarPencabutanOptions = async (
     const { year } = req.query as { year?: string };
     const cacheKey = "kmk_dasar_pencabutan_options";
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1627,7 +2160,7 @@ export const getKppnByNoKmk = async (
 
     const cacheKey = `kmk_kppn_by_${kmk}`;
     const cached = cache.get(cacheKey) as Row[] | undefined;
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1674,7 +2207,7 @@ export const getKabKotaByNoKmk = async (
 
     const cacheKey = `kmk_kabkota_by_${kppnCode || 'all'}`;
     const cached = cache.get(cacheKey) as Row[] | undefined;
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1727,7 +2260,7 @@ export const getKmkPotonganList = async (
 
     const cacheKey = `kmk_potongan_${no_kmk}_${thang}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1802,7 +2335,7 @@ export const getKmkPemotonganList = async (
 
     const cacheKey = `kmk_pemotongan_${no_kmk}_${thang || 'all'}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1917,7 +2450,7 @@ export const getKmkPencabutanByNoKmk = async (
 
     const cacheKey = `kmk_pencabutan_data_${no_kmk}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -1976,7 +2509,7 @@ export const getRefKodeAkunOptions = async (
 
     const cacheKey = `ref_kode_akun_${kriteria}`;
     const cached = cache.get(cacheKey);
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -2019,7 +2552,7 @@ export const getUploadLaporanKeuanganKppn = async (
     const cacheKey = `upload_laporan_keuangan_kppn_${tahun || "all"}_${kdkppn || "all"}`;
     const cached = cache.get(cacheKey);
 
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -2214,7 +2747,7 @@ export const getUploadLaporanMonevKppn = async (
     const cacheKey = `upload_laporan_monev_kppn_${tahun || "all"}_${kdkppn || "all"}_${periode || "all"}`;
     const cached = cache.get(cacheKey);
 
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
@@ -2413,7 +2946,7 @@ export const getUploadLaporanMonevKanwil = async (
     const cacheKey = `upload_laporan_monev_kanwil_${tahun || "all"}_${kdkanwil || "all"}_${periode || "all"}`;
     const cached = cache.get(cacheKey);
 
-    if (cached) {
+    if (false && cached) { // Caching disabled for realtime data
       return res.json({ success: true, data: cached });
     }
 
