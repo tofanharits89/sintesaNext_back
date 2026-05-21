@@ -838,166 +838,240 @@ export const createDauDetailTransaksi = async (
 
     // ── JENIS 3: Pencabutan Penundaan ──────────────────────────────────────────
     // Completely different write path: does NOT touch detail_kmk_dau.
-    // Replicates the 7-step MySQL logic from the old app, ported to PostgreSQL.
+    // Exact 10-step port of the old MySQL logic to PostgreSQL.
     if (String(data.jenis || "").trim() === "3") {
-      const thang    = String(data.thang    || "");
-      const kdkppn   = String(data.kdkppn   || "").trim();
-      const kdpemda  = String(data.kdpemda  || "").trim();
-      const noKmk    = String(data.no_kmk   || "").trim();   // the penundaan KMK
-      const kmkCabut = String(data.kmk_cabut || "").trim();  // the pencabutan KMK number
-      const bulanCabut = Number(data.bulancabut || 0);       // month of revocation (1-12)
-      const kriteria  = String(data.kriteria || "").trim();
-      const jenis     = "3";
-      const monthKeys = ["jan","peb","mar","apr","mei","jun","jul","ags","sep","okt","nov","des"] as const;
-      type MonthKey = typeof monthKeys[number];
+      const thang      = String(data.thang    || "");
+      const kdkppn     = String(data.kdkppn   || "").trim();
+      const kdpemda    = String(data.kdpemda  || "").trim();
+      const noKmk      = String(data.no_kmk   || "").trim();   // penundaan KMK (= potong / kmk_tunda)
+      const kmkCabut   = String(data.kmk_cabut || "").trim();  // pencabutan KMK number
+      const bulanCabut = Number(data.bulancabut || 0);         // 1-12
+      const kriteria   = String(data.kriteria || "").trim();
+      const jenis      = "3";
+      const monthKeys  = ["jan","peb","mar","apr","mei","jun","jul","ags","sep","okt","nov","des"] as const;
+      type MonthKey    = typeof monthKeys[number];
+      // bulanCabutPadded: "01"-"12" — ALL ref_pencabutan rows use this same bulan value
+      const bulanCabutPadded = String(bulanCabut).padStart(2, "0");
 
       if (!noKmk || !bulanCabut) {
         return res.status(400).json({
           success: false,
-          message: "no_kmk (penundaan) and bulancabut are required for jenis 3",
+          message: "no_kmk (penundaan) dan bulancabut wajib diisi untuk jenis 3",
         });
       }
 
-      // Monthly values sent from frontend (already in full rupiah, not millions)
+      // Monthly values from frontend (full rupiah, not millions)
       const monthValues: Record<MonthKey, number> = {} as any;
       for (const m of monthKeys) {
         monthValues[m] = Number((data as any)[m] || 0);
       }
 
-      // ── Step 1 & 2: ref_pencabutan — DELETE then INSERT per month where nilai > 0 ──
+      // ── Step 1: Duplicate check ──────────────────────────────────────────────
+      const dupCheck = await sequelizeMonev.query(`
+        SELECT id FROM ${tkdTable("ref_kmk_pencabutan", thang)}
+        WHERE TRIM(kmk_tunda) = :no_kmk
+          AND TRIM(kriteria)  = :kriteria
+          AND TRIM(kdkppn)    = :kdkppn
+          AND TRIM(kdpemda)   = :kdpemda
+        LIMIT 1
+      `, { type: QueryTypes.SELECT, replacements: { no_kmk: noKmk, kriteria, kdkppn, kdpemda } }) as any[];
+
+      if (dupCheck.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Data KMK ini sudah pernah dilakukan pencabutan",
+        });
+      }
+
+      // ── Step 2: Clean old ref_pencabutan for this combination ────────────────
       await sequelizeMonev.query(`
         DELETE FROM ${tkdTable("ref_pencabutan", thang)}
-        WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
-          AND TRIM(no_kmk) = :no_kmk
-      `, { type: QueryTypes.DELETE, replacements: { kdkppn, kdpemda, no_kmk: noKmk } });
+        WHERE TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(jenis)    = :jenis
+          AND TRIM(kriteria) = :kriteria
+          AND TRIM(no_kmk)   = :no_kmk
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn, jenis, kriteria, no_kmk: noKmk } });
 
-      for (let i = 0; i < monthKeys.length; i++) {
-        const m = monthKeys[i];
-        const monthNum = i + 1;
+      // ── Step 3: Insert per-month rows into ref_pencabutan ────────────────────
+      // Key detail from old app: ALL rows use bulan = BULANCABUT (not per-month index).
+      for (const m of monthKeys) {
         const val = monthValues[m];
         if (val > 0) {
           await sequelizeMonev.query(`
             INSERT INTO ${tkdTable("ref_pencabutan", thang)}
-              (id, thang, bulan, kdkppn, kdpemda, no_kmk, jenis, kriteria, uang, "createdAt", "updatedAt")
+              (id, thang, jenis, kriteria, no_kmk, kmk_cabut, bulan, uang, kdpemda, kdkppn, "createdAt", "updatedAt")
             VALUES
               ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_pencabutan", thang)}),
-               :thang, :bulan, :kdkppn, :kdpemda, :no_kmk, :jenis, :kriteria, :uang,
+               :thang, :jenis, :kriteria, :no_kmk, :kmk_cabut, :bulan, :uang, :kdpemda, :kdkppn,
                DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
           `, {
             replacements: {
-              thang, bulan: String(monthNum).padStart(2, "0"),
-              kdkppn, kdpemda, no_kmk: noKmk, jenis, kriteria, uang: val,
+              thang, jenis, kriteria, no_kmk: noKmk, kmk_cabut: kmkCabut,
+              bulan: bulanCabutPadded,  // ALL rows use BULANCABUT, not the month index
+              uang: val, kdpemda, kdkppn,
             },
           });
         }
       }
 
-      // ── Step 2b: ref_pencabutan cleanup — remove rows with null fields or bulan="0" ──
+      // ── Step 4: ref_pencabutan cleanup — null fields or bulan="0" ────────────
       await sequelizeMonev.query(`
         DELETE FROM ${tkdTable("ref_pencabutan", thang)}
-        WHERE kdkppn IS NULL OR kdpemda IS NULL OR no_kmk IS NULL
-           OR TRIM(bulan) = '0' OR TRIM(bulan) = ''
-      `, { type: QueryTypes.DELETE, replacements: {} });
+        WHERE (kdpemda IS NULL OR kdkppn IS NULL OR jenis IS NULL
+               OR kriteria IS NULL OR no_kmk IS NULL)
+           OR (TRIM(kdpemda) = :kdpemda AND TRIM(kdkppn) = :kdkppn AND TRIM(bulan) = '0')
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn } });
 
-      // ── Step 3: ref_kmk_pencabutan — DELETE then bulk INSERT (pivot monthly sums) ──
+      // ── Step 5: Clean old ref_kmk_pencabutan ─────────────────────────────────
       await sequelizeMonev.query(`
         DELETE FROM ${tkdTable("ref_kmk_pencabutan", thang)}
-        WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
-          AND TRIM(kmk_tunda) = :no_kmk
-      `, { type: QueryTypes.DELETE, replacements: { kdkppn, kdpemda, no_kmk: noKmk } });
+        WHERE TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(jenis)    = :jenis
+          AND TRIM(kriteria) = :kriteria
+          AND TRIM(kmk_cabut)= :kmk_cabut
+          AND TRIM(kmk_tunda)= :no_kmk
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn, jenis, kriteria, kmk_cabut: kmkCabut, no_kmk: noKmk } });
 
-      // Aggregate: one row per (kdkppn, kdpemda, no_kmk) with 12 monthly columns
-      const monthSumCols = monthKeys
-        .map((m, i) => `COALESCE(SUM(CASE WHEN CAST(TRIM(bulan) AS INTEGER) = ${i + 1} THEN uang ELSE 0 END), 0) AS ${m}`)
-        .join(", ");
-
-      await sequelizeMonev.query(`
-        INSERT INTO ${tkdTable("ref_kmk_pencabutan", thang)}
-          (id, thang, jenis, kriteria, kmk_tunda, kmk_cabut, kdkppn, kdpemda,
-           jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des,
-           "createdAt", "updatedAt")
-        SELECT
-          (SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_pencabutan", thang)}),
-          :thang, :jenis, :kriteria, :no_kmk, :kmk_cabut, :kdkppn, :kdpemda,
-          ${monthSumCols},
-          DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW())
+      // ── Step 6: Aggregate ref_pencabutan → pivot → bulk INSERT ref_kmk_pencabutan ──
+      // The pivot: each grouped row has a `bulan` value; the month column matching that
+      // bulan gets `uang`, all others 0. Then SUM aggregates across rows.
+      const pencabutanRows = await sequelizeMonev.query(`
+        SELECT kdkppn, kdpemda, jenis, kriteria, bulan, SUM(uang) AS uang
         FROM ${tkdTable("ref_pencabutan", thang)}
-        WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
-          AND TRIM(no_kmk) = :no_kmk
-      `, {
-        replacements: { thang, jenis, kriteria, no_kmk: noKmk, kmk_cabut: kmkCabut, kdkppn, kdpemda },
-      });
+        WHERE TRIM(kdkppn)   = :kdkppn
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(no_kmk)   = :no_kmk
+          AND TRIM(kriteria) = :kriteria
+        GROUP BY kdkppn, kdpemda, jenis, kriteria, bulan
+      `, { type: QueryTypes.SELECT, replacements: { kdkppn, kdpemda, no_kmk: noKmk, kriteria } }) as any[];
 
-      // ── Step 4: ref_kmk_pencabutan cleanup — remove rows where all 12 months = 0 ──
-      await sequelizeMonev.query(`
-        DELETE FROM ${tkdTable("ref_kmk_pencabutan", thang)}
-        WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
-          AND TRIM(kmk_tunda) = :no_kmk
-          AND jan = 0 AND peb = 0 AND mar = 0 AND apr = 0 AND mei = 0 AND jun = 0
-          AND jul = 0 AND ags = 0 AND sep = 0 AND okt = 0 AND nov = 0 AND des = 0
-      `, { type: QueryTypes.DELETE, replacements: { kdkppn, kdpemda, no_kmk: noKmk } });
-
-      // ── Step 5: ref_penundaan UPDATE — zero out months AFTER bulancabut ──
-      // Months with index > bulanCabut get set to 0
-      const zeroAfterBulan = monthKeys
-        .map((m, i) => (i + 1 > bulanCabut ? `${m} = 0` : null))
-        .filter(Boolean)
-        .join(", ");
-
-      if (zeroAfterBulan) {
+      if (pencabutanRows.length > 0) {
+        // Build pivot: each row maps its bulan to the correct month column
+        const pivot: Record<MonthKey, number> = {
+          jan:0, peb:0, mar:0, apr:0, mei:0, jun:0,
+          jul:0, ags:0, sep:0, okt:0, nov:0, des:0,
+        };
+        for (const row of pencabutanRows) {
+          const bulanNum = parseInt(String(row.bulan || "0").trim(), 10);
+          if (bulanNum >= 1 && bulanNum <= 12) {
+            pivot[monthKeys[bulanNum - 1]] = (pivot[monthKeys[bulanNum - 1]] || 0) + Number(row.uang || 0);
+          }
+        }
+        const firstRow = pencabutanRows[0];
         await sequelizeMonev.query(`
-          UPDATE ${tkdTable("ref_penundaan", thang)}
-          SET ${zeroAfterBulan}, "updatedAt" = DATE_TRUNC('second', NOW())
-          WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
-            AND TRIM(no_kmk) = :no_kmk
-        `, { replacements: { kdkppn, kdpemda, no_kmk: noKmk } });
+          INSERT INTO ${tkdTable("ref_kmk_pencabutan", thang)}
+            (id, thang, jenis, kriteria, kmk_tunda, kmk_cabut, kdkppn, kdpemda,
+             jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des,
+             "createdAt", "updatedAt")
+          VALUES
+            ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_pencabutan", thang)}),
+             :thang, :jenis, :kriteria, :no_kmk, :kmk_cabut, :kdkppn, :kdpemda,
+             :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des,
+             DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+        `, {
+          replacements: {
+            thang,
+            jenis: String(firstRow.jenis || jenis).trim(),
+            kriteria: String(firstRow.kriteria || kriteria).trim(),
+            no_kmk: noKmk, kmk_cabut: kmkCabut, kdkppn, kdpemda,
+            ...pivot,
+          },
+        });
       }
 
-      // ── Step 6: ref_kmk_penundaan UPDATE — zero out months after bulancabut + set kmk_cabut ──
-      // Fall-through switch logic: months from (bulanCabut+1) to 12 get zeroed
-      const zeroAfterBulanKmk = monthKeys
-        .map((m, i) => (i + 1 > bulanCabut ? `${m} = 0` : null))
-        .filter(Boolean)
-        .join(", ");
+      // ── Step 7: ref_kmk_pencabutan cleanup — all-zero rows ───────────────────
+      await sequelizeMonev.query(`
+        DELETE FROM ${tkdTable("ref_kmk_pencabutan", thang)}
+        WHERE TRIM(kdpemda)  = :kdpemda AND TRIM(kdkppn) = :kdkppn
+          AND TRIM(jenis)    = :jenis   AND TRIM(kriteria) = :kriteria
+          AND TRIM(kmk_tunda)= :no_kmk
+          AND jan=0 AND peb=0 AND mar=0 AND apr=0 AND mei=0 AND jun=0
+          AND jul=0 AND ags=0 AND sep=0 AND okt=0 AND nov=0 AND des=0
+      `, { type: QueryTypes.DELETE, replacements: { kdpemda, kdkppn, jenis, kriteria, no_kmk: noKmk } });
 
-      const kmkPenundaanUpdateSets = [
+      // ── Step 8: ref_penundaan UPDATE — zero months with bulan > BULANCABUT ───
+      await sequelizeMonev.query(`
+        UPDATE ${tkdTable("ref_penundaan", thang)}
+        SET uang = '0', "updatedAt" = DATE_TRUNC('second', NOW())
+        WHERE CAST(TRIM(bulan) AS INTEGER) > :bulanCabut
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(no_kmk)   = :no_kmk
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kriteria) = :kriteria
+      `, { replacements: { bulanCabut, kdkppn, no_kmk: noKmk, kdpemda, kriteria } });
+
+      // ── Step 9: ref_kmk_penundaan UPDATE — fall-through zero + set kmk_cabut ─
+      // Zero all months AFTER bulanCabut (cascade, like fall-through switch)
+      const zeroSets = monthKeys
+        .map((m, i) => (i + 1 > bulanCabut ? `${m} = 0` : null))
+        .filter(Boolean);
+
+      const updateSets9 = [
         `kmk_cabut = :kmk_cabut`,
-        ...(zeroAfterBulanKmk ? [zeroAfterBulanKmk] : []),
+        ...zeroSets,
         `"updatedAt" = DATE_TRUNC('second', NOW())`,
       ].join(", ");
 
       await sequelizeMonev.query(`
         UPDATE ${tkdTable("ref_kmk_penundaan", thang)}
-        SET ${kmkPenundaanUpdateSets}
-        WHERE TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda
-          AND TRIM(no_kmk) = :no_kmk
-      `, { replacements: { kdkppn, kdpemda, no_kmk: noKmk, kmk_cabut: kmkCabut } });
+        SET ${updateSets9}
+        WHERE TRIM(no_kmk)   = :no_kmk
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kdkppn)   = :kdkppn
+          AND TRIM(jenis)    = :jenis
+          AND TRIM(kriteria) = :kriteria
+      `, { replacements: { kmk_cabut: kmkCabut, no_kmk: noKmk, kdpemda, kdkppn, jenis, kriteria } });
 
-      // ── Step 7: ref_kmk_penundaan CREATE — insert "SUDAH DILAKUKAN PENCABUTAN" row ──
-      await sequelizeMonev.query(`
-        INSERT INTO ${tkdTable("ref_kmk_penundaan", thang)}
-          (id, thang, jenis, kriteria, no_kmk, kdkppn, kdpemda,
-           jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des,
-           uraian, status_cabut, kmk_cabut, "createdAt", "updatedAt")
-        VALUES
-          ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_penundaan", thang)}),
-           :thang, :jenis, :kriteria, :no_kmk, :kdkppn, :kdpemda,
-           :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des,
-           'SUDAH DILAKUKAN PENCABUTAN', '1', :kmk_cabut,
-           DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
-      `, {
-        replacements: {
-          thang, jenis, kriteria, no_kmk: noKmk, kdkppn, kdpemda, kmk_cabut: kmkCabut,
-          ...monthValues,
-        },
-      });
+      // ── Step 10: ref_kmk_penundaan INSERT — "SUDAH DILAKUKAN PENCABUTAN" row ─
+      // Re-aggregate from ref_kmk_pencabutan for accurate monthly sums
+      const aggRows = await sequelizeMonev.query(`
+        SELECT kdkppn, kdpemda, jenis, kriteria,
+               SUM(jan) AS jan, SUM(peb) AS peb, SUM(mar) AS mar, SUM(apr) AS apr,
+               SUM(mei) AS mei, SUM(jun) AS jun, SUM(jul) AS jul, SUM(ags) AS ags,
+               SUM(sep) AS sep, SUM(okt) AS okt, SUM(nov) AS nov, SUM(des) AS des
+        FROM ${tkdTable("ref_kmk_pencabutan", thang)}
+        WHERE TRIM(kdkppn)   = :kdkppn
+          AND TRIM(kdpemda)  = :kdpemda
+          AND TRIM(kmk_tunda)= :no_kmk
+          AND TRIM(kriteria) = :kriteria
+        GROUP BY kdkppn, kdpemda, jenis, kriteria
+      `, { type: QueryTypes.SELECT, replacements: { kdkppn, kdpemda, no_kmk: noKmk, kriteria } }) as any[];
+
+      for (const agg of aggRows) {
+        const aggMonths: Record<MonthKey, number> = {} as any;
+        for (const m of monthKeys) aggMonths[m] = Number(agg[m] || 0);
+
+        await sequelizeMonev.query(`
+          INSERT INTO ${tkdTable("ref_kmk_penundaan", thang)}
+            (id, thang, jenis, kriteria, no_kmk, uraian, kdkppn, kdpemda,
+             jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des,
+             update_data, status_cabut, kmk_cabut, "createdAt", "updatedAt")
+          VALUES
+            ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_penundaan", thang)}),
+             :thang, :jenis, :kriteria, :no_kmk, 'SUDAH DILAKUKAN PENCABUTAN',
+             :kdkppn, :kdpemda,
+             :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des,
+             DATE_TRUNC('second', NOW()), '1', :kmk_cabut,
+             DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+        `, {
+          replacements: {
+            thang,
+            jenis: String(agg.jenis || jenis).trim(),
+            kriteria: String(agg.kriteria || kriteria).trim(),
+            no_kmk: noKmk, kdkppn, kdpemda, kmk_cabut: kmkCabut,
+            ...aggMonths,
+          },
+        });
+      }
 
       cache.flushAll();
-      logger.info("Jenis=3 Pencabutan Penundaan completed", { thang, kdkppn, kdpemda, noKmk, kmkCabut, bulanCabut });
+      logger.info("Jenis=3 Pencabutan Penundaan selesai", { thang, kdkppn, kdpemda, noKmk, kmkCabut, bulanCabut });
 
       return res.status(201).json({
         success: true,
-        message: "Pencabutan Penundaan berhasil disimpan",
+        message: "Data Pencabutan Berhasil Disimpan",
       });
     }
     // ── END JENIS 3 ────────────────────────────────────────────────────────────
