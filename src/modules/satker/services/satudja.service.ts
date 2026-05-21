@@ -349,7 +349,7 @@ export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
 }
 
 // ── Proxy a SatuDJA URL → stream to Express response ─────────────────────────
-export async function proxySatudjaUrl(targetUrl: string, res: any): Promise<void> {
+export async function proxySatudjaUrl(targetUrl: string, res: any, inline?: boolean): Promise<void> {
   const session = await getSatudjaSession();
 
   const result = await rawRequest(targetUrl, {
@@ -369,7 +369,15 @@ export async function proxySatudjaUrl(targetUrl: string, res: any): Promise<void
   const contentDisposition = result.headers["content-disposition"] as string | undefined;
 
   res.setHeader("Content-Type", contentType);
-  if (contentDisposition) res.setHeader("Content-Disposition", contentDisposition);
+  if (contentDisposition) {
+    if (inline) {
+      // Modify attachment to inline so it displays in iframe/browser instead of triggering download
+      const modifiedDisp = contentDisposition.replace(/attachment/i, "inline");
+      res.setHeader("Content-Disposition", modifiedDisp);
+    } else {
+      res.setHeader("Content-Disposition", contentDisposition);
+    }
+  }
 
   res.send(result.rawBody);
 }

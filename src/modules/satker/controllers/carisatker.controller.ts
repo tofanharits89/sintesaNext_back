@@ -859,6 +859,8 @@ export const proxySatudjaContent = async (req: Request | any, res: Response | an
       return res.status(400).json({ success: false, message: "url query parameter is required" });
     }
 
+    const inline = (req as any).query?.inline === "true";
+
     // Security: only allow satudja.kemenkeu.go.id domain
     const SATUDJA_BASE = process.env.SATUDJA_BASE_URL || "https://satudja.kemenkeu.go.id";
     let parsedUrl: URL;
@@ -878,10 +880,11 @@ export const proxySatudjaContent = async (req: Request | any, res: Response | an
 
     (logger as any).info("[satker] SatuDJA proxy request", {
       url: rawUrl,
+      inline,
       userId: (req as any)?.user?.id,
     });
 
-    await proxySatudjaUrl(rawUrl, res);
+    await proxySatudjaUrl(rawUrl, res, inline);
   } catch (error: any) {
     (logger as any).error("[satker] SatuDJA proxy failed", {
       error: error?.message,
