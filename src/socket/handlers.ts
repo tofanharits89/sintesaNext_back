@@ -24,6 +24,7 @@ const connectedUsers = new Map<string, AuthenticatedSocket>(); // socketId -> so
 // Keep track of when users last disconnected completely (0 sockets remaining)
 const userLastDisconnected = new Map<string, number>(); // userId -> epoch ms
 const userLastLoginAt = new Map<string, string>(); // userId -> ISO string _loginAt
+const userLastSessionCreatedAt = new Map<string, number>(); // userId -> session creation epoch ms
 
 /**
  * Get all active sockets for a specific user ID
@@ -113,30 +114,44 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
 
   logger.info(`User connected: ${user.username} (${socket.id})`);
 
-  // Find if there is an existing active socket connection for this user (other tabs)
+  // Find if there is an existing active socket connection for this user (other tabs) in the same session
   const activeSockets = getActiveSocketsForUser(user.id);
+  const currentSessionCreatedAt = (socket as any)._sessionCreatedAt;
+  
+  // Filter active sockets to only include those belonging to the exact same session
+  const sameSessionSockets = activeSockets.filter(
+    (s) => (s as any)._sessionCreatedAt === currentSessionCreatedAt
+  );
+
   let loginAtTimestamp: string;
 
-  if (activeSockets.length > 0) {
-    // Inherit login time from an already active tab
-    loginAtTimestamp = (activeSockets[0] as any)._loginAt;
+  if (sameSessionSockets.length > 0) {
+    // Inherit login time from an already active tab under the same session
+    loginAtTimestamp = (sameSessionSockets[0] as any)._loginAt;
   } else {
-    // No active sockets. Check if they recently disconnected within the grace period (30 seconds)
+    // No active sockets in the same session. Check if they recently disconnected within the grace period (30 seconds)
     const lastDisconnect = userLastDisconnected.get(user.id);
     const lastLogin = userLastLoginAt.get(user.id);
+    const lastSessionCreatedAt = userLastSessionCreatedAt.get(user.id);
     const now = Date.now();
 
-    if (lastDisconnect && lastLogin && (now - lastDisconnect < 30000)) {
-      // Short network drop / tab refresh -> preserve login time
+    if (
+      lastDisconnect &&
+      lastLogin &&
+      lastSessionCreatedAt === currentSessionCreatedAt &&
+      (now - lastDisconnect < 30000)
+    ) {
+      // Short network drop / tab refresh of the SAME session -> preserve login time
       loginAtTimestamp = lastLogin;
     } else {
-      // Closed all tabs or offline for > 30 seconds -> fresh login duration
+      // Closed all tabs, session changed, or offline for > 30 seconds -> fresh login duration
       loginAtTimestamp = new Date().toISOString();
     }
 
     // Clean up temporary tracking maps
     userLastDisconnected.delete(user.id);
     userLastLoginAt.delete(user.id);
+    userLastSessionCreatedAt.delete(user.id);
   }
 
   // Store connection metadata
@@ -182,6 +197,7 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
       // That was their last active connection/tab! Save state for grace period (30s)
       userLastDisconnected.set(user.id, Date.now());
       userLastLoginAt.set(user.id, (socket as any)._loginAt);
+      userLastSessionCreatedAt.set(user.id, (socket as any)._sessionCreatedAt);
     }
 
     // Notify others about user offline presence (optional)
