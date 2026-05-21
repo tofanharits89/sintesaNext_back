@@ -108,6 +108,12 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
   // Track connection using socket.id (not user.id) to support multiple tabs
   connectedUsers.set(socket.id, socket);
 
+  // Update _lastActivity on every incoming event (per-event middleware)
+  socket.use((_event, next) => {
+    (socket as any)._lastActivity = Date.now();
+    next();
+  });
+
   // Join user rooms
   joinUserRooms(socket, user);
 
