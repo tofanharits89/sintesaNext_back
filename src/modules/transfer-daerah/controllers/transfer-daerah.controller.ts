@@ -642,14 +642,12 @@ export const getUploadLaporanRefKanwilOptions = async (
  * Get Pencabutan Penundaan options for jenis=3 dropdown.
  *
  * Data model:
- *  - ref_kmk_dau jenis='2' row (A): the penundaan — has no_kmk, tgl_kmk, jenis, kriteria, uraian.
- *    NO_KMKCABUT and TGLCABUT on this row are NULL until a pencabutan is registered.
- *  - ref_kmk_dau jenis='3' row (C): the pencabutan — same no_kmk, has no_kmkcabut and tglcabut.
- *    This row is inserted by createKmkDau when jenis=3 is submitted.
- *  - ref_kmk_penundaan (B): provides monthly suspended amounts, filtered by kdkppn + kdpemda.
+ *  - ref_kmk_penundaan (B): holds kdkppn/kdpemda/no_kmk and monthly amounts. Can exist in any year's schema.
+ *  - ref_kmk_dau jenis='2' row (A): the penundaan master record (tgl_kmk, uraian). Matched by no_kmk only.
+ *  - ref_kmk_dau jenis='3' row (C): the pencabutan record (no_kmkcabut, tglcabut). Same no_kmk.
  *
- * So: A JOIN B gives us the penundaan + monthly amounts.
- *     LEFT JOIN C (jenis='3', same no_kmk) gives us the pencabutan reference numbers and dates.
+ * Critical: penundaan data from prior years (e.g. 2024 in `tkd` schema) must be visible when
+ * the current transaction is in 2026 (`tkd25` schema). So we search ALL known schemas by UNION.
  */
 export const getPencabutanPenundaanOptions = async (
   req: Request,
@@ -667,60 +665,67 @@ export const getPencabutanPenundaanOptions = async (
       return res.status(400).json({ success: false, message: "kdkppn and kdpemda are required" });
     }
 
-    // Monthly CASE WHEN: zero out month N if EXTRACT(MONTH FROM C.tglcabut) < N
-    // C.tglcabut is the pencabutan date from the jenis=3 row — months before it get zeroed.
     const monthCols = ["jan","peb","mar","apr","mei","jun","jul","ags","sep","okt","nov","des"];
-    const monthSelects = monthCols.map((m, idx) => {
-      const monthNum = idx + 1;
-      return `CASE WHEN C.tglcabut IS NOT NULL AND EXTRACT(MONTH FROM C.tglcabut) < ${monthNum} THEN 0 ELSE COALESCE(B.${m}, 0) END AS ${m}`;
-    }).join(",\n        ");
 
-    const whereParts: string[] = [
-      "TRIM(B.kdkppn) = :kdkppn",
-      "TRIM(B.kdpemda) = :kdpemda",
-      "TRIM(A.jenis) = '2'",
-    ];
+    const buildSchemaQuery = (schema: string) => {
+      const monthSelects = monthCols.map((m, idx) => {
+        const monthNum = idx + 1;
+        return `CASE WHEN C.tglcabut IS NOT NULL AND EXTRACT(MONTH FROM C.tglcabut) < ${monthNum} THEN 0 ELSE COALESCE(B.${m}, 0) END AS ${m}`;
+      }).join(",\n          ");
+
+      const whereParts: string[] = [
+        "TRIM(B.kdkppn) = :kdkppn",
+        "TRIM(B.kdpemda) = :kdpemda",
+        "TRIM(CAST(B.jenis AS TEXT)) = '2'",
+      ];
+      if (kriteria) {
+        whereParts.push("TRIM(CAST(B.kriteria AS TEXT)) = :kriteria");
+      }
+
+      return `
+        SELECT
+          A.id,
+          TRIM(B.no_kmk)                    AS no_kmk,
+          A.tgl_kmk,
+          C.tglcabut,
+          TRIM(C.no_kmkcabut)               AS no_kmkcabut,
+          EXTRACT(MONTH FROM C.tglcabut)    AS bulancabut,
+          TRIM(CAST(B.jenis AS TEXT))        AS jenis,
+          TRIM(CAST(B.kriteria AS TEXT))     AS kriteria,
+          TRIM(A.uraian)                    AS uraian,
+          TRIM(B.kdkppn)                    AS kdkppn,
+          TRIM(B.kdpemda)                   AS kdpemda,
+          ${monthSelects}
+        FROM ${schema}.ref_kmk_penundaan B
+        LEFT JOIN ${schema}.ref_kmk_dau A
+          ON  TRIM(A.no_kmk) = TRIM(B.no_kmk)
+          AND TRIM(CAST(A.jenis AS TEXT)) = '2'
+        LEFT JOIN ${schema}.ref_kmk_dau C
+          ON  TRIM(C.no_kmk) = TRIM(B.no_kmk)
+          AND TRIM(CAST(C.jenis AS TEXT)) = '3'
+        WHERE ${whereParts.join(" AND ")}
+      `;
+    };
+
+    // Search across all schemas: tkd25 (2025+) and tkd (prior years)
+    // De-duplicate by no_kmk in case the same entry exists in both schemas.
+    const TKD_SCHEMA_LEGACY = process.env.TKD_SCHEMA || "tkd";
+    const schemas = ["tkd25", TKD_SCHEMA_LEGACY].filter((s, i, arr) => arr.indexOf(s) === i);
+    const unionSql = schemas.map(buildSchemaQuery).join("\n        UNION\n        ");
+
+    const sql = `
+      SELECT DISTINCT ON (no_kmk) *
+      FROM (${unionSql}) combined
+      ORDER BY no_kmk, tgl_kmk DESC NULLS LAST
+    `;
+
     const replacements: Record<string, any> = {
       kdkppn: kdkppn.trim(),
       kdpemda: kdpemda.trim(),
     };
-    if (kriteria) {
-      whereParts.push("TRIM(A.kriteria) = :kriteria");
-      replacements.kriteria = kriteria.trim();
-    }
-    if (thang) {
-      whereParts.push("CAST(TRIM(A.thang) AS INTEGER) = CAST(:thang AS INTEGER)");
-      replacements.thang = thang.trim();
-    }
+    if (kriteria) replacements.kriteria = kriteria.trim();
 
-    const sql = `
-      SELECT
-        A.id,
-        TRIM(A.no_kmk)           AS no_kmk,
-        A.tgl_kmk,
-        C.tglcabut,
-        TRIM(C.no_kmkcabut)      AS no_kmkcabut,
-        EXTRACT(MONTH FROM C.tglcabut) AS bulancabut,
-        TRIM(A.jenis)            AS jenis,
-        TRIM(A.kriteria)         AS kriteria,
-        TRIM(A.uraian)           AS uraian,
-        TRIM(B.kdkppn)           AS kdkppn,
-        TRIM(B.kdpemda)          AS kdpemda,
-        ${monthSelects}
-      FROM ${tkdTable("ref_kmk_dau", thang)} A
-      INNER JOIN ${tkdTable("ref_kmk_penundaan", thang)} B
-        ON  TRIM(A.no_kmk)   = TRIM(B.no_kmk)
-        AND TRIM(A.jenis)    = TRIM(B.jenis)
-        AND TRIM(A.kriteria) = TRIM(B.kriteria)
-      LEFT JOIN ${tkdTable("ref_kmk_dau", thang)} C
-        ON  TRIM(C.no_kmk)   = TRIM(A.no_kmk)
-        AND TRIM(C.jenis)    = '3'
-        AND TRIM(C.kriteria) = TRIM(A.kriteria)
-      WHERE ${whereParts.join(" AND ")}
-      ORDER BY A.tgl_kmk DESC, A.no_kmk
-    `;
-
-    logger.info("Executing getPencabutanPenundaanOptions", { kdkppn, kdpemda, kriteria, thang });
+    logger.info("Executing getPencabutanPenundaanOptions (cross-schema)", { kdkppn, kdpemda, kriteria, thang });
 
     const rows = await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
     return res.json({ success: true, data: rows });
