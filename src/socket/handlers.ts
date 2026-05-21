@@ -119,6 +119,7 @@ function handleConnection(socket: AuthenticatedSocket, io: Server) {
     user: user,
     socketId: socket.id,
     connectedAt: (socket as any)._connectedAt,
+    lastActivity: (socket as any)._lastActivity || Date.now(),
   });
 
   // Handle disconnect
@@ -326,6 +327,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         connectedAt: (connectedSocket as any)._connectedAt || new Date().toISOString(),
         loginAt: (connectedSocket as any)._loginAt || new Date().toISOString(),
         location: (connectedSocket as any)._location || null,
+        lastActivity: (connectedSocket as any)._lastActivity || Date.now(),
       }));
 
       logger.info(`[Socket] Sending online users list: ${onlineUsers.length} users`);
