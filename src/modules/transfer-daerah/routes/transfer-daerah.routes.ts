@@ -35,6 +35,7 @@ import {
   getDauTransaksi,
   createDauDetailTransaksi,
   getDauRekapBulanan,
+  getDauRekapBulananPerAkun,
   getDauRekapByPemda,
   getUploadLaporanKeuanganKppn,
   getUploadLaporanKeuanganKppnFile,
@@ -121,6 +122,7 @@ router.get("/dau/kmk/file/:filename", (req, res) => {
 router.get("/dau/transaksi", getDauTransaksi);
 router.post("/dau/transaksi", createDauDetailTransaksi);
 router.get("/dau/rekap/bulanan", getDauRekapBulanan);
+router.get("/dau/rekap/bulanan/per-akun", getDauRekapBulananPerAkun);
 router.get("/dau/penundaan-cabut", getDauPenundaanCabutByPemda);
 router.get("/dau/rekap", getDauRekapByPemda);
 router.get("/upload-laporan/kppn/keuangan", getUploadLaporanKeuanganKppn);

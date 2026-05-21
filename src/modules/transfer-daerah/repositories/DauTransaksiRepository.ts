@@ -82,35 +82,45 @@ export class DauTransaksiRepository {
     return await sequelizeMonev.query(sql, { type: QueryTypes.SELECT, replacements });
   }
 
-  async createDauDetailTransaksi(data: DauDetailTransaksiBody) {
+  async createDauDetailTransaksi(data: any) {
+    const deleteSql = `
+      DELETE FROM ${tkdTable("detail_kmk_dau", data.thang)}
+      WHERE kdkppn = :kdkppn AND bulan = :bulan AND kdkabkota = :kdpemda AND thang = :thang 
+        AND no_kmk = :no_kmk AND kdakun = :kdakun
+    `;
+    
+    await sequelizeMonev.query(deleteSql, {
+      type: QueryTypes.DELETE,
+      replacements: {
+        kdkppn: String(data.kdkppn || ""),
+        bulan: String(data.bulan || ""),
+        kdpemda: String(data.kdpemda || ""),
+        thang: String(data.thang || ""),
+        no_kmk: String(data.no_kmk || ""),
+        kdakun: String(data.kdakun || "")
+      }
+    });
+
     const sql = `
-      INSERT INTO ${tkdTable("dau_detail_transaksi", data.thang)}
-      (thang, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des, created_at)
-      VALUES
-      (:thang, :kdkppn, :kdpemda, :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des, DATE_TRUNC('second', NOW()))
-      ON CONFLICT (thang, kdkppn, kdpemda) DO UPDATE SET
-      jan = EXCLUDED.jan, peb = EXCLUDED.peb, mar = EXCLUDED.mar, apr = EXCLUDED.apr,
-      mei = EXCLUDED.mei, jun = EXCLUDED.jun, jul = EXCLUDED.jul, ags = EXCLUDED.ags,
-      sep = EXCLUDED.sep, okt = EXCLUDED.okt, nov = EXCLUDED.nov, des = EXCLUDED.des,
-      updated_at = DATE_TRUNC('second', NOW())
+      INSERT INTO ${tkdTable("detail_kmk_dau", data.thang)} 
+      (id, thang, bulan, nmbulan, kdkppn, kdkabkota, jenis_kmk, kriteria, no_kmk, kdakun, nilai, kdsatker, kdlokasi, update_data, "createdAt", "updatedAt")
+      VALUES 
+      ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("detail_kmk_dau", data.thang)}), :thang, :bulan, :nmbulan, :kdkppn, :kdpemda, :jenis_kmk, :kriteria, :no_kmk, :kdakun, :nilai, :kdsatker, :kdlokasi, DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
     `;
 
     const replacements = {
-      thang: data.thang,
-      kdkppn: data.kdkppn,
-      kdpemda: data.kdpemda,
-      jan: (data.jan || 0) * 1000000,
-      peb: (data.peb || 0) * 1000000,
-      mar: (data.mar || 0) * 1000000,
-      apr: (data.apr || 0) * 1000000,
-      mei: (data.mei || 0) * 1000000,
-      jun: (data.jun || 0) * 1000000,
-      jul: (data.jul || 0) * 1000000,
-      ags: (data.ags || 0) * 1000000,
-      sep: (data.sep || 0) * 1000000,
-      okt: (data.okt || 0) * 1000000,
-      nov: (data.nov || 0) * 1000000,
-      des: (data.des || 0) * 1000000,
+      thang: String(data.thang || ""),
+      bulan: String(data.bulan || ""),
+      nmbulan: String(data.nmbulan || "").toUpperCase(),
+      kdkppn: String(data.kdkppn || ""),
+      kdpemda: String(data.kdpemda || ""),
+      jenis_kmk: String(data.jenis || ""),
+      kriteria: String(data.kriteria || ""),
+      no_kmk: String(data.no_kmk || ""),
+      kdakun: String(data.kdakun || ""),
+      nilai: Number(data.nilai || 0),
+      kdsatker: String(data.kdsatker || ""),
+      kdlokasi: String(data.kdlokasi || "")
     };
 
     return await sequelizeMonev.query(sql, {
