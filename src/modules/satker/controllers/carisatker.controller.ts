@@ -854,12 +854,12 @@ export const getSatkerDipaRevisions = async (req: Request | any, res: Response |
  */
 export const proxySatudjaContent = async (req: Request | any, res: Response | any) => {
   try {
-    const rawUrl = String((req as any).query?.url ?? "").trim();
+    const rawUrl = String((req as any).query?.url || (req as any).body?.url || "").trim();
     if (!rawUrl) {
       return res.status(400).json({ success: false, message: "url query parameter is required" });
     }
 
-    const inline = (req as any).query?.inline === "true";
+    const inline = (req as any).query?.inline === "true" || (req as any).body?.inline === true;
 
     // Security: only allow satudja.kemenkeu.go.id domain
     const SATUDJA_BASE = process.env.SATUDJA_BASE_URL || "https://satudja.kemenkeu.go.id";

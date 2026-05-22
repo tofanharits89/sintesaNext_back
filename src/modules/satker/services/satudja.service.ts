@@ -350,30 +350,41 @@ export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
 
 // ── Proxy a SatuDJA URL → stream to Express response ─────────────────────────
 export async function proxySatudjaUrl(targetUrl: string, res: any, inline?: boolean): Promise<void> {
-  const doFetch = async (session: SatudjaSession) =>
-    rawRequest(targetUrl, {
+  const doFetch = async (session: SatudjaSession, url: string): Promise<any> => {
+    const result = await rawRequest(url, {
       method: "GET",
       headers: {
         Cookie: buildCookieString(session.cookies),
         Referer: SATUDJA_BASE_URL,
       },
     });
+    // Follow redirects (302/301) up to 5 hops
+    if ((result.statusCode === 301 || result.statusCode === 302) && result.location) {
+      const nextUrl = result.location.startsWith("http")
+        ? result.location
+        : `${SATUDJA_BASE_URL}${result.location}`;
+      return doFetch(session, nextUrl);
+    }
+    return result;
+  };
 
   let session = await getSatudjaSession();
-  let result = await doFetch(session);
+  let result = await doFetch(session, targetUrl);
 
-  // Detect session expiry (redirect to login or small login-page HTML)
+  // Detect session expiry (redirect to login, or HTML returned instead of expected binary)
+  const resultContentType = ((result.headers["content-type"] as string) || "").toLowerCase();
   const isExpired =
-    result.statusCode === 302 ||
-    result.statusCode === 301 ||
     (result.location && result.location.toLowerCase().includes("login")) ||
-    (result.rawBody.length < 3000 && result.body.toLowerCase().includes("login"));
+    result.body.toLowerCase().includes("<title>satudja</title>") ||
+    // If URL looks like a PDF/binary but we got HTML back, session likely expired
+    (targetUrl.toLowerCase().includes(".pdf") && resultContentType.includes("text/html")) ||
+    (result.rawBody.length < 5000 && result.body.toLowerCase().includes("login"));
 
   if (isExpired) {
     (logger as any).warn("[satudja] Proxy session expired — re-authenticating");
     cachedSession = null;
     session = await loginSatudja();
-    result = await doFetch(session);
+    result = await doFetch(session, targetUrl);
   }
 
   if (result.statusCode < 200 || result.statusCode >= 400) {
