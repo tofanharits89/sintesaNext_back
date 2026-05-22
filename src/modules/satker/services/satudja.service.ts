@@ -350,15 +350,31 @@ export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
 
 // ── Proxy a SatuDJA URL → stream to Express response ─────────────────────────
 export async function proxySatudjaUrl(targetUrl: string, res: any, inline?: boolean): Promise<void> {
-  const session = await getSatudjaSession();
+  const doFetch = async (session: SatudjaSession) =>
+    rawRequest(targetUrl, {
+      method: "GET",
+      headers: {
+        Cookie: buildCookieString(session.cookies),
+        Referer: SATUDJA_BASE_URL,
+      },
+    });
 
-  const result = await rawRequest(targetUrl, {
-    method: "GET",
-    headers: {
-      Cookie: buildCookieString(session.cookies),
-      Referer: SATUDJA_BASE_URL,
-    },
-  });
+  let session = await getSatudjaSession();
+  let result = await doFetch(session);
+
+  // Detect session expiry (redirect to login or small login-page HTML)
+  const isExpired =
+    result.statusCode === 302 ||
+    result.statusCode === 301 ||
+    (result.location && result.location.toLowerCase().includes("login")) ||
+    (result.rawBody.length < 3000 && result.body.toLowerCase().includes("login"));
+
+  if (isExpired) {
+    (logger as any).warn("[satudja] Proxy session expired — re-authenticating");
+    cachedSession = null;
+    session = await loginSatudja();
+    result = await doFetch(session);
+  }
 
   if (result.statusCode < 200 || result.statusCode >= 400) {
     throw new Error(`SatuDJA proxy: target returned HTTP ${result.statusCode}`);
@@ -369,6 +385,7 @@ export async function proxySatudjaUrl(targetUrl: string, res: any, inline?: bool
   const contentDisposition = result.headers["content-disposition"] as string | undefined;
 
   res.setHeader("Content-Type", contentType);
+  res.setHeader("Content-Length", result.rawBody.length);
   if (contentDisposition) {
     if (inline) {
       // Modify attachment to inline so it displays in iframe/browser instead of triggering download

@@ -73,6 +73,7 @@ export function redisRequestCache(options: Options = {}) {
       "/monitoring",     // monitoring endpoints must reflect real-time data
       "/ikpa",           // IKPA monitoring data must reflect the latest updates immediately
       "/monev-kkp",      // skip global cache, use internal controller cache for dashboard only
+      "/satudja-proxy",  // binary proxy (PDF/HTML) — Buffer serialization breaks on cache hit
     ],
     skipMethods = ["POST", "PUT", "PATCH", "DELETE"],
   } = options;
