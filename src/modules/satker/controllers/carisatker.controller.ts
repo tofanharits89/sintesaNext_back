@@ -786,30 +786,44 @@ export const getSatkerDipaRevisions = async (req: Request | any, res: Response |
       return res.status(400).json({ success: false, message: "kdsatker is required" });
     }
 
+    const tahun = String((req as any).query?.tahun || "2026").trim();
+
     // 1. Verify satker access (RBAC)
     const hasAccess = await ensureSatkerAccess(req, res, kdsatker);
     if (!hasAccess) return;
 
     // 2. Lookup kddept and kdunit from reference table
-    const refRows = await sequelizeMonev.query<SatkerRefRow>(
-      `SELECT TRIM(kddept) AS kddept, TRIM(kdunit) AS kdunit
-       FROM dbref.t_satker_2026
-       WHERE TRIM(kdsatker) = :kdsatker
-       LIMIT 1`,
-      { type: QueryTypes.SELECT, replacements: { kdsatker } },
-    );
+    let refRows: SatkerRefRow[] = [];
+    try {
+      refRows = await sequelizeMonev.query<SatkerRefRow>(
+        `SELECT TRIM(kddept) AS kddept, TRIM(kdunit) AS kdunit
+         FROM dbref.t_satker_${tahun}
+         WHERE TRIM(kdsatker) = :kdsatker
+         LIMIT 1`,
+        { type: QueryTypes.SELECT, replacements: { kdsatker } },
+      );
+    } catch (err) {
+      (logger as any).warn(`[satker] Table t_satker_${tahun} query failed, falling back to t_satker_2026`, err);
+      refRows = await sequelizeMonev.query<SatkerRefRow>(
+        `SELECT TRIM(kddept) AS kddept, TRIM(kdunit) AS kdunit
+         FROM dbref.t_satker_2026
+         WHERE TRIM(kdsatker) = :kdsatker
+         LIMIT 1`,
+        { type: QueryTypes.SELECT, replacements: { kdsatker } },
+      );
+    }
 
     if (!refRows.length) {
       return res.status(404).json({
         success: false,
-        message: `Satker ${kdsatker} tidak ditemukan dalam tabel referensi t_satker_2026`,
+        message: `Satker ${kdsatker} tidak ditemukan dalam tabel referensi t_satker_${tahun} maupun t_satker_2026`,
       });
     }
 
     const { kddept, kdunit } = refRows[0]!;
 
     // 3. Fetch HTML from SatuDJA
-    const html = await fetchDipaRevisionsHtml(kddept, kdunit, kdsatker);
+    const html = await fetchDipaRevisionsHtml(kddept, kdunit, kdsatker, tahun);
 
     // 4. Parse HTML → structured revisions
     const revisions = parseDipaRevisionsHtml(html);
@@ -860,6 +874,7 @@ export const proxySatudjaContent = async (req: Request | any, res: Response | an
     }
 
     const inline = (req as any).query?.inline === "true" || (req as any).body?.inline === true;
+    const tahun = String((req as any).query?.tahun || (req as any).body?.tahun || "2026").trim();
 
     // Security: only allow satudja.kemenkeu.go.id domain
     const SATUDJA_BASE = process.env.SATUDJA_BASE_URL || "https://satudja.kemenkeu.go.id";
@@ -881,10 +896,11 @@ export const proxySatudjaContent = async (req: Request | any, res: Response | an
     (logger as any).info("[satker] SatuDJA proxy request", {
       url: rawUrl,
       inline,
+      tahun,
       userId: (req as any)?.user?.id,
     });
 
-    await proxySatudjaUrl(rawUrl, res, inline);
+    await proxySatudjaUrl(rawUrl, res, inline, tahun);
   } catch (error: any) {
     (logger as any).error("[satker] SatuDJA proxy failed", {
       error: error?.message,
