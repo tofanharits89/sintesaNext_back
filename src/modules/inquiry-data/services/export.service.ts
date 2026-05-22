@@ -20,6 +20,8 @@ function isMonetaryColumn(col: string): boolean {
   return (
     c.includes("pagu") ||
     c.includes("realisasi") ||
+    c.includes("renc") ||
+    c.includes("real") ||
     c.includes("blokir") ||
     c.includes("anggaran") ||
     c.includes("nilai_sp2d") ||
