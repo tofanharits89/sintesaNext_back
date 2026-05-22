@@ -7,6 +7,11 @@ import logger from "../../../config/logger.js";
 import sequelize from "../../../config/sequelize.js";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import { RbacQueryService } from "../../inquiry-data/services/rbac-query.service.js";
+import {
+  fetchDipaRevisionsHtml,
+  parseDipaRevisionsHtml,
+  proxySatudjaUrl,
+} from "../services/satudja.service.js";
 
 // Dynamically detect available columns to maximize returned fields
 let CACHED_ATTRIBUTES: string[] | null = null;
@@ -754,5 +759,145 @@ export const getCarisatkerByCode = async (req: Request | any, res: Response | an
       message: "Failed to retrieve carisatker data",
       error: process.env.NODE_ENV === "development" ? error?.message : "Internal server error",
     });
+  }
+};
+
+// ─── SatuDJA Integration ──────────────────────────────────────────────────────
+
+interface SatkerRefRow {
+  kddept: string;
+  kdunit: string;
+}
+
+/**
+ * Get DIPA revision list for a satker from SatuDJA.
+ * GET /api/v1/satker/:kdsatker/dipa-revisions
+ *
+ * Steps:
+ *  1. Lookup kddept + kdunit from dbref.t_satker_2026
+ *  2. Login to SatuDJA (cached session)
+ *  3. POST to SatuDJA download_adk endpoint
+ *  4. Parse HTML response → return structured JSON
+ */
+export const getSatkerDipaRevisions = async (req: Request | any, res: Response | any) => {
+  try {
+    const kdsatker = String((req as any).params?.kdsatker ?? "").trim();
+    if (!kdsatker) {
+      return res.status(400).json({ success: false, message: "kdsatker is required" });
+    }
+
+    // 1. Verify satker access (RBAC)
+    const hasAccess = await ensureSatkerAccess(req, res, kdsatker);
+    if (!hasAccess) return;
+
+    // 2. Lookup kddept and kdunit from reference table
+    const refRows = await sequelizeMonev.query<SatkerRefRow>(
+      `SELECT TRIM(kddept) AS kddept, TRIM(kdunit) AS kdunit
+       FROM dbref.t_satker_2026
+       WHERE TRIM(kdsatker) = :kdsatker
+       LIMIT 1`,
+      { type: QueryTypes.SELECT, replacements: { kdsatker } },
+    );
+
+    if (!refRows.length) {
+      return res.status(404).json({
+        success: false,
+        message: `Satker ${kdsatker} tidak ditemukan dalam tabel referensi t_satker_2026`,
+      });
+    }
+
+    const { kddept, kdunit } = refRows[0]!;
+
+    // 3. Fetch HTML from SatuDJA
+    const html = await fetchDipaRevisionsHtml(kddept, kdunit, kdsatker);
+
+    // 4. Parse HTML → structured revisions
+    const revisions = parseDipaRevisionsHtml(html);
+
+    (logger as any).info("[satker] SatuDJA DIPA revisions fetched", {
+      kdsatker,
+      kddept,
+      kdunit,
+      count: revisions.length,
+      userId: (req as any)?.user?.id,
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        kdsatker,
+        kddept,
+        kdunit,
+        revisions,
+      },
+    });
+  } catch (error: any) {
+    (logger as any).error("[satker] Failed to fetch SatuDJA DIPA revisions", {
+      error: error?.message,
+      stack: error?.stack,
+      kdsatker: (req as any)?.params?.kdsatker,
+      userId: (req as any)?.user?.id,
+    });
+    return res.status(500).json({
+      success: false,
+      message: "Gagal mengambil daftar revisi DIPA dari SatuDJA",
+      error: process.env.NODE_ENV === "development" ? error?.message : "Internal server error",
+    });
+  }
+};
+
+/**
+ * Proxy a SatuDJA URL through the backend (for POK HTML, DIPA PDF, ADK file).
+ * GET /api/v1/satker/satudja-proxy?url=<encoded-satudja-url>
+ *
+ * This keeps SatuDJA session cookies server-side only.
+ */
+export const proxySatudjaContent = async (req: Request | any, res: Response | any) => {
+  try {
+    const rawUrl = String((req as any).query?.url ?? "").trim();
+    if (!rawUrl) {
+      return res.status(400).json({ success: false, message: "url query parameter is required" });
+    }
+
+    const inline = (req as any).query?.inline === "true";
+
+    // Security: only allow satudja.kemenkeu.go.id domain
+    const SATUDJA_BASE = process.env.SATUDJA_BASE_URL || "https://satudja.kemenkeu.go.id";
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      return res.status(400).json({ success: false, message: "Invalid URL format" });
+    }
+
+    const allowedHost = new URL(SATUDJA_BASE).hostname;
+    if (parsedUrl.hostname !== allowedHost) {
+      return res.status(403).json({
+        success: false,
+        message: "Only satudja.kemenkeu.go.id URLs are allowed",
+      });
+    }
+
+    (logger as any).info("[satker] SatuDJA proxy request", {
+      url: rawUrl,
+      inline,
+      userId: (req as any)?.user?.id,
+    });
+
+    await proxySatudjaUrl(rawUrl, res, inline);
+  } catch (error: any) {
+    (logger as any).error("[satker] SatuDJA proxy failed", {
+      error: error?.message,
+      url: (req as any)?.query?.url,
+      userId: (req as any)?.user?.id,
+    });
+
+    if (!(res as any).headersSent) {
+      return res.status(500).json({
+        success: false,
+        message: "Gagal mengambil konten dari SatuDJA",
+        error: process.env.NODE_ENV === "development" ? error?.message : "Internal server error",
+      });
+    }
   }
 };
