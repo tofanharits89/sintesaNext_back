@@ -20,7 +20,7 @@ const decodeQuery = (encoded: string): string => {
 // Multer Configuration
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const uploadPath = "./public/monev_pnbp/";
+    const uploadPath = "./uploads/monev_pnbp/";
     if (!fs.existsSync(uploadPath)) {
       fs.mkdirSync(uploadPath, { recursive: true });
     }

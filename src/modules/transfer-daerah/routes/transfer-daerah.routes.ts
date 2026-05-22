@@ -54,7 +54,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Ensure uploads directory exists
-const uploadsDir = path.join(__dirname, "../../../uploads/kmk");
+const uploadsDir = path.resolve(process.cwd(), "uploads", "KMK");
+const legacyUploadsDir = path.resolve("G:/KMK");
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
@@ -111,9 +112,12 @@ router.get("/proyeksi-tkd/ref/satker", getProyeksiTkdRefSatkerOptions);
 router.get("/dau/kmk/file/:filename", (req, res) => {
   const filename = req.params.filename;
   const filePath = path.join(uploadsDir, filename);
+  const legacyFilePath = path.join(legacyUploadsDir, filename);
 
   if (fs.existsSync(filePath)) {
     res.sendFile(filePath);
+  } else if (fs.existsSync(legacyFilePath)) {
+    res.sendFile(legacyFilePath);
   } else {
     res.status(404).json({ success: false, message: "File not found" });
   }

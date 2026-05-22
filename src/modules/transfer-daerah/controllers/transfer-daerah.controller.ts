@@ -134,10 +134,10 @@ interface UploadLaporanRefKanwilRow {
 
 const uploadDir = "./uploads/UploadKPPN";
 const uploadDirResolved = path.resolve(process.cwd(), "uploads", "UploadKPPN");
-const uploadDirLegacyResolved = path.resolve("D:/UploadKPPN");
+const uploadDirLegacyResolved = path.resolve("G:/UploadKPPN");
 const uploadKanwilDir = "./uploads/UploadKanwil";
 const uploadKanwilDirResolved = path.resolve(process.cwd(), "uploads", "UploadKanwil");
-const uploadKanwilDirLegacyResolved = path.resolve("D:/UploadKanwil");
+const uploadKanwilDirLegacyResolved = path.resolve("G:/UploadKanwil");
 
 const firstExistingFile = (paths: string[]): string | null => {
   for (const p of paths) {
@@ -2547,9 +2547,40 @@ export const getUploadLaporanKeuanganKppn = async (
   res: Response
 ): Promise<Response> => {
   try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
     const tahun = ((req.query as any)?.tahun || "").toString().trim();
     const kdkppn = ((req.query as any)?.kdkppn || "").toString().trim();
-    const cacheKey = `upload_laporan_keuangan_kppn_${tahun || "all"}_${kdkppn || "all"}`;
+
+    const effectiveKdkppn = isKppnUser
+      ? String(user.kdkppn || "").trim()
+      : kdkppn;
+    const effectiveKdkanwil = isKanwilUser
+      ? String(user.kdkanwil || "").trim()
+      : "";
+
+    if (isKppnUser && !effectiveKdkppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkppn is not set.",
+      });
+    }
+
+    if (isKanwilUser && !effectiveKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const cacheKey = `upload_laporan_keuangan_kppn_${tahun || "all"}_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}`;
     const cached = cache.get(cacheKey);
 
     if (false && cached) { // Caching disabled for realtime data
@@ -2564,9 +2595,14 @@ export const getUploadLaporanKeuanganKppn = async (
       replacements.tahun = tahun;
     }
 
-    if (kdkppn) {
+    if (effectiveKdkppn) {
       whereParts.push("TRIM(a.kdkppn) = :kdkppn");
-      replacements.kdkppn = kdkppn;
+      replacements.kdkppn = effectiveKdkppn;
+    }
+
+    if (effectiveKdkanwil) {
+      whereParts.push("TRIM(b.kdkanwil) = :rbac_kdkanwil");
+      replacements.rbac_kdkanwil = effectiveKdkanwil;
     }
 
     const sql = `
@@ -2594,7 +2630,7 @@ export const getUploadLaporanKeuanganKppn = async (
         a.ukuran,
         COALESCE(a.waktu, a.created_at) AS waktu_upload
       FROM ${tkdTable("upload_data_kppn", tahun)} a
-      LEFT JOIN dbref.t_kppn_2023 b
+      LEFT JOIN dbref.t_kppn_2026 b
         ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
       LEFT JOIN ${tkdTable("ref_jenis_laporan", tahun)} c
         ON TRIM(a.jenis) = TRIM(c.kdjenis)
@@ -2609,7 +2645,8 @@ export const getUploadLaporanKeuanganKppn = async (
 
     logger.info("Executing upload laporan keuangan KPPN query", {
       tahun: tahun || undefined,
-      kdkppn: kdkppn || undefined,
+      kdkppn: effectiveKdkppn || undefined,
+      kdkanwil: effectiveKdkanwil || undefined,
     });
 
     const rows = await sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
@@ -2741,10 +2778,41 @@ export const getUploadLaporanMonevKppn = async (
   res: Response
 ): Promise<Response> => {
   try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
     const tahun = ((req.query as any)?.tahun || "").toString().trim();
     const kdkppn = ((req.query as any)?.kdkppn || "").toString().trim();
     const periode = ((req.query as any)?.periode || "").toString().trim();
-    const cacheKey = `upload_laporan_monev_kppn_${tahun || "all"}_${kdkppn || "all"}_${periode || "all"}`;
+
+    const effectiveKdkppn = isKppnUser
+      ? String(user.kdkppn || "").trim()
+      : kdkppn;
+    const effectiveKdkanwil = isKanwilUser
+      ? String(user.kdkanwil || "").trim()
+      : "";
+
+    if (isKppnUser && !effectiveKdkppn) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkppn is not set.",
+      });
+    }
+
+    if (isKanwilUser && !effectiveKdkanwil) {
+      return res.status(403).json({
+        success: false,
+        message: "User account configuration error: kdkanwil is not set.",
+      });
+    }
+
+    const cacheKey = `upload_laporan_monev_kppn_${tahun || "all"}_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}_${periode || "all"}`;
     const cached = cache.get(cacheKey);
 
     if (false && cached) { // Caching disabled for realtime data
@@ -2759,9 +2827,14 @@ export const getUploadLaporanMonevKppn = async (
       replacements.tahun = tahun;
     }
 
-    if (kdkppn) {
+    if (effectiveKdkppn) {
       whereParts.push("TRIM(a.kdkppn) = :kdkppn");
-      replacements.kdkppn = kdkppn;
+      replacements.kdkppn = effectiveKdkppn;
+    }
+
+    if (effectiveKdkanwil) {
+      whereParts.push("TRIM(b.kdkanwil) = :rbac_kdkanwil");
+      replacements.rbac_kdkanwil = effectiveKdkanwil;
     }
 
     if (periode) {
@@ -2787,7 +2860,7 @@ export const getUploadLaporanMonevKppn = async (
         a.ukuran,
         COALESCE(a.waktu, a.created_at) AS waktu_upload
       FROM ${tkdTable("upload_data_kppn", tahun)} a
-      LEFT JOIN dbref.t_kppn_2023 b
+      LEFT JOIN dbref.t_kppn_2026 b
         ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
       LEFT JOIN ${tkdTable("ref_jenis_laporan")} c
         ON TRIM(a.jenis) = TRIM(c.kdjenis)
@@ -2807,7 +2880,8 @@ export const getUploadLaporanMonevKppn = async (
 
     logger.info("Executing upload laporan monev KPPN query", {
       tahun: tahun || undefined,
-      kdkppn: kdkppn || undefined,
+      kdkppn: effectiveKdkppn || undefined,
+      kdkanwil: effectiveKdkanwil || undefined,
       periode: periode || undefined,
     });
 
@@ -2940,10 +3014,47 @@ export const getUploadLaporanMonevKanwil = async (
   res: Response
 ): Promise<Response> => {
   try {
+    const user = (req as any).user || {};
+    const userRole = String(user.role || "").toLowerCase();
+    const isKppnUser = userRole === "kppn" || userRole === "3";
+    const isKanwilUser =
+      userRole === "kanwil_djpb" ||
+      userRole === "kanwil" ||
+      userRole === "2" ||
+      userRole.includes("kanwil");
+
     const tahun = ((req.query as any)?.tahun || "").toString().trim();
     const kdkanwil = ((req.query as any)?.kdkanwil || "").toString().trim();
     const periode = ((req.query as any)?.periode || "").toString().trim();
-    const cacheKey = `upload_laporan_monev_kanwil_${tahun || "all"}_${kdkanwil || "all"}_${periode || "all"}`;
+
+    let effectiveKdkanwil = kdkanwil;
+
+    if (isKanwilUser || isKppnUser) {
+      effectiveKdkanwil = String(user.kdkanwil || "").trim();
+
+      if (isKppnUser && !effectiveKdkanwil && user.kdkppn) {
+        // Query to find kdkanwil for this kppn
+        const kppnInfo = await sequelizeMonev.query<{ kdkanwil: string }>(
+          `SELECT TRIM(kdkanwil) as kdkanwil FROM dbref.t_kppn_2026 WHERE TRIM(kdkppn) = :kdkppn LIMIT 1`,
+          {
+            type: QueryTypes.SELECT,
+            replacements: { kdkppn: String(user.kdkppn).trim() },
+          }
+        );
+        if (kppnInfo?.[0]?.kdkanwil) {
+          effectiveKdkanwil = kppnInfo[0].kdkanwil.trim();
+        }
+      }
+
+      if (!effectiveKdkanwil) {
+        return res.status(403).json({
+          success: false,
+          message: "User account configuration error: kdkanwil is not set.",
+        });
+      }
+    }
+
+    const cacheKey = `upload_laporan_monev_kanwil_${tahun || "all"}_${effectiveKdkanwil || "all"}_${periode || "all"}`;
     const cached = cache.get(cacheKey);
 
     if (false && cached) { // Caching disabled for realtime data
@@ -2958,9 +3069,9 @@ export const getUploadLaporanMonevKanwil = async (
       replacements.tahun = tahun;
     }
 
-    if (kdkanwil) {
+    if (effectiveKdkanwil) {
       whereParts.push("TRIM(a.kdkanwil) = :kdkanwil");
-      replacements.kdkanwil = kdkanwil;
+      replacements.kdkanwil = effectiveKdkanwil;
     }
 
     if (periode) {
@@ -2998,7 +3109,7 @@ export const getUploadLaporanMonevKanwil = async (
 
     logger.info("Executing upload laporan monev Kanwil query", {
       tahun: tahun || undefined,
-      kdkanwil: kdkanwil || undefined,
+      kdkanwil: effectiveKdkanwil || undefined,
       periode: periode || undefined,
     });
 

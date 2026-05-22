@@ -7,7 +7,7 @@ import sequelizeMonev from "../../../config/sequelizeMonev.js";
 
 const WEEKLY_TABLE = "laporan_2023.data_weekly";
 const uploadDirResolved = path.resolve(process.cwd(), "uploads", "weekly-report");
-const uploadDirLegacyResolved = path.resolve("D:/UploadWeeklyReport");
+const uploadDirLegacyResolved = path.resolve("G:/UploadWeeklyReport");
 
 type WeeklyReportRow = {
   id: number;

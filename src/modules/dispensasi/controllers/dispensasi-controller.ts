@@ -49,13 +49,13 @@ const storage = multer.diskStorage({
 
     let uploadPath = "";
     if (jenis === "01")
-      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "SPM", "BIASA");
+      uploadPath = path.join(process.cwd(), "uploads", "Setuju_dispen", "SPM", "BIASA");
     else if (jenis === "03")
-      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "SPM", "RPATA");
+      uploadPath = path.join(process.cwd(), "uploads", "Setuju_dispen", "SPM", "RPATA");
     else if (jenis === "02")
-      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "Kontrak");
+      uploadPath = path.join(process.cwd(), "uploads", "Setuju_dispen", "Kontrak");
     else if (jenis === "04")
-      uploadPath = path.join(process.cwd(), "public", "Setuju_dispen", "TUP");
+      uploadPath = path.join(process.cwd(), "uploads", "Setuju_dispen", "TUP");
     else return cb(new Error("Jenis file tidak valid"), "");
 
     try {
