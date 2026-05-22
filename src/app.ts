@@ -2,6 +2,8 @@ import { validateSecrets } from "./config/secrets.js";
 import express from "express";
 import compression from "compression";
 import { config } from "./config/index.js";
+import path from "path";
+
 
 import { buildCorsOptions } from "./config/cors.js";
 
@@ -125,6 +127,12 @@ function createApp(
     express.json({ type: "application/csp-report" }),
     cspReportHandler,
   );
+
+  // Static serving for monev_pnbp centralized uploads with legacy public fallback
+  app.use('/monev_pnbp', express.static(path.join(process.cwd(), 'uploads/monev_pnbp')));
+  app.use('/monev_pnbp', express.static(path.join(process.cwd(), 'public/monev_pnbp')));
+  app.use(`${API_PREFIX}/monev_pnbp`, express.static(path.join(process.cwd(), 'uploads/monev_pnbp')));
+  app.use(`${API_PREFIX}/monev_pnbp`, express.static(path.join(process.cwd(), 'public/monev_pnbp')));
 
   registerHealthEndpoints(app, {
     apiPrefix: API_PREFIX,

@@ -30,11 +30,21 @@ function decodeQueryParam(q = ""): string {
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const jenis = (req.body as any).jenis;
-    if (jenis === "01") cb(null, "./public/Setuju_dispen/SPM/BIASA");
-    else if (jenis === "03") cb(null, "./public/Setuju_dispen/SPM/RPATA");
-    else if (jenis === "02") cb(null, "./public/Setuju_dispen/Kontrak");
-    else if (jenis === "04") cb(null, "./public/Setuju_dispen/TUP");
-    else cb(new Error("Jenis file tidak valid"), "");
+    let uploadPath = "";
+    if (jenis === "01") uploadPath = "./uploads/Setuju_dispen/SPM/BIASA";
+    else if (jenis === "03") uploadPath = "./uploads/Setuju_dispen/SPM/RPATA";
+    else if (jenis === "02") uploadPath = "./uploads/Setuju_dispen/Kontrak";
+    else if (jenis === "04") uploadPath = "./uploads/Setuju_dispen/TUP";
+    else return cb(new Error("Jenis file tidak valid"), "");
+
+    try {
+      if (!fs.existsSync(uploadPath)) {
+        fs.mkdirSync(uploadPath, { recursive: true });
+      }
+      cb(null, uploadPath);
+    } catch (err: any) {
+      cb(err, "");
+    }
   },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname);
@@ -516,11 +526,17 @@ export const dispspm = async (req: Request, res: Response) => {
     const query = await Dispensasi.findOne({ where: { id: req.params.id } });
     if (!query) return res.status(404).json({ msg: "Dispensasi SPM Not Found" });
 
-    let baseDir = "./public/Setuju_dispen/SPM/BIASA";
-    if (query.getDataValue("rpata") === "TRUE") baseDir = "./public/Setuju_dispen/SPM/RPATA";
+    let baseDir = "./uploads/Setuju_dispen/SPM/BIASA";
+    let legacyBaseDir = "G:/Setuju_dispen/SPM/BIASA";
+    if (query.getDataValue("rpata") === "TRUE") {
+      baseDir = "./uploads/Setuju_dispen/SPM/RPATA";
+      legacyBaseDir = "G:/Setuju_dispen/SPM/RPATA";
+    }
 
     const filePath = path.join(baseDir, query.getDataValue("file") || "");
+    const legacyFilePath = path.join(legacyBaseDir, query.getDataValue("file") || "");
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    else if (fs.existsSync(legacyFilePath)) fs.unlinkSync(legacyFilePath);
 
     await Dispensasi.destroy({ where: { id: req.params.id } });
     await Lampiran.destroy({ where: { id_dispensasi: req.params.id } });
@@ -760,12 +776,17 @@ export const dispkontrak = async (req: Request, res: Response) => {
     if (!query) return res.status(404).json({ msg: "Dispensasi Kontrak Not Found" });
 
     const filePath = path.resolve(
-      "public",
+      "uploads",
       "Setuju_dispen",
       "Kontrak",
       query.getDataValue("file") || "",
     );
+    const legacyFilePath = path.resolve(
+      "G:/Setuju_dispen/Kontrak",
+      query.getDataValue("file") || "",
+    );
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    else if (fs.existsSync(legacyFilePath)) fs.unlinkSync(legacyFilePath);
 
     await Kontrak.destroy({ where: { id: req.params.id } });
     await LampiranKontrak.destroy({ where: { id_dispensasi: req.params.id } });
@@ -923,12 +944,17 @@ export const disptup = async (req: Request, res: Response) => {
     if (!query) return res.status(404).json({ msg: "Dispensasi TUP Not Found" });
 
     const filePath = path.resolve(
-      "public",
+      "uploads",
       "Setuju_dispen",
       "TUP",
       query.getDataValue("file") || "",
     );
+    const legacyFilePath = path.resolve(
+      "G:/Setuju_dispen/TUP",
+      query.getDataValue("file") || "",
+    );
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    else if (fs.existsSync(legacyFilePath)) fs.unlinkSync(legacyFilePath);
 
     await Tup.destroy({ where: { id: req.params.id } });
     await LampiranTup.destroy({ where: { id_dispensasi: req.params.id } });
@@ -1043,12 +1069,26 @@ export const downloadFileDispen = async (req: Request, res: Response) => {
 
     const jenis = dispenData.getDataValue("rpata") === "TRUE" ? "03" : "01";
     let basePath = "";
-    if (jenis === "01") basePath = path.join("public", "Setuju_dispen", "SPM", "BIASA");
-    else if (jenis === "03") basePath = path.join("public", "Setuju_dispen", "SPM", "RPATA");
-    else return res.status(400).json({ msg: "Jenis file tidak valid" });
+    let legacyBasePath = "";
+    if (jenis === "01") {
+      basePath = path.join("uploads", "Setuju_dispen", "SPM", "BIASA");
+      legacyBasePath = path.resolve("G:/Setuju_dispen/SPM/BIASA");
+    } else if (jenis === "03") {
+      basePath = path.join("uploads", "Setuju_dispen", "SPM", "RPATA");
+      legacyBasePath = path.resolve("G:/Setuju_dispen/SPM/RPATA");
+    } else {
+      return res.status(400).json({ msg: "Jenis file tidak valid" });
+    }
 
-    const filePath = path.join(basePath, dispenData.getDataValue("file") || "");
-    if (!fs.existsSync(filePath)) return res.status(404).json({ msg: "File tidak ditemukan" });
+    let filePath = path.join(basePath, dispenData.getDataValue("file") || "");
+    if (!fs.existsSync(filePath)) {
+      const legacyPath = path.join(legacyBasePath, dispenData.getDataValue("file") || "");
+      if (fs.existsSync(legacyPath)) {
+        filePath = legacyPath;
+      } else {
+        return res.status(404).json({ msg: "File tidak ditemukan" });
+      }
+    }
 
     const fileName = path.basename(filePath);
     const data = fs.readFileSync(filePath);
@@ -1074,13 +1114,23 @@ export const downloadFileDispenKontrak = async (req: Request, res: Response) => 
     const dispenKontrakData = await Kontrak.findByPk(id);
     if (!dispenKontrakData) return res.status(404).json({ msg: "Data tidak ditemukan" });
 
-    const filePath = path.resolve(
-      "public",
+    let filePath = path.resolve(
+      "uploads",
       "Setuju_dispen",
       "Kontrak",
       dispenKontrakData.getDataValue("file") || "",
     );
-    if (!fs.existsSync(filePath)) return res.status(404).json({ msg: "File tidak ditemukan" });
+    if (!fs.existsSync(filePath)) {
+      const legacyPath = path.resolve(
+        "G:/Setuju_dispen/Kontrak",
+        dispenKontrakData.getDataValue("file") || "",
+      );
+      if (fs.existsSync(legacyPath)) {
+        filePath = legacyPath;
+      } else {
+        return res.status(404).json({ msg: "File tidak ditemukan" });
+      }
+    }
 
     const fileName = path.basename(filePath);
     const data = fs.readFileSync(filePath);
@@ -1106,13 +1156,23 @@ export const downloadFileDispenTup = async (req: Request, res: Response) => {
     const dispenTupData = await Tup.findByPk(id);
     if (!dispenTupData) return res.status(404).json({ msg: "Data tidak ditemukan" });
 
-    const filePath = path.resolve(
-      "public",
+    let filePath = path.resolve(
+      "uploads",
       "Setuju_dispen",
       "TUP",
       dispenTupData.getDataValue("file") || "",
     );
-    if (!fs.existsSync(filePath)) return res.status(404).json({ msg: "File tidak ditemukan" });
+    if (!fs.existsSync(filePath)) {
+      const legacyPath = path.resolve(
+        "G:/Setuju_dispen/TUP",
+        dispenTupData.getDataValue("file") || "",
+      );
+      if (fs.existsSync(legacyPath)) {
+        filePath = legacyPath;
+      } else {
+        return res.status(404).json({ msg: "File tidak ditemukan" });
+      }
+    }
 
     const fileName = path.basename(filePath);
     const data = fs.readFileSync(filePath);

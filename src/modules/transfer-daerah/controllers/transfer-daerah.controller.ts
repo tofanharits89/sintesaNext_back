@@ -134,10 +134,10 @@ interface UploadLaporanRefKanwilRow {
 
 const uploadDir = "./uploads/UploadKPPN";
 const uploadDirResolved = path.resolve(process.cwd(), "uploads", "UploadKPPN");
-const uploadDirLegacyResolved = path.resolve("D:/UploadKPPN");
+const uploadDirLegacyResolved = path.resolve("G:/UploadKPPN");
 const uploadKanwilDir = "./uploads/UploadKanwil";
 const uploadKanwilDirResolved = path.resolve(process.cwd(), "uploads", "UploadKanwil");
-const uploadKanwilDirLegacyResolved = path.resolve("D:/UploadKanwil");
+const uploadKanwilDirLegacyResolved = path.resolve("G:/UploadKanwil");
 
 const firstExistingFile = (paths: string[]): string | null => {
   for (const p of paths) {

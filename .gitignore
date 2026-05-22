@@ -139,6 +139,7 @@ temp/
 .wwebjs_auth/
 
 # Uploaded files
+uploads/
 src/uploads/
 
 # SSL private keys - NEVER commit these!
