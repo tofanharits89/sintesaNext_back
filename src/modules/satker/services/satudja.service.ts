@@ -239,22 +239,21 @@ export async function fetchDipaRevisionsHtml(
   const session = await getSatudjaSession(thang);
   const kddepuni = `${kddept}.${kdunit}.00.00.00.00`;
 
-  const url = new URL(`${SATUDJA_BASE_URL}/download_adk`);
-  url.searchParams.set("q", "5tW12");
-  url.searchParams.set("kddepuni", kddepuni);
-  url.searchParams.set("cari", kdsatker);
-  url.searchParams.set("search", "search");
+  const url = `${SATUDJA_BASE_URL}/download_adk?q=5tW12&kddepuni=${encodeURIComponent(kddepuni)}`;
+  const postBody = `cari=${encodeURIComponent(kdsatker)}&search=search`;
 
-  const doGet = async (s: SatudjaSession): Promise<HttpResult> =>
-    rawRequest(url.toString(), {
-      method: "GET",
+  const doPost = async (s: SatudjaSession): Promise<HttpResult> =>
+    rawRequest(url, {
+      method: "POST",
       headers: {
         Cookie: buildCookieString(s.cookies),
-        Referer: SATUDJA_BASE_URL,
+        Referer: `${SATUDJA_BASE_URL}/download_adk`,
+        "Content-Type": "application/x-www-form-urlencoded",
       },
+      body: postBody,
     });
 
-  let resp = await doGet(session);
+  let resp = await doPost(session);
 
   const isLoginPage =
     resp.statusCode === 302 ||
@@ -265,7 +264,7 @@ export async function fetchDipaRevisionsHtml(
     (logger as any).warn(`[satudja] Session expired for year ${thang} — re-authenticating`);
     cachedSessions.delete(thang);
     const fresh = await loginSatudja(thang);
-    resp = await doGet(fresh);
+    resp = await doPost(fresh);
   }
 
   return resp.body;
@@ -280,8 +279,26 @@ export interface DipaRevisionItem {
   dipaUrl: string | null;
 }
 
-export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
+export function parseDipaRevisionsHtml(html: string, kdsatker?: string): DipaRevisionItem[] {
   const revisions: DipaRevisionItem[] = [];
+
+  // When kdsatker is provided, detect if the HTML contains multiple satkers.
+  // SatuDJA groups revision rows under a satker header with class "collapse {satkerCode}".
+  // If the HTML has satker sections but NOT for the requested one, return empty.
+  let satkerSectionFilter: string | null = null;
+  if (kdsatker) {
+    const satkerSections = html.match(/class="[^"]*collapse\s+(\d{6})/gi);
+    if (satkerSections && satkerSections.length > 0) {
+      const hasRequestedSatker = html.includes(`collapse ${kdsatker}`) || html.includes(`collapse  ${kdsatker}`);
+      if (!hasRequestedSatker) {
+        // HTML contains satker sections but not for the requested satker — wrong data
+        (logger as any).warn("[satudja] HTML does not contain requested satker sections", { kdsatker });
+        return [];
+      }
+      satkerSectionFilter = kdsatker;
+    }
+  }
+
   const trChunks = html.split(/<tr[\s]/i);
 
   for (const chunk of trChunks) {
@@ -289,6 +306,15 @@ export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
     const hasDataAwal = chunkLower.includes("data awal");
     const hasRevisi = /revisi\s+ke/i.test(chunk);
     if (!hasDataAwal && !hasRevisi) continue;
+
+    // If multiple satkers detected, only include rows belonging to the requested one
+    if (satkerSectionFilter) {
+      const belongsToSatker =
+        chunkLower.includes(`collapse ${satkerSectionFilter}`) ||
+        chunkLower.includes(`collapse  ${satkerSectionFilter}`) ||
+        chunk.includes(`satker=${satkerSectionFilter}`);
+      if (!belongsToSatker) continue;
+    }
 
     const labelMatch =
       chunk.match(/>\s*(Data Awal[^<]*)</i) ||

@@ -825,8 +825,8 @@ export const getSatkerDipaRevisions = async (req: Request | any, res: Response |
     // 3. Fetch HTML from SatuDJA
     const html = await fetchDipaRevisionsHtml(kddept, kdunit, kdsatker, tahun);
 
-    // 4. Parse HTML → structured revisions
-    const revisions = parseDipaRevisionsHtml(html);
+    // 4. Parse HTML → structured revisions (filtered by kdsatker)
+    const revisions = parseDipaRevisionsHtml(html, kdsatker);
 
     (logger as any).info("[satker] SatuDJA DIPA revisions fetched", {
       kdsatker,
