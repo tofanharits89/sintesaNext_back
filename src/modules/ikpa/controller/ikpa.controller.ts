@@ -14,7 +14,7 @@ export interface AuthRequest extends Request {
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const dir = "./public/Setuju_ikpa";
+    const dir = path.join(process.cwd(), "uploads", "Setuju_ikpa");
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
@@ -161,7 +161,11 @@ export const updateIkpa = async (req: Request, res: Response) => {
     if (req.file) {
       // Delete old file if exists
       if (record.file) {
-        const oldPath = path.join("./public/Setuju_ikpa", record.file);
+        let oldPath = path.join(process.cwd(), "uploads", "Setuju_ikpa", record.file);
+        if (!fs.existsSync(oldPath)) {
+          // Fallback to legacy path on G: drive for backward compatibility
+          oldPath = path.join("G:/Setuju_ikpa", record.file);
+        }
         if (fs.existsSync(oldPath)) {
           fs.unlinkSync(oldPath);
         }
