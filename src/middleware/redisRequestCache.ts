@@ -74,6 +74,16 @@ export function redisRequestCache(options: Options = {}) {
       "/ikpa",           // IKPA monitoring data must reflect the latest updates immediately
       "/monev-kkp",      // skip global cache, use internal controller cache for dashboard only
       "/satudja-proxy",  // binary proxy (PDF/HTML) — Buffer serialization breaks on cache hit
+      "/dispensasi",     // dispensasi data changes frequently and must reflect updates immediately
+      "/blokir",         // blokir data changes frequently and must reflect updates immediately
+      "/notifications",  // real-time notifications
+      "/messaging",      // real-time messaging
+      "/rag",            // RAG AI chat widget
+      "/whatsapp",       // real-time whatsapp integration
+      "/monev-pnbp",     // PNBP data must reflect updates immediately
+      "/mbg",            // MBG data must reflect updates immediately
+      "/profile",        // user profile changes
+      "/weekly",         // weekly report edits
     ],
     skipMethods = ["POST", "PUT", "PATCH", "DELETE"],
   } = options;

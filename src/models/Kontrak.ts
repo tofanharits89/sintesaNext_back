@@ -5,7 +5,7 @@ import {
   InferCreationAttributes,
   CreationOptional,
 } from "sequelize";
-import sequelize from "../config/sequelize.js";
+import sequelize from "../config/sequelizeMonev.js";
 
 /**
  * Kontrak Model - maps to laporan_2023.dispensasi_kontrak

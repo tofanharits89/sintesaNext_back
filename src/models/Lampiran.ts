@@ -5,7 +5,7 @@ import {
   InferCreationAttributes,
   CreationOptional,
 } from "sequelize";
-import sequelize from "../config/sequelize.js";
+import sequelize from "../config/sequelizeMonev.js";
 
 /**
  * Lampiran SPM Model - maps to laporan_2023.dispensasi_spm_lampiran
@@ -37,6 +37,7 @@ const Lampiran = sequelize.define<LampiranModel>(
       type: DataTypes.INTEGER,
       allowNull: false,
       primaryKey: true,
+      autoIncrement: true,
       comment: "Primary identifier",
     },
     id_dispensasi: {

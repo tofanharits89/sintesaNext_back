@@ -5,7 +5,7 @@ import {
   InferCreationAttributes,
   CreationOptional,
 } from "sequelize";
-import sequelize from "../config/sequelize.js";
+import sequelize from "../config/sequelizeMonev.js";
 
 /**
  * Lampiran Kontrak Model - maps to laporan_2023.dispensasi_kontrak_lampiran
@@ -39,6 +39,7 @@ const LampiranKontrak = sequelize.define<LampiranKontrakModel>(
       type: DataTypes.INTEGER,
       allowNull: false,
       primaryKey: true,
+      autoIncrement: true,
       comment: "Primary identifier",
     },
     id_dispensasi: {

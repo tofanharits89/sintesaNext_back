@@ -335,12 +335,16 @@ export const SimpanSPM = async (req: Request, res: Response) => {
     const dataId = await Dispensasi.findOne({ where: { id: id, thang: tahun } });
     if (!dataId) return res.status(400).json({ error: "Data with the given ID not found" });
 
+    const maxIdResult = await Lampiran.max("id");
+    let nextId = (maxIdResult as number || 0) + 1;
+
     for (let i = 0; i < formRows.length; i++) {
       const { nospm, tgspm, nilaispm, nobast, tglbast, status } = formRows[i];
 
       await Lampiran.create({
+        id: nextId++,
         thang: tahun,
-        id_dispensasi: id,
+        id_dispensasi: String(id),
         nospm,
         cara_upload: "manual",
         nilspm: nilaispm,
@@ -356,7 +360,7 @@ export const SimpanSPM = async (req: Request, res: Response) => {
       });
     }
 
-    const count = await Lampiran.count({ where: { id_dispensasi: id } });
+    const count = await Lampiran.count({ where: { id_dispensasi: String(id) } });
     await Dispensasi.update({ jmlspm: count }, { where: { id } });
 
     return res.json({ message: "Data saved successfully" });
