@@ -5,8 +5,8 @@
     "main": "dist/server.js",
     "type": "module",
     "scripts": {
-        "start": "cross-env NODE_ENV=production node --max-old-space-size=2048 dist/server.js",
-        "start:prod": "npm run validate:secrets && cross-env NODE_ENV=production node --max-old-space-size=2048 dist/server.js",
+        "start": "cross-env NODE_ENV=production node --max-old-space-size=8096 dist/server.js",
+        "start:prod": "npm run validate:secrets && cross-env NODE_ENV=production node --max-old-space-size=8096 dist/server.js",
         "start:monitored": "run-p start:server start:monitor:tab",
         "start:server": "node dist/server.js",
         "start:monitor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/monitor-errors.ps1 -ServerUrl http://localhost:88/health -ExitWhenDown",

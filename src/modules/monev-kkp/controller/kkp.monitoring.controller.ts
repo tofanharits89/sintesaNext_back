@@ -30,11 +30,12 @@ export const fetchKkpBaseData = async (req: Request, options: { paginate?: boole
     userRole === "2" ||
     userRole.includes("kanwil");
 
-  let filterKppn = kdkppn && String(kdkppn).trim() !== "all" ? String(kdkppn).trim() : null;
-  let filterKanwil = kdkanwil && String(kdkanwil).trim() !== "all" ? String(kdkanwil).trim() : null;
+  const invalidValues = ["all", "undefined", "null", ""];
+  let filterKppn = kdkppn && !invalidValues.includes(String(kdkppn).trim().toLowerCase()) ? String(kdkppn).trim() : null;
+  let filterKanwil = kdkanwil && !invalidValues.includes(String(kdkanwil).trim().toLowerCase()) ? String(kdkanwil).trim() : null;
 
   if (isKppn) {
-    if (kdkppn === "all" || filterKppn === "all") {
+    if (!kdkppn || invalidValues.includes(String(kdkppn).trim().toLowerCase())) {
       filterKppn = null;
       filterKanwil = null;
     } else {
@@ -43,12 +44,12 @@ export const fetchKkpBaseData = async (req: Request, options: { paginate?: boole
       if (!filterKppn) throw new Error("User account configuration error: kdkppn is not set.");
     }
   } else if (isKanwil) {
-    if (kdkanwil === "all" || filterKanwil === "all") {
+    if (!kdkanwil || invalidValues.includes(String(kdkanwil).trim().toLowerCase())) {
       filterKanwil = null;
       filterKppn = null;
     } else {
       filterKanwil = String(user.kdkanwil || "").trim() || null;
-      if (kdkppn && String(kdkppn).trim() !== "" && String(kdkppn).trim() !== "all") {
+      if (kdkppn && !invalidValues.includes(String(kdkppn).trim().toLowerCase())) {
         filterKppn = String(kdkppn).trim();
       } else {
         filterKppn = null;
@@ -791,14 +792,16 @@ export const getKkpDataTransaksi = async (req: Request, res: Response) => {
     let kppnFilterRek = "";
     const replacements: any = { tahun, limit: limitNum, offset };
 
-    if (kdkanwil && kdkanwil !== "all") {
+    const invalidValues = ["all", "undefined", "null", ""];
+
+    if (kdkanwil && !invalidValues.includes(String(kdkanwil).trim().toLowerCase())) {
       kanwilFilterRek = "AND (b.kdkanwil = :kdkanwil OR b.kdkanwil = :kdkanwil_unpadded OR b.kdkanwil = :kdkanwil_padded)";
       replacements.kdkanwil = kdkanwil;
       replacements.kdkanwil_unpadded = String(kdkanwil).replace(/^0+/, "");
       replacements.kdkanwil_padded = String(kdkanwil).padStart(2, "0");
     }
 
-    if (kdkppn && kdkppn !== "all") {
+    if (kdkppn && !invalidValues.includes(String(kdkppn).trim().toLowerCase())) {
       kppnFilterRek = "AND (b.kdkppn = :kdkppn OR b.kdkppn = :kdkppn_unpadded OR b.kdkppn = :kdkppn_padded)";
       replacements.kdkppn = kdkppn;
       replacements.kdkppn_unpadded = String(kdkppn).replace(/^0+/, "");
