@@ -48,6 +48,7 @@ export const getMe = async (req: Request, res: Response) => {
       nmkppn: userData.nmkppn,
       status: userData.status,
       createdAt: userData.createdAt,
+      avatar: userData.avatar,
     };
 
     logger.debug("[Profile Debug] response built", { userId: userData.id, role: userData.role });

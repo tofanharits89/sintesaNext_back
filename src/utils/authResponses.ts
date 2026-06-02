@@ -29,6 +29,7 @@ export interface UserResponse {
   status: string;
   createdAt: Date | string;
   allowMultiSession?: boolean;
+  avatar?: string | null;
 }
 
 /**
@@ -57,5 +58,6 @@ export function createUserResponse(user: any): UserResponse {
     status: isModel ? user.status : user.status,
     createdAt: isModel ? (user.createdAt || user.created_at) : (user.createdAt || user.created_at),
     allowMultiSession: isModel ? user.allow_multi_session : user.allow_multi_session,
+    avatar: isModel ? user.avatar : user.avatar,
   };
 }

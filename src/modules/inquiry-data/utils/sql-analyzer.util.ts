@@ -94,7 +94,16 @@ export function isSummableColumn(column: unknown): boolean {
     "NOV",
     "DES",
   ]);
-  return summables.has(String(column).toUpperCase());
+  const upper = String(column).toUpperCase();
+  return (
+    summables.has(upper) ||
+    upper.startsWith("RENCANA_") ||
+    upper.startsWith("REALISASI_") ||
+    upper.startsWith("RENC") ||
+    upper.startsWith("REAL") ||
+    upper === "TOTAL_RENCANA" ||
+    upper === "TOTAL_REALISASI"
+  );
 }
 
 /**

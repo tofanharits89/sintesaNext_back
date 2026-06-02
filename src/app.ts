@@ -134,6 +134,10 @@ function createApp(
   app.use(`${API_PREFIX}/monev_pnbp`, express.static(path.join(process.cwd(), 'uploads/monev_pnbp')));
   app.use(`${API_PREFIX}/monev_pnbp`, express.static(path.join(process.cwd(), 'public/monev_pnbp')));
 
+  // Static serving for general uploads
+  app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+  app.use(`${API_PREFIX}/uploads`, express.static(path.join(process.cwd(), 'uploads')));
+
   registerHealthEndpoints(app, {
     apiPrefix: API_PREFIX,
     environment: NODE_ENV,

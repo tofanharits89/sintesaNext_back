@@ -465,13 +465,27 @@ export const SimpanDispensasi = (req: Request, res: Response) => {
 export const SimpanSPM = async (req: Request, res: Response) => {
   try {
     const { formRows, id, tahun } = req.body as any;
-    const dataId = await Dispensasi.findOne({ where: { id: id, thang: tahun } });
+
+    // Validate required fields
+    if (!id || !tahun || isNaN(Number(id))) {
+      return res.status(400).json({ error: "ID dan Tahun harus diisi dengan benar" });
+    }
+
+    if (!formRows || !Array.isArray(formRows) || formRows.length === 0) {
+      return res.status(400).json({ error: "Data SPM tidak boleh kosong" });
+    }
+
+    const dataId = await Dispensasi.findOne({ where: { id: Number(id), thang: tahun } });
     if (!dataId) return res.status(400).json({ error: "Data with the given ID not found" });
+
+    const maxIdResult = await Lampiran.max("id");
+    let nextId = (maxIdResult as number || 0) + 1;
 
     for (let i = 0; i < formRows.length; i++) {
       const { nospm, tgspm, nilaispm, nobast, tglbast, status } = formRows[i];
 
       await Lampiran.create({
+        id: nextId++,
         thang: tahun,
         id_dispensasi: id,
         nospm,
@@ -489,7 +503,7 @@ export const SimpanSPM = async (req: Request, res: Response) => {
       });
     }
 
-    const count = await Lampiran.count({ where: { id_dispensasi: id } });
+    const count = await Lampiran.count({ where: { id_dispensasi: String(id) } });
     await Dispensasi.update({ jmlspm: count }, { where: { id } });
 
     const io = req.app.get("io") as SocketIOServer | undefined;
@@ -719,10 +733,14 @@ export const SimpanLampiranKontrak = async (req: Request, res: Response) => {
     const dataId = await Kontrak.findOne({ where: { id: id, thang: tahun } });
     if (!dataId) return res.status(400).json({ error: "Data ID kontrak not found" });
 
+    const maxIdResult = await LampiranKontrak.max("id");
+    let nextId = (maxIdResult as number || 0) + 1;
+
     for (let i = 0; i < formRows.length; i++) {
       const { nokontrak, tgkontrak, nilaikontrak, status } = formRows[i];
 
       await LampiranKontrak.create({
+        id: nextId++,
         thang: tahun,
         id_dispensasi: id,
         nokontrak,
@@ -738,7 +756,7 @@ export const SimpanLampiranKontrak = async (req: Request, res: Response) => {
       });
     }
 
-    const count = await LampiranKontrak.count({ where: { id_dispensasi: id } });
+    const count = await LampiranKontrak.count({ where: { id_dispensasi: String(id) } });
     await Kontrak.update({ jmlkontrak: count }, { where: { id } });
 
     const io = req.app.get("io") as SocketIOServer | undefined;
@@ -889,10 +907,14 @@ export const SimpanLampiranTup = async (req: Request, res: Response) => {
     const dataId = await Tup.findOne({ where: { id: id, thang: tahun } });
     if (!dataId) return res.status(400).json({ error: "Data ID TUP not found" });
 
+    const maxIdResult = await LampiranTup.max("id");
+    let nextId = (maxIdResult as number || 0) + 1;
+
     for (let i = 0; i < formRows.length; i++) {
       const { notup, tgtup, nilaitup, status } = formRows[i];
 
       await LampiranTup.create({
+        id: nextId++,
         thang: tahun,
         id_dispensasi: id,
         notup,
@@ -908,7 +930,7 @@ export const SimpanLampiranTup = async (req: Request, res: Response) => {
       });
     }
 
-    const count = await LampiranTup.count({ where: { id_dispensasi: id } });
+    const count = await LampiranTup.count({ where: { id_dispensasi: String(id) } });
     await Tup.update({ jmltup: count }, { where: { id } });
 
     const io = req.app.get("io") as SocketIOServer | undefined;
@@ -970,14 +992,20 @@ export const disptup = async (req: Request, res: Response) => {
 
 export const SimpanUploadSPM = async (req: Request, res: Response) => {
   try {
-    const { data, ...formData } = req.body as any;
+    console.log("[SimpanUploadSPM] Received req.body:", JSON.stringify(req.body, null, 2));
+    const { data, formData } = req.body as any;
+    
+    const maxIdResult = await Lampiran.max("id");
+    let nextId = (maxIdResult as number || 0) + 1;
+
     for (const item of data) {
       await Lampiran.create({
+        id: nextId++,
         thang: formData[0].thang,
         kdsatker: formData[0].kdsatker,
         tgpermohonan: formData[0].tgpermohonan,
         nopermohonan: formData[0].nopermohonan,
-        id_dispensasi: formData[0].id,
+        id_dispensasi: String(formData[0].id),
         tgspm: item.tgspm,
         nospm: item.nospm,
         nilspm: item.nilai_spm,
@@ -988,7 +1016,7 @@ export const SimpanUploadSPM = async (req: Request, res: Response) => {
       });
     }
 
-    const count = await Lampiran.count({ where: { id_dispensasi: formData[0].id } });
+    const count = await Lampiran.count({ where: { id_dispensasi: String(formData[0].id) } });
     await Dispensasi.update({ jmlspm: count }, { where: { id: formData[0].id } });
 
     const io = req.app.get("io") as SocketIOServer | undefined;
@@ -1002,14 +1030,19 @@ export const SimpanUploadSPM = async (req: Request, res: Response) => {
 
 export const SimpanUploadKontrak = async (req: Request, res: Response) => {
   try {
-    const { data, ...formData } = req.body as any;
+    const { data, formData } = req.body as any;
+
+    const maxIdResult = await LampiranKontrak.max("id");
+    let nextId = (maxIdResult as number || 0) + 1;
+
     for (const item of data) {
       await LampiranKontrak.create({
+        id: nextId++,
         thang: formData[0].thang,
         kdsatker: formData[0].kdsatker,
         tgpermohonan: formData[0].tgpermohonan,
         nopermohonan: formData[0].nopermohonan,
-        id_dispensasi: formData[0].id,
+        id_dispensasi: String(formData[0].id),
         tgkontrak: item.tgkontrak,
         nilkontrak: item.nilkontrak,
         nokontrak: item.nokontrak,
@@ -1018,7 +1051,7 @@ export const SimpanUploadKontrak = async (req: Request, res: Response) => {
       });
     }
 
-    const count = await LampiranKontrak.count({ where: { id_dispensasi: formData[0].id } });
+    const count = await LampiranKontrak.count({ where: { id_dispensasi: String(formData[0].id) } });
     await Kontrak.update({ jmlkontrak: count }, { where: { id: formData[0].id } });
 
     const io = req.app.get("io") as SocketIOServer | undefined;
@@ -1032,14 +1065,19 @@ export const SimpanUploadKontrak = async (req: Request, res: Response) => {
 
 export const SimpanUploadTup = async (req: Request, res: Response) => {
   try {
-    const { data, ...formData } = req.body as any;
+    const { data, formData } = req.body as any;
+
+    const maxIdResult = await LampiranTup.max("id");
+    let nextId = (maxIdResult as number || 0) + 1;
+
     for (const item of data) {
       await LampiranTup.create({
+        id: nextId++,
         thang: formData[0].thang,
         kdsatker: formData[0].kdsatker,
         tgpermohonan: formData[0].tgpermohonan,
         nopermohonan: formData[0].nopermohonan,
-        id_dispensasi: formData[0].id,
+        id_dispensasi: String(formData[0].id),
         tgtup: item.tgtup,
         niltup: item.niltup,
         notup: item.notup,
@@ -1048,7 +1086,7 @@ export const SimpanUploadTup = async (req: Request, res: Response) => {
       });
     }
 
-    const count = await LampiranTup.count({ where: { id_dispensasi: formData[0].id } });
+    const count = await LampiranTup.count({ where: { id_dispensasi: String(formData[0].id) } });
     await Tup.update({ jmltup: count }, { where: { id: formData[0].id } });
 
     const io = req.app.get("io") as SocketIOServer | undefined;

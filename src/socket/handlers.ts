@@ -385,7 +385,7 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
   socket.on("users:get-online", (data, callback) => {
     try {
       // Get all connected sockets and map to the format expected by the frontend
-      const onlineUsers = Array.from(connectedUsers.values()).map((connectedSocket) => ({
+      const rawOnlineUsers = Array.from(connectedUsers.values()).map((connectedSocket) => ({
         socketId: connectedSocket.id,
         user: {
           id: connectedSocket.user.id,
@@ -402,6 +402,36 @@ function setupMessageHandlers(socket: AuthenticatedSocket, io: Server) {
         location: (connectedSocket as any)._location || null,
         lastActivity: (connectedSocket as any)._lastActivity || Date.now(),
       }));
+
+      // Group/deduplicate by user.id
+      const groupedUsers = new Map<string, typeof rawOnlineUsers[number]>();
+      for (const item of rawOnlineUsers) {
+        const userId = item.user.id;
+        const existing = groupedUsers.get(userId);
+        if (!existing) {
+          groupedUsers.set(userId, { ...item });
+        } else {
+          // Merge attributes for the same user
+          if (item.loginAt && existing.loginAt) {
+            if (new Date(item.loginAt).getTime() < new Date(existing.loginAt).getTime()) {
+              existing.loginAt = item.loginAt;
+            }
+          }
+          if (item.connectedAt && existing.connectedAt) {
+            if (new Date(item.connectedAt).getTime() < new Date(existing.connectedAt).getTime()) {
+              existing.connectedAt = item.connectedAt;
+            }
+          }
+          if (item.lastActivity > existing.lastActivity) {
+            existing.lastActivity = item.lastActivity;
+          }
+          if (!existing.location && item.location) {
+            existing.location = item.location;
+          }
+        }
+      }
+
+      const onlineUsers = Array.from(groupedUsers.values());
 
       logger.info(`[Socket] Sending online users list: ${onlineUsers.length} users`);
 

@@ -21,11 +21,11 @@ export interface SatudjaSession {
   expiresAt: number;
 }
 
-let cachedSession: SatudjaSession | null = null;
+const cachedSessions = new Map<string, SatudjaSession>();
 const SESSION_TTL_MS = 28 * 60 * 1000;
 
-export function isSessionValid(s: SatudjaSession | null): boolean {
-  return s !== null && Date.now() < s.expiresAt;
+export function isSessionValid(s: SatudjaSession | null | undefined): boolean {
+  return s !== null && s !== undefined && Date.now() < s.expiresAt;
 }
 
 // ── Low-level HTTP helper ─────────────────────────────────────────────────────
@@ -136,8 +136,8 @@ export function buildCookieString(cookies: Map<string, string>): string {
 }
 
 // ── Login ─────────────────────────────────────────────────────────────────────
-export async function loginSatudja(): Promise<SatudjaSession> {
-  (logger as any).info("[satudja] === Starting login to SatuDJA ===");
+export async function loginSatudja(thang: string = "2026"): Promise<SatudjaSession> {
+  (logger as any).info(`[satudja] === Starting login to SatuDJA for year ${thang} ===`);
 
   // Step 1: GET root to trigger redirect and get initial cookies
   const rootResp = await rawRequest(SATUDJA_BASE_URL, { method: "GET" });
@@ -168,9 +168,6 @@ export async function loginSatudja(): Promise<SatudjaSession> {
 
   // Step 3: POST credentials to the AJAX endpoint
   // Using 'iduser' instead of 'username' and adding 'thang' (Tahun Anggaran)
-  const currentYear = new Date().getFullYear().toString();
-  const thang = process.env.SATUDJA_THANG || "2026";
-  
   const postBody = `iduser=${encodeURIComponent(SATUDJA_USER)}&password=${encodeURIComponent(SATUDJA_PASSWORD)}&thang=${thang}`;
 
   (logger as any).info("[satudja] Posting login credentials to", ajaxUrl);
@@ -217,18 +214,19 @@ export async function loginSatudja(): Promise<SatudjaSession> {
     cookies,
     expiresAt: Date.now() + SESSION_TTL_MS,
   };
-  cachedSession = session;
+  cachedSessions.set(thang, session);
 
   (logger as any).info("[satudja] Login SUCCESS. Final cookies:", Array.from(cookies.keys()));
   return session;
 }
 
 // ── Get (or refresh) session ──────────────────────────────────────────────────
-export async function getSatudjaSession(): Promise<SatudjaSession> {
-  if (isSessionValid(cachedSession)) {
-    return cachedSession!;
+export async function getSatudjaSession(thang: string = "2026"): Promise<SatudjaSession> {
+  const cached = cachedSessions.get(thang);
+  if (isSessionValid(cached)) {
+    return cached!;
   }
-  return loginSatudja();
+  return loginSatudja(thang);
 }
 
 // ── Fetch revision list HTML via GET ─────────────────────────────────────────
@@ -236,26 +234,26 @@ export async function fetchDipaRevisionsHtml(
   kddept: string,
   kdunit: string,
   kdsatker: string,
+  thang: string = "2026",
 ): Promise<string> {
-  const session = await getSatudjaSession();
+  const session = await getSatudjaSession(thang);
   const kddepuni = `${kddept}.${kdunit}.00.00.00.00`;
 
-  const url = new URL(`${SATUDJA_BASE_URL}/download_adk`);
-  url.searchParams.set("q", "5tW12");
-  url.searchParams.set("kddepuni", kddepuni);
-  url.searchParams.set("cari", kdsatker);
-  url.searchParams.set("search", "search");
+  const url = `${SATUDJA_BASE_URL}/download_adk?q=5tW12&kddepuni=${encodeURIComponent(kddepuni)}`;
+  const postBody = `cari=${encodeURIComponent(kdsatker)}&search=search`;
 
-  const doGet = async (s: SatudjaSession): Promise<HttpResult> =>
-    rawRequest(url.toString(), {
-      method: "GET",
+  const doPost = async (s: SatudjaSession): Promise<HttpResult> =>
+    rawRequest(url, {
+      method: "POST",
       headers: {
         Cookie: buildCookieString(s.cookies),
-        Referer: SATUDJA_BASE_URL,
+        Referer: `${SATUDJA_BASE_URL}/download_adk`,
+        "Content-Type": "application/x-www-form-urlencoded",
       },
+      body: postBody,
     });
 
-  let resp = await doGet(session);
+  let resp = await doPost(session);
 
   const isLoginPage =
     resp.statusCode === 302 ||
@@ -263,10 +261,10 @@ export async function fetchDipaRevisionsHtml(
     (resp.body.length < 3000 && resp.body.toLowerCase().includes("login"));
 
   if (isLoginPage) {
-    (logger as any).warn("[satudja] Session expired — re-authenticating");
-    cachedSession = null;
-    const fresh = await loginSatudja();
-    resp = await doGet(fresh);
+    (logger as any).warn(`[satudja] Session expired for year ${thang} — re-authenticating`);
+    cachedSessions.delete(thang);
+    const fresh = await loginSatudja(thang);
+    resp = await doPost(fresh);
   }
 
   return resp.body;
@@ -281,8 +279,26 @@ export interface DipaRevisionItem {
   dipaUrl: string | null;
 }
 
-export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
+export function parseDipaRevisionsHtml(html: string, kdsatker?: string): DipaRevisionItem[] {
   const revisions: DipaRevisionItem[] = [];
+
+  // When kdsatker is provided, detect if the HTML contains multiple satkers.
+  // SatuDJA groups revision rows under a satker header with class "collapse {satkerCode}".
+  // If the HTML has satker sections but NOT for the requested one, return empty.
+  let satkerSectionFilter: string | null = null;
+  if (kdsatker) {
+    const satkerSections = html.match(/class="[^"]*collapse\s+(\d{6})/gi);
+    if (satkerSections && satkerSections.length > 0) {
+      const hasRequestedSatker = html.includes(`collapse ${kdsatker}`) || html.includes(`collapse  ${kdsatker}`);
+      if (!hasRequestedSatker) {
+        // HTML contains satker sections but not for the requested satker — wrong data
+        (logger as any).warn("[satudja] HTML does not contain requested satker sections", { kdsatker });
+        return [];
+      }
+      satkerSectionFilter = kdsatker;
+    }
+  }
+
   const trChunks = html.split(/<tr[\s]/i);
 
   for (const chunk of trChunks) {
@@ -290,6 +306,15 @@ export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
     const hasDataAwal = chunkLower.includes("data awal");
     const hasRevisi = /revisi\s+ke/i.test(chunk);
     if (!hasDataAwal && !hasRevisi) continue;
+
+    // If multiple satkers detected, only include rows belonging to the requested one
+    if (satkerSectionFilter) {
+      const belongsToSatker =
+        chunkLower.includes(`collapse ${satkerSectionFilter}`) ||
+        chunkLower.includes(`collapse  ${satkerSectionFilter}`) ||
+        chunk.includes(`satker=${satkerSectionFilter}`);
+      if (!belongsToSatker) continue;
+    }
 
     const labelMatch =
       chunk.match(/>\s*(Data Awal[^<]*)</i) ||
@@ -349,16 +374,43 @@ export function parseDipaRevisionsHtml(html: string): DipaRevisionItem[] {
 }
 
 // ── Proxy a SatuDJA URL → stream to Express response ─────────────────────────
-export async function proxySatudjaUrl(targetUrl: string, res: any, inline?: boolean): Promise<void> {
-  const session = await getSatudjaSession();
+export async function proxySatudjaUrl(targetUrl: string, res: any, inline?: boolean, thang: string = "2026"): Promise<void> {
+  const doFetch = async (session: SatudjaSession, url: string): Promise<any> => {
+    const result = await rawRequest(url, {
+      method: "GET",
+      headers: {
+        Cookie: buildCookieString(session.cookies),
+        Referer: SATUDJA_BASE_URL,
+      },
+    });
+    // Follow redirects (302/301) up to 5 hops
+    if ((result.statusCode === 301 || result.statusCode === 302) && result.location) {
+      const nextUrl = result.location.startsWith("http")
+        ? result.location
+        : `${SATUDJA_BASE_URL}${result.location}`;
+      return doFetch(session, nextUrl);
+    }
+    return result;
+  };
 
-  const result = await rawRequest(targetUrl, {
-    method: "GET",
-    headers: {
-      Cookie: buildCookieString(session.cookies),
-      Referer: SATUDJA_BASE_URL,
-    },
-  });
+  let session = await getSatudjaSession(thang);
+  let result = await doFetch(session, targetUrl);
+
+  // Detect session expiry (redirect to login, or HTML returned instead of expected binary)
+  const resultContentType = ((result.headers["content-type"] as string) || "").toLowerCase();
+  const isExpired =
+    (result.location && result.location.toLowerCase().includes("login")) ||
+    result.body.toLowerCase().includes("<title>satudja</title>") ||
+    // If URL looks like a PDF/binary but we got HTML back, session likely expired
+    (targetUrl.toLowerCase().includes(".pdf") && resultContentType.includes("text/html")) ||
+    (result.rawBody.length < 5000 && result.body.toLowerCase().includes("login"));
+
+  if (isExpired) {
+    (logger as any).warn(`[satudja] Proxy session expired for year ${thang} — re-authenticating`);
+    cachedSessions.delete(thang);
+    session = await loginSatudja(thang);
+    result = await doFetch(session, targetUrl);
+  }
 
   if (result.statusCode < 200 || result.statusCode >= 400) {
     throw new Error(`SatuDJA proxy: target returned HTTP ${result.statusCode}`);
@@ -369,6 +421,7 @@ export async function proxySatudjaUrl(targetUrl: string, res: any, inline?: bool
   const contentDisposition = result.headers["content-disposition"] as string | undefined;
 
   res.setHeader("Content-Type", contentType);
+  res.setHeader("Content-Length", result.rawBody.length);
   if (contentDisposition) {
     if (inline) {
       // Modify attachment to inline so it displays in iframe/browser instead of triggering download

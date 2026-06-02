@@ -1,4 +1,6 @@
 import type { Request, Response } from "express";
+import fs from "fs";
+import path from "path";
 import { validatePasswordComprehensive, hashPassword } from '../../../utils/password.js';
 import { User } from '../../../models/index.js';
 import logger from '../../../config/logger.js';
@@ -350,7 +352,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     const updates = (req as any).body;
 
     // Only allow updating certain fields for own profile
-    const allowedFields = ["name", "email", "password", "allowMultiSession"] as string[];
+    const allowedFields = ["name", "email", "password", "allowMultiSession", "avatar"] as string[];
 
     // If user has permission, allow updating more fields
     if ((req as any).user.role === "super_admin" || (req as any).user.role === "co_admin") {
@@ -432,5 +434,89 @@ export const updateProfile = async (req: Request, res: Response) => {
       throw error;
     }
     throw createControllerError(error, "Failed to update profile");
+  }
+};
+
+/**
+ * Upload profile avatar
+ */
+export const uploadAvatar = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user.id;
+    const file = req.file;
+
+    if (!file) {
+      throw new ValidationError("Harap pilih file gambar");
+    }
+
+    const user = await (User as any).findByPk(userId);
+    if (!user) {
+      throw new NotFoundError("User not found");
+    }
+
+    // Delete previous avatar file if exists
+    if (user.avatar) {
+      const parts = user.avatar.split("/uploads/");
+      if (parts.length > 1) {
+        const relativeFilePath = path.join(process.cwd(), "uploads", parts[1]);
+        if (fs.existsSync(relativeFilePath)) {
+          try {
+            fs.unlinkSync(relativeFilePath);
+          } catch (err) {
+            logger.error(`Failed to delete previous avatar file: ${relativeFilePath}`, err);
+          }
+        }
+      }
+    }
+
+    // Stored path in DB (API prefix /api/v1 is used)
+    const avatarPath = `/api/v1/uploads/avatar/${file.filename}`;
+
+    await user.update({ avatar: avatarPath });
+
+    logger.info(`Avatar uploaded for user ${user.username}: ${avatarPath}`);
+
+    return sendSuccess(res, { avatar: avatarPath }, "Avatar berhasil diunggah");
+  } catch (error: any) {
+    if (error instanceof ValidationError || error instanceof NotFoundError) {
+      throw error;
+    }
+    throw createControllerError(error, "Failed to upload avatar");
+  }
+};
+
+/**
+ * Delete profile avatar
+ */
+export const deleteAvatar = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user.id;
+    const user = await (User as any).findByPk(userId);
+    if (!user) {
+      throw new NotFoundError("User not found");
+    }
+
+    if (user.avatar) {
+      const parts = user.avatar.split("/uploads/");
+      if (parts.length > 1) {
+        const relativeFilePath = path.join(process.cwd(), "uploads", parts[1]);
+        if (fs.existsSync(relativeFilePath)) {
+          try {
+            fs.unlinkSync(relativeFilePath);
+          } catch (err) {
+            logger.error(`Failed to delete avatar file: ${relativeFilePath}`, err);
+          }
+        }
+      }
+      await user.update({ avatar: null });
+      logger.info(`Avatar deleted for user ${user.username}`);
+    }
+
+    return sendSuccess(res, { avatar: null }, "Avatar berhasil dihapus");
+  } catch (error: any) {
+    if (error instanceof NotFoundError) {
+      throw error;
+    }
+    throw createControllerError(error, "Failed to delete avatar");
   }
 };

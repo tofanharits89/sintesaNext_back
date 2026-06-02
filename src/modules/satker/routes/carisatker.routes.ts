@@ -107,6 +107,7 @@ router.get(
  * @access Private (requires authentication)
  */
 router.get("/satudja-proxy", proxySatudjaContent);
+router.post("/satudja-proxy", proxySatudjaContent);
 
 /**
  * @route GET /api/v1/carisatker/:kdsatker

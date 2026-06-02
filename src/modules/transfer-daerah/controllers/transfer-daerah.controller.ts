@@ -2558,6 +2558,14 @@ export const getUploadLaporanKeuanganKppn = async (
 
     const tahun = ((req.query as any)?.tahun || "").toString().trim();
     const kdkppn = ((req.query as any)?.kdkppn || "").toString().trim();
+    const periode = ((req.query as any)?.periode || "").toString().trim();
+
+    // Pagination params
+    const parsedPage = Number.parseInt(((req.query as any)?.page || "").toString(), 10);
+    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const parsedLimit = Number.parseInt(((req.query as any)?.limit || "").toString(), 10);
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 10;
+    const offset = (page - 1) * limit;
 
     const effectiveKdkppn = isKppnUser
       ? String(user.kdkppn || "").trim()
@@ -2580,13 +2588,6 @@ export const getUploadLaporanKeuanganKppn = async (
       });
     }
 
-    const cacheKey = `upload_laporan_keuangan_kppn_${tahun || "all"}_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}`;
-    const cached = cache.get(cacheKey);
-
-    if (false && cached) { // Caching disabled for realtime data
-      return res.json({ success: true, data: cached });
-    }
-
     const whereParts: string[] = [`TRIM(a.jenis) = '01'`];
     const replacements: Record<string, any> = {};
 
@@ -2604,6 +2605,22 @@ export const getUploadLaporanKeuanganKppn = async (
       whereParts.push("TRIM(b.kdkanwil) = :rbac_kdkanwil");
       replacements.rbac_kdkanwil = effectiveKdkanwil;
     }
+
+    if (periode) {
+      whereParts.push("TRIM(a.periode) = :periode");
+      replacements.periode = periode;
+    }
+
+    const whereClause = whereParts.join(" AND ");
+
+    // Count query
+    const countSql = `
+      SELECT COUNT(*) AS total
+      FROM ${tkdTable("upload_data_kppn", tahun)} a
+      LEFT JOIN dbref.t_kppn_2026 b
+        ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
+      WHERE ${whereClause}
+    `;
 
     const sql = `
       SELECT
@@ -2639,23 +2656,34 @@ export const getUploadLaporanKeuanganKppn = async (
       LEFT JOIN ${tkdTable("ref_subperiode_kppn", tahun)} e
         ON TRIM(a.periode) = TRIM(e.kdperiode)
        AND TRIM(a.subperiode) = TRIM(e.subkdperiode)
-      WHERE ${whereParts.join(" AND ")}
+      WHERE ${whereClause}
       ORDER BY COALESCE(a.waktu, a.created_at) DESC, a.id DESC
+      LIMIT :limit OFFSET :offset
     `;
 
     logger.info("Executing upload laporan keuangan KPPN query", {
       tahun: tahun || undefined,
       kdkppn: effectiveKdkppn || undefined,
       kdkanwil: effectiveKdkanwil || undefined,
+      periode: periode || undefined,
+      page,
+      limit,
     });
 
-    const rows = await sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
-      type: QueryTypes.SELECT,
-      replacements,
-    });
+    const [countResult, rows] = await Promise.all([
+      sequelizeMonev.query<{ total: string }>(countSql, {
+        type: QueryTypes.SELECT,
+        replacements,
+      }),
+      sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
+        type: QueryTypes.SELECT,
+        replacements: { ...replacements, limit, offset },
+      }),
+    ]);
 
-    cache.set(cacheKey, rows);
-    return res.json({ success: true, data: rows });
+    const total = Number.parseInt(countResult?.[0]?.total || "0", 10);
+
+    return res.json({ success: true, data: rows, total });
   } catch (error: any) {
     logger.error(`Error fetching upload laporan keuangan KPPN: ${error.message}`, {
       stack: error.stack,
@@ -2791,6 +2819,13 @@ export const getUploadLaporanMonevKppn = async (
     const kdkppn = ((req.query as any)?.kdkppn || "").toString().trim();
     const periode = ((req.query as any)?.periode || "").toString().trim();
 
+    // Pagination params
+    const parsedPage = Number.parseInt(((req.query as any)?.page || "").toString(), 10);
+    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const parsedLimit = Number.parseInt(((req.query as any)?.limit || "").toString(), 10);
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 10;
+    const offset = (page - 1) * limit;
+
     const effectiveKdkppn = isKppnUser
       ? String(user.kdkppn || "").trim()
       : kdkppn;
@@ -2810,13 +2845,6 @@ export const getUploadLaporanMonevKppn = async (
         success: false,
         message: "User account configuration error: kdkanwil is not set.",
       });
-    }
-
-    const cacheKey = `upload_laporan_monev_kppn_${tahun || "all"}_${effectiveKdkppn || "all"}_${effectiveKdkanwil || "all"}_${periode || "all"}`;
-    const cached = cache.get(cacheKey);
-
-    if (false && cached) { // Caching disabled for realtime data
-      return res.json({ success: true, data: cached });
     }
 
     const whereParts: string[] = [`TRIM(a.jenis) = '02'`];
@@ -2841,6 +2869,17 @@ export const getUploadLaporanMonevKppn = async (
       whereParts.push("TRIM(a.periode) = :periode");
       replacements.periode = periode;
     }
+
+    const whereClause = whereParts.join(" AND ");
+
+    // Count query
+    const countSql = `
+      SELECT COUNT(*) AS total
+      FROM ${tkdTable("upload_data_kppn", tahun)} a
+      LEFT JOIN dbref.t_kppn_2026 b
+        ON TRIM(a.kdkppn) = TRIM(b.kdkppn)
+      WHERE ${whereClause}
+    `;
 
     const sql = `
       SELECT
@@ -2874,8 +2913,9 @@ export const getUploadLaporanMonevKppn = async (
       ) e
         ON TRIM(a.jenis) = e.jenis
        AND TRIM(a.periode) = e.subkdperiode
-      WHERE ${whereParts.join(" AND ")}
+      WHERE ${whereClause}
       ORDER BY COALESCE(a.waktu, a.created_at) DESC, a.id DESC
+      LIMIT :limit OFFSET :offset
     `;
 
     logger.info("Executing upload laporan monev KPPN query", {
@@ -2883,15 +2923,24 @@ export const getUploadLaporanMonevKppn = async (
       kdkppn: effectiveKdkppn || undefined,
       kdkanwil: effectiveKdkanwil || undefined,
       periode: periode || undefined,
+      page,
+      limit,
     });
 
-    const rows = await sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
-      type: QueryTypes.SELECT,
-      replacements,
-    });
+    const [countResult, rows] = await Promise.all([
+      sequelizeMonev.query<{ total: string }>(countSql, {
+        type: QueryTypes.SELECT,
+        replacements,
+      }),
+      sequelizeMonev.query<UploadLaporanKppnRow>(sql, {
+        type: QueryTypes.SELECT,
+        replacements: { ...replacements, limit, offset },
+      }),
+    ]);
 
-    cache.set(cacheKey, rows);
-    return res.json({ success: true, data: rows });
+    const total = Number.parseInt(countResult?.[0]?.total || "0", 10);
+
+    return res.json({ success: true, data: rows, total });
   } catch (error: any) {
     logger.error(`Error fetching upload laporan monev KPPN: ${error.message}`, {
       stack: error.stack,
@@ -3027,6 +3076,13 @@ export const getUploadLaporanMonevKanwil = async (
     const kdkanwil = ((req.query as any)?.kdkanwil || "").toString().trim();
     const periode = ((req.query as any)?.periode || "").toString().trim();
 
+    // Pagination params
+    const parsedPage = Number.parseInt(((req.query as any)?.page || "").toString(), 10);
+    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const parsedLimit = Number.parseInt(((req.query as any)?.limit || "").toString(), 10);
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 10;
+    const offset = (page - 1) * limit;
+
     let effectiveKdkanwil = kdkanwil;
 
     if (isKanwilUser || isKppnUser) {
@@ -3054,13 +3110,6 @@ export const getUploadLaporanMonevKanwil = async (
       }
     }
 
-    const cacheKey = `upload_laporan_monev_kanwil_${tahun || "all"}_${effectiveKdkanwil || "all"}_${periode || "all"}`;
-    const cached = cache.get(cacheKey);
-
-    if (false && cached) { // Caching disabled for realtime data
-      return res.json({ success: true, data: cached });
-    }
-
     const whereParts: string[] = [`TRIM(a.jenis) = '02'`];
     const replacements: Record<string, any> = {};
 
@@ -3078,6 +3127,15 @@ export const getUploadLaporanMonevKanwil = async (
       whereParts.push("TRIM(a.periode) = :periode");
       replacements.periode = periode;
     }
+
+    const whereClause = whereParts.join(" AND ");
+
+    // Count query
+    const countSql = `
+      SELECT COUNT(*) AS total
+      FROM ${tkdTable("upload_data_kanwil")} a
+      WHERE ${whereClause}
+    `;
 
     const sql = `
       SELECT
@@ -3103,23 +3161,33 @@ export const getUploadLaporanMonevKanwil = async (
         ON TRIM(a.jenis) = TRIM(c.kdjenis)
       LEFT JOIN ${tkdTable("ref_periode_kanwil")} d
         ON TRIM(a.periode) = TRIM(d.kdperiode)
-      WHERE ${whereParts.join(" AND ")}
+      WHERE ${whereClause}
       ORDER BY COALESCE(a.waktu, a.created_at) DESC, a.id DESC
+      LIMIT :limit OFFSET :offset
     `;
 
     logger.info("Executing upload laporan monev Kanwil query", {
       tahun: tahun || undefined,
       kdkanwil: effectiveKdkanwil || undefined,
       periode: periode || undefined,
+      page,
+      limit,
     });
 
-    const rows = await sequelizeMonev.query<UploadLaporanKanwilRow>(sql, {
-      type: QueryTypes.SELECT,
-      replacements,
-    });
+    const [countResult, rows] = await Promise.all([
+      sequelizeMonev.query<{ total: string }>(countSql, {
+        type: QueryTypes.SELECT,
+        replacements,
+      }),
+      sequelizeMonev.query<UploadLaporanKanwilRow>(sql, {
+        type: QueryTypes.SELECT,
+        replacements: { ...replacements, limit, offset },
+      }),
+    ]);
 
-    cache.set(cacheKey, rows);
-    return res.json({ success: true, data: rows });
+    const total = Number.parseInt(countResult?.[0]?.total || "0", 10);
+
+    return res.json({ success: true, data: rows, total });
   } catch (error: any) {
     logger.error(`Error fetching upload laporan monev Kanwil: ${error.message}`, {
       stack: error.stack,
