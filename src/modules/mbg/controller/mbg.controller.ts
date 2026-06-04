@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { QueryTypes } from "sequelize";
+import ExcelJS from "exceljs";
 import sequelizeMonev from "../../../config/sequelizeMonev.js";
 import logger from "../../../config/logger.js";
 import { sendSuccess, sendServerError } from "../../../utils/responseHelpers.js";
@@ -156,10 +157,12 @@ const ALLOWED_UNDUH_TABLES = new Set([
  * Download aggregate MBG data by category table with optional date range filter.
  */
 export const getUnduhDataMBG = async (req: Request, res: Response) => {
-  const { tabel, dateFrom, dateTo } = req.query as {
+  const { tabel, dateFrom, dateTo, preview, export: exportType } = req.query as {
     tabel?: string;
     dateFrom?: string;
     dateTo?: string;
+    preview?: string;
+    export?: string;
   };
 
   if (!tabel) {
@@ -179,7 +182,7 @@ export const getUnduhDataMBG = async (req: Request, res: Response) => {
   }
 
   try {
-    const replacements: Record<string, string> = {};
+    const replacements: Record<string, string | number> = {};
     let whereSql = "";
     if (dateFrom && dateTo) {
       whereSql = " WHERE tgtarik BETWEEN :dateFrom AND :dateTo";
@@ -193,18 +196,140 @@ export const getUnduhDataMBG = async (req: Request, res: Response) => {
       replacements.dateTo = dateTo;
     }
 
-    const sql = `SELECT * FROM data_bgn_2025.${tabel}${whereSql} ORDER BY tgtarik ASC`;
+    // If it's a preview request, fetch only 100 rows
+    if (preview === "true") {
+      const sql = `SELECT * FROM data_bgn_2025.${tabel}${whereSql} LIMIT 100`;
+      const rows = await sequelizeMonev.query(sql, {
+        replacements,
+        type: QueryTypes.SELECT,
+      });
+
+      logger.info(
+        `[MBG Unduh Data Preview] OK - ${rows.length} rows, tabel=${tabel}, user=${(req as any).user?.id}`,
+      );
+      return sendSuccess(res, rows as any, "Success", 200);
+    }
+
+    // If it's an excel export request, stream it!
+    if (exportType === "excel") {
+      // 1. Get the columns from a LIMIT 1 query
+      const sampleRow = await sequelizeMonev.query(`
+        SELECT * FROM data_bgn_2025.${tabel} LIMIT 1
+      `, { type: QueryTypes.SELECT }) as Record<string, any>[];
+
+      const columns = sampleRow.length > 0 ? Object.keys(sampleRow[0]) : [];
+
+      // 2. Set response headers for Excel streaming
+      res.setHeader("x-no-compression", "1");
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="mbg-${tabel.replace(/_/g, "-")}-${new Date().toISOString().slice(0, 10)}.xlsx"`
+      );
+      res.setHeader("Cache-Control", "no-cache");
+
+      // 3. Create ExcelJS streaming workbook writer directly to response
+      const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+        stream: res,
+        useStyles: true,
+        useSharedStrings: false,
+      });
+
+      const worksheet = workbook.addWorksheet("Data MBG", {
+        views: [{ state: "frozen" as const, ySplit: 1 }],
+      });
+
+      if (columns.length > 0) {
+        worksheet.columns = columns.map((col) => ({
+          header: col.toUpperCase(),
+          key: col,
+          width: 15,
+        }));
+
+        const headerRow = worksheet.getRow(1);
+        headerRow.font = { bold: true };
+        headerRow.alignment = { horizontal: "center", vertical: "middle" };
+        headerRow.eachCell((cell) => {
+          cell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FFE2E8F0" },
+          };
+          cell.border = {
+            bottom: { style: "thin", color: { argb: "FF94A3B8" } },
+          };
+        });
+        headerRow.commit();
+
+        // 4. Query in pages/chunks and write directly to worksheet (NO ORDER BY to prevent slow sort on 1.3M rows)
+        let offset = 0;
+        const batchSize = 100000; // Efficient chunk size
+        let hasMore = true;
+
+        const baseSql = `SELECT * FROM data_bgn_2025.${tabel}${whereSql}`;
+
+        while (hasMore) {
+          const rows = await sequelizeMonev.query(
+            `${baseSql} LIMIT :limit OFFSET :offset`,
+            {
+              replacements: { ...replacements, limit: batchSize, offset },
+              type: QueryTypes.SELECT,
+            }
+          ) as Record<string, any>[];
+
+          if (rows.length === 0) {
+            break;
+          }
+
+          for (const row of rows) {
+            const values = columns.map((c) => {
+              const val = row[c];
+              if (val === null || val === undefined) return null;
+              if (typeof val === "string" && val.trim() !== "" && !isNaN(Number(val))) {
+                return Number(val);
+              }
+              return val;
+            });
+            worksheet.addRow(values).commit();
+          }
+
+          offset += batchSize;
+          if (rows.length < batchSize) {
+            hasMore = false;
+          }
+        }
+      }
+
+      worksheet.commit();
+      await workbook.commit();
+      logger.info(
+        `[MBG Unduh Data Excel] OK - tabel=${tabel}, user=${(req as any).user?.id}`,
+      );
+      return;
+    }
+
+    // Default legacy/fallback: limit to 1000 to prevent server crashes
+    const sql = `SELECT * FROM data_bgn_2025.${tabel}${whereSql} LIMIT 1000`;
     const rows = await sequelizeMonev.query(sql, {
       replacements,
       type: QueryTypes.SELECT,
     });
 
     logger.info(
-      `[MBG Unduh Data] OK - ${rows.length} rows, tabel=${tabel}, user=${(req as any).user?.id}`,
+      `[MBG Unduh Data Default] OK - ${rows.length} rows, tabel=${tabel}, user=${(req as any).user?.id}`,
     );
     return sendSuccess(res, rows as any, "Success", 200);
   } catch (err: any) {
     logger.error(`[MBG Unduh Data] Error: ${err.message}`);
+    if (res.headersSent) {
+      if (!res.writableEnded) {
+        res.end();
+      }
+      return;
+    }
     return sendServerError(res, err.message);
   }
 };
