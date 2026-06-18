@@ -2436,6 +2436,121 @@ export const deleteKmkPenundaan = async (
 };
 
 /**
+ * Create / rekam data penundaan baru ke ref_kmk_penundaan
+ * POST /transfer-daerah/dau/kmk/rekam-penundaan
+ * Body: { thang, no_kmk, jenis, kriteria, uraian, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des }
+ */
+export const createRekamPenundaan = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const data = req.body as {
+      thang: string | number;
+      no_kmk: string;
+      jenis?: string;
+      kriteria?: string;
+      uraian?: string;
+      kdkppn: string;
+      kdpemda: string;
+      jan?: number; peb?: number; mar?: number; apr?: number;
+      mei?: number; jun?: number; jul?: number; ags?: number;
+      sep?: number; okt?: number; nov?: number; des?: number;
+    };
+
+    if (!data.thang || !data.no_kmk || !data.kdkppn || !data.kdpemda) {
+      return res.status(400).json({
+        success: false,
+        message: "thang, no_kmk, kdkppn, dan kdpemda wajib diisi",
+      });
+    }
+
+    const thang = String(data.thang);
+
+    // Check if record already exists for this combination
+    const existCheck = await sequelizeMonev.query(
+      `SELECT id FROM ${tkdTable("ref_kmk_penundaan", thang)}
+       WHERE TRIM(no_kmk) = :no_kmk AND TRIM(kdkppn) = :kdkppn AND TRIM(kdpemda) = :kdpemda AND thang = :thang
+       LIMIT 1`,
+      {
+        type: QueryTypes.SELECT,
+        replacements: {
+          no_kmk: data.no_kmk.trim(),
+          kdkppn: data.kdkppn.trim(),
+          kdpemda: data.kdpemda.trim(),
+          thang,
+        },
+      }
+    ) as any[];
+
+    if (existCheck.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: "Data penundaan untuk KMK, KPPN, dan Pemda ini sudah ada",
+      });
+    }
+
+    const sql = `
+      INSERT INTO ${tkdTable("ref_kmk_penundaan", thang)}
+        (id, thang, jenis, kriteria, no_kmk, uraian, kdkppn, kdpemda,
+         jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des,
+         update_data, status_cabut, "createdAt", "updatedAt")
+      VALUES
+        ((SELECT COALESCE(MAX(id), 0) + 1 FROM ${tkdTable("ref_kmk_penundaan", thang)}),
+         :thang, :jenis, :kriteria, :no_kmk, :uraian, :kdkppn, :kdpemda,
+         :jan, :peb, :mar, :apr, :mei, :jun, :jul, :ags, :sep, :okt, :nov, :des,
+         DATE_TRUNC('second', NOW()), '0',
+         DATE_TRUNC('second', NOW()), DATE_TRUNC('second', NOW()))
+    `;
+
+    const replacements = {
+      thang,
+      jenis: data.jenis || "2",
+      kriteria: data.kriteria || null,
+      no_kmk: data.no_kmk.trim(),
+      uraian: data.uraian || null,
+      kdkppn: data.kdkppn.trim(),
+      kdpemda: data.kdpemda.trim(),
+      jan: Number(data.jan || 0),
+      peb: Number(data.peb || 0),
+      mar: Number(data.mar || 0),
+      apr: Number(data.apr || 0),
+      mei: Number(data.mei || 0),
+      jun: Number(data.jun || 0),
+      jul: Number(data.jul || 0),
+      ags: Number(data.ags || 0),
+      sep: Number(data.sep || 0),
+      okt: Number(data.okt || 0),
+      nov: Number(data.nov || 0),
+      des: Number(data.des || 0),
+    };
+
+    logger.info("Creating Rekam Penundaan", {
+      thang, no_kmk: data.no_kmk, kdkppn: data.kdkppn, kdpemda: data.kdpemda,
+    });
+
+    await sequelizeMonev.query(sql, {
+      type: QueryTypes.INSERT,
+      replacements,
+    });
+
+    cache.flushAll();
+
+    return res.status(201).json({
+      success: true,
+      message: "Data Penundaan Berhasil Disimpan",
+    });
+  } catch (error: any) {
+    logger.error(`Error creating rekam penundaan: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * Get KMK Pencabutan by No KMK
  */
 export const getKmkPencabutanByNoKmk = async (
