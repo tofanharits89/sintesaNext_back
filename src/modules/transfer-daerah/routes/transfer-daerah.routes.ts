@@ -31,6 +31,7 @@ import {
   getKmkPemotonganList,
   deleteKmkPenundaan,
   createRekamPenundaan,
+  getAlokasiBuilananPerDaerah,
   getDauPenundaanCabutByPemda,
   // Domain migrated endpoints
   getDauTransaksi,
@@ -164,5 +165,6 @@ router.get("/dau/kmk/potongan", getKmkPotonganList);
 router.get("/dau/kmk/pemotongan", getKmkPemotonganList);
 router.delete("/dau/kmk/penundaan/:id", deleteKmkPenundaan);
 router.post("/dau/kmk/rekam-penundaan", createRekamPenundaan);
+router.get("/dau/alokasi-bulanan", getAlokasiBuilananPerDaerah);
 
 export default router;

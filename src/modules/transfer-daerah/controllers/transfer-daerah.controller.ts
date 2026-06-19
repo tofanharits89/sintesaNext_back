@@ -2436,6 +2436,62 @@ export const deleteKmkPenundaan = async (
 };
 
 /**
+ * Get alokasi bulanan per daerah dari tabel alokasi_bulanan_list
+ * GET /transfer-daerah/dau/alokasi-bulanan?kdpemda=&bulan=&thang=
+ * Digunakan untuk kalkulasi otomatis 25% × alokasi pada form rekam penundaan
+ */
+export const getAlokasiBuilananPerDaerah = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { kdpemda, bulan, thang } = req.query as {
+      kdpemda?: string;
+      bulan?: string;
+      thang?: string;
+    };
+
+    if (!kdpemda || !bulan) {
+      return res.status(400).json({
+        success: false,
+        message: "kdpemda dan bulan wajib diisi",
+      });
+    }
+
+    const year = thang || String(new Date().getFullYear());
+    const cacheKey = `alokasi_bulanan_${kdpemda}_${bulan}_${year}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, data: cached });
+    }
+
+    const sql = `
+      SELECT kdkppn, nmkppn, kdpemda, nmpemda, alokasi
+      FROM ${tkdTable("alokasi_bulanan_list", year)}
+      WHERE kdpemda = :kdpemda AND bulan = :bulan AND thang = :thang
+      LIMIT 1
+    `;
+
+    logger.info("Executing alokasi bulanan per daerah query", { kdpemda, bulan, thang: year });
+
+    const rows = await sequelizeMonev.query(sql, {
+      type: QueryTypes.SELECT,
+      replacements: { kdpemda, bulan, thang: year },
+    });
+
+    cache.set(cacheKey, rows, 1800); // Cache 30 menit
+    return res.json({ success: true, data: rows });
+  } catch (error: any) {
+    logger.error(`Error fetching alokasi bulanan per daerah: ${error.message}`, {
+      stack: error.stack,
+    });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+
+/**
  * Create / rekam data penundaan baru ke ref_kmk_penundaan
  * POST /transfer-daerah/dau/kmk/rekam-penundaan
  * Body: { thang, no_kmk, jenis, kriteria, uraian, kdkppn, kdpemda, jan, peb, mar, apr, mei, jun, jul, ags, sep, okt, nov, des }
