@@ -4,31 +4,52 @@ import sequelize from "../../../config/sequelizeMonev.js";
 import IkuKontrak from "../../../models/Iku-kontrak.js";
 import { IkuKontrakQuery, IkuKontrakResponse, IkuKontrakSummaryRow } from "../type/iku-pa.type.js";
 
-// ─── Indeks APBD (capaian_persen = % remaining = (PAD+TKD-Belanja)/(PAD+TKD)*100) ─────
-function hitungIndeksApbd(capaian: number, triwulan: number): number {
-  if (triwulan === 4) {
-    if (capaian <= 2.25) return 5;
-    if (capaian < 2.4) return 4.75;
-    if (capaian < 2.55) return 4.5;
-    if (capaian < 2.7) return 4.25;
-    if (capaian <= 3.3) return 4;
-    if (capaian < 3.6) return 3.75;
-    if (capaian < 3.9) return 3.5;
-    if (capaian < 4.2) return 3.25;
-    if (capaian < 4.5) return 3;
-    return 2.75;
-  } else {
-    if (capaian <= 22.5) return 5;
-    if (capaian < 24.0) return 4.75;
-    if (capaian < 25.5) return 4.5;
-    if (capaian < 27.0) return 4.25;
-    if (capaian <= 33.0) return 4;
-    if (capaian < 36.0) return 3.75;
-    if (capaian < 39.0) return 3.5;
-    if (capaian < 42.0) return 3.25;
-    if (capaian < 45.0) return 3;
-    return 2.75;
+// ─── Indeks APBD ──────────────────────────────────────────────────────────────
+// Rumus capaian_persen = ((PAD+TKD) − Belanja) / (PAD+TKD) × 100
+//   Nilai lebih kecil = belanja lebih besar = lebih efisien (sisa kecil).
+//
+// Terjemahan formula Excel nested-IF:
+//   D3 = capaian_persen  |  E3 = targetGap
+//
+//   IF D3 < E3  (sisa belanja di bawah target → efisien):
+//     D3 ≤ 25%          → 5
+//     25% < D3 < E3     → 4
+//
+//   IF D3 = E3           → 4
+//
+//   IF D3 > E3  (sisa belanja melebihi target → kurang efisien):
+//     gap = D3 − E3
+//     gap ≤ 10%  → 3.75   (setara D3 ≤ 40% saat E3=30%)
+//     gap ≤ 20%  → 3.5    (setara D3 ≤ 50%)
+//     gap ≤ 30%  → 3.25   (setara D3 ≤ 60%)
+//     gap ≤ 40%  → 3      (setara D3 ≤ 70%)
+//     gap  > 40% → 2.75
+//
+// Target gap:
+//   Tw I–III : 30%
+//   Tw IV    : 3%  (kecuali Kanwil DKI Jakarta kdkanwil='11' → 30%)
+//
+// Catatan: Indeks 4.75 / 4.5 / 4.25 tidak terjangkau dalam formula Excel ini.
+function hitungIndeksApbd(capaian: number, triwulan: number, kdkanwil = ""): number {
+  const targetGap = triwulan === 4
+    ? (kdkanwil.trim() === "11" ? 30 : 3)
+    : 30;
+
+  if (capaian < targetGap) {
+    // D3 < E3 — sisa belanja di bawah target (efisien)
+    if (capaian <= 25) return 5;   // D3 ≤ 25% (threshold absolut sesuai Excel)
+    return 4;                       // 25% < D3 < targetGap
   }
+
+  if (capaian === targetGap) return 4;
+
+  // D3 > E3 — sisa belanja melebihi target (kurang efisien)
+  const gap = capaian - targetGap;
+  if (gap <= 10) return 3.75;
+  if (gap <= 20) return 3.5;
+  if (gap <= 30) return 3.25;
+  if (gap <= 40) return 3;
+  return 2.75;
 }
 
 // Mapping triwulan number to periode codes
@@ -339,7 +360,7 @@ export const getApbdMapData = async (req: Request, res: Response) => {
 
     const result = rows.map((r) => ({
       ...r,
-      indeks: hitungIndeksApbd(Number(r.capaian_persen ?? 0), triwulan),
+      indeks: hitungIndeksApbd(Number(r.capaian_persen ?? 0), triwulan, r.kdkanwil),
     }));
 
     return res.json({ result, triwulan });
@@ -415,6 +436,7 @@ export const getApbdNasional = async (req: Request, res: Response) => {
         belanja_daerah: belanja,
         pagu_total: paguTotal,
         capaian_persen,
+        // Nasional tidak ada pengecualian Jakarta, gunakan target default
         indeks: hitungIndeksApbd(capaian_persen, triwulan),
       },
       triwulan,
