@@ -275,12 +275,34 @@ export const getApbdMapData = async (req: Request, res: Response) => {
   try {
     const triwulan = Math.min(4, Math.max(1, parseInt((req.query.triwulan as string) || "1") || 1));
 
+    // Bulan spesifik untuk triwulan ini (bukan kumulatif)
+    // Tw1=bulan1-3, Tw2=bulan4-6, Tw3=bulan7-9, Tw4=bulan10-12
+    const startMonth = (triwulan - 1) * 3 + 1;
+    const endMonth = triwulan * 3;
+
+    // Cek apakah bulan spesifik triwulan ini ada datanya (> 0)
+    const twSpecificCols = Array.from(
+      { length: 3 },
+      (_, i) => `COALESCE(real${startMonth + i}, 0)`
+    ).join(" + ");
+
+    const checkResult = await sequelize.query<{ tw_total: string }>(
+      `SELECT SUM(${twSpecificCols})::numeric AS tw_total FROM iku.apbd2`,
+      { type: QueryTypes.SELECT }
+    );
+    const twTotal = Number(checkResult[0]?.tw_total ?? 0);
+
+    // Jika tidak ada data untuk triwulan ini, kembalikan result kosong
+    if (twTotal === 0) {
+      return res.json({ result: [], triwulan, noData: true });
+    }
+
     // Cumulative real columns: real1=Jan, real2=Feb, ..., real12=Des
     // Tw1 = real1..real3, Tw2 = real1..real6, Tw3 = real1..real9, Tw4 = real1..real12
     const realCols = (max: number) =>
       Array.from({ length: max }, (_, i) => `COALESCE(real${i + 1}, 0)`).join(" + ");
 
-    const expr = realCols(triwulan * 3);
+    const expr = realCols(endMonth);
 
     const query = `
       WITH rekap_keuangan AS (
@@ -335,10 +357,31 @@ export const getApbdNasional = async (req: Request, res: Response) => {
   try {
     const triwulan = Math.min(4, Math.max(1, parseInt((req.query.triwulan as string) || "1") || 1));
 
+    // Bulan spesifik untuk triwulan ini
+    const startMonth = (triwulan - 1) * 3 + 1;
+    const endMonth = triwulan * 3;
+
+    // Cek apakah bulan spesifik triwulan ini ada datanya
+    const twSpecificCols = Array.from(
+      { length: 3 },
+      (_, i) => `COALESCE(real${startMonth + i}, 0)`
+    ).join(" + ");
+
+    const checkResult = await sequelize.query<{ tw_total: string }>(
+      `SELECT SUM(${twSpecificCols})::numeric AS tw_total FROM iku.apbd2`,
+      { type: QueryTypes.SELECT }
+    );
+    const twTotal = Number(checkResult[0]?.tw_total ?? 0);
+
+    // Jika tidak ada data untuk triwulan ini, kembalikan null result
+    if (twTotal === 0) {
+      return res.json({ result: null, triwulan, noData: true });
+    }
+
     const realCols = (max: number) =>
       Array.from({ length: max }, (_, i) => `COALESCE(real${i + 1}, 0)`).join(" + ");
 
-    const expr = realCols(triwulan * 3);
+    const expr = realCols(endMonth);
 
     const query = `
       SELECT
@@ -384,7 +427,7 @@ export const getApbdNasional = async (req: Request, res: Response) => {
 
 /**
  * Detail data per pemda untuk satu kanwil — menampilkan real1..real12 per baris.
- * Query param: kdkanwil (wajib), triwulan = 1|2|3|4 (default 1)
+ * Query param: kdkanwil (wajib, atau 'nasional' untuk agregat semua kanwil), triwulan = 1|2|3|4 (default 1)
  */
 export const getApbdDetailByKanwil = async (req: Request, res: Response) => {
   try {
@@ -396,7 +439,56 @@ export const getApbdDetailByKanwil = async (req: Request, res: Response) => {
     const triwulan = Math.min(4, Math.max(1, parseInt((req.query.triwulan as string) || "1") || 1));
     const maxMonth = triwulan * 3; // Tw1→3, Tw2→6, Tw3→9, Tw4→12
 
-    const query = `
+    // Bulan spesifik untuk triwulan ini (bukan kumulatif)
+    const startMonth = (triwulan - 1) * 3 + 1;
+    const twSpecificCols = Array.from(
+      { length: 3 },
+      (_, i) => `COALESCE(real${startMonth + i}, 0)`
+    ).join(" + ");
+
+    // Jika kdkanwil='nasional', agregasi per kanwil (bukan per pemda) tanpa filter wilayah
+    const isNasional = kdkanwil.toLowerCase() === "nasional";
+
+    // Cek apakah bulan spesifik triwulan ini ada datanya (filter per kanwil jika bukan nasional)
+    const checkWhereClause = isNasional ? "" : `WHERE TRIM(kdkanwil) = TRIM('${kdkanwil.replace(/'/g, "''")}')  `;
+    const checkResult = await sequelize.query<{ tw_total: string }>(
+      `SELECT SUM(${twSpecificCols})::numeric AS tw_total FROM iku.apbd2 ${checkWhereClause}`,
+      { type: QueryTypes.SELECT }
+    );
+    const twTotal = Number(checkResult[0]?.tw_total ?? 0);
+
+    // Jika tidak ada data untuk triwulan ini, kembalikan result kosong
+    if (twTotal === 0) {
+      return res.json({ result: [], kdkanwil, triwulan, maxMonth, noData: true });
+    }
+
+    const query = isNasional
+      ? `
+      SELECT
+        kdkanwil                            AS kdpemda,
+        nmkanwil                            AS nmpemda,
+        akun1,
+        nmakun1,
+        akun2,
+        nmakun2,
+        SUM(pagu)::numeric                  AS pagu,
+        SUM(COALESCE(real1,  0))::numeric   AS real1,
+        SUM(COALESCE(real2,  0))::numeric   AS real2,
+        SUM(COALESCE(real3,  0))::numeric   AS real3,
+        SUM(COALESCE(real4,  0))::numeric   AS real4,
+        SUM(COALESCE(real5,  0))::numeric   AS real5,
+        SUM(COALESCE(real6,  0))::numeric   AS real6,
+        SUM(COALESCE(real7,  0))::numeric   AS real7,
+        SUM(COALESCE(real8,  0))::numeric   AS real8,
+        SUM(COALESCE(real9,  0))::numeric   AS real9,
+        SUM(COALESCE(real10, 0))::numeric   AS real10,
+        SUM(COALESCE(real11, 0))::numeric   AS real11,
+        SUM(COALESCE(real12, 0))::numeric   AS real12
+      FROM iku.apbd2
+      GROUP BY kdkanwil, nmkanwil, akun1, nmakun1, akun2, nmakun2
+      ORDER BY nmkanwil, akun1, akun2
+    `
+      : `
       SELECT
         kdpemda,
         nmpemda,
@@ -447,7 +539,7 @@ export const getApbdDetailByKanwil = async (req: Request, res: Response) => {
 
     const rows = await sequelize.query<RawRow>(query, {
       type: QueryTypes.SELECT,
-      replacements: { kdkanwil },
+      replacements: isNasional ? {} : { kdkanwil },
     });
 
     const result = rows.map((r) => {
