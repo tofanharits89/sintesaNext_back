@@ -328,6 +328,61 @@ export const getApbdMapData = async (req: Request, res: Response) => {
 };
 
 /**
+ * Agregat Nasional APBD — semua kanwil digabungkan.
+ * Query param: triwulan = 1|2|3|4 (default 1)
+ */
+export const getApbdNasional = async (req: Request, res: Response) => {
+  try {
+    const triwulan = Math.min(4, Math.max(1, parseInt((req.query.triwulan as string) || "1") || 1));
+
+    const realCols = (max: number) =>
+      Array.from({ length: max }, (_, i) => `COALESCE(real${i + 1}, 0)`).join(" + ");
+
+    const expr = realCols(triwulan * 3);
+
+    const query = `
+      SELECT
+        SUM(CASE WHEN akun2 = '41' THEN (${expr}) ELSE 0 END)::numeric AS pad,
+        SUM(CASE WHEN akun2 = '42' THEN (${expr}) ELSE 0 END)::numeric AS tkd,
+        SUM(CASE WHEN akun1 = '5'  THEN (${expr}) ELSE 0 END)::numeric AS belanja_daerah,
+        SUM(pagu)::numeric AS pagu_total
+      FROM iku.apbd2
+    `;
+
+    const rows = await sequelize.query<{
+      pad: number;
+      tkd: number;
+      belanja_daerah: number;
+      pagu_total: number;
+    }>(query, { type: QueryTypes.SELECT });
+
+    const r = rows[0];
+    const pad = Number(r?.pad ?? 0);
+    const tkd = Number(r?.tkd ?? 0);
+    const belanja = Number(r?.belanja_daerah ?? 0);
+    const paguTotal = Number(r?.pagu_total ?? 0);
+    const capaian_persen = (pad + tkd) > 0
+      ? Math.round((((pad + tkd) - belanja) / (pad + tkd)) * 10000) / 100
+      : 0;
+
+    return res.json({
+      result: {
+        pad,
+        tkd,
+        belanja_daerah: belanja,
+        pagu_total: paguTotal,
+        capaian_persen,
+        indeks: hitungIndeksApbd(capaian_persen, triwulan),
+      },
+      triwulan,
+    });
+  } catch (error: unknown) {
+    console.error("[IKU-PA] Error in getApbdNasional:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
+/**
  * Detail data per pemda untuk satu kanwil — menampilkan real1..real12 per baris.
  * Query param: kdkanwil (wajib), triwulan = 1|2|3|4 (default 1)
  */
