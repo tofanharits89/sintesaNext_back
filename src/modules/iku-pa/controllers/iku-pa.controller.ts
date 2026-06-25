@@ -9,47 +9,55 @@ import { IkuKontrakQuery, IkuKontrakResponse, IkuKontrakSummaryRow } from "../ty
 //   Nilai lebih kecil = belanja lebih besar = lebih efisien (sisa kecil).
 //
 // Terjemahan formula Excel nested-IF:
-//   D3 = capaian_persen  |  E3 = targetGap
+//   E3 = capaian_persen  |  F3 = targetGap
 //
-//   IF D3 < E3  (sisa belanja di bawah target → efisien):
-//     D3 ≤ 25%          → 5
-//     25% < D3 < E3     → 4
+//   IF E3 < F3  (sisa belanja di bawah target → efisien):
+//     Relative Gap = ABS(E3-F3)/F3
+//     Relative Gap >= 25% → 5
+//     Relative Gap >= 20% → 4.75
+//     Relative Gap >= 15% → 4.5
+//     Relative Gap >= 10% → 4.25
+//     Lainnya             → 4
 //
-//   IF D3 = E3           → 4
+//   IF E3 = F3           → 4
 //
-//   IF D3 > E3  (sisa belanja melebihi target → kurang efisien):
-//     gap = D3 − E3
-//     gap ≤ 10%  → 3.75   (setara D3 ≤ 40% saat E3=30%)
-//     gap ≤ 20%  → 3.5    (setara D3 ≤ 50%)
-//     gap ≤ 30%  → 3.25   (setara D3 ≤ 60%)
-//     gap ≤ 40%  → 3      (setara D3 ≤ 70%)
-//     gap  > 40% → 2.75
+//   IF E3 > F3  (sisa belanja melebihi target → kurang efisien):
+//     Relative Gap = ABS(E3-F3)/F3
+//     Relative Gap > 50% → 2.75
+//     Relative Gap > 40% → 3
+//     Relative Gap > 30% → 3.25
+//     Relative Gap > 20% → 3.5
+//     Relative Gap > 10% → 3.75
+//     Lainnya             → 4
 //
 // Target gap:
 //   Tw I–III : 30%
 //   Tw IV    : 3%  (kecuali Kanwil DKI Jakarta kdkanwil='11' → 30%)
-//
-// Catatan: Indeks 4.75 / 4.5 / 4.25 tidak terjangkau dalam formula Excel ini.
 function hitungIndeksApbd(capaian: number, triwulan: number, kdkanwil = ""): number {
   const targetGap = triwulan === 4
     ? (kdkanwil.trim() === "11" ? 30 : 3)
     : 30;
 
+  const relativeGap = Math.abs(capaian - targetGap) / targetGap;
+
   if (capaian < targetGap) {
-    // D3 < E3 — sisa belanja di bawah target (efisien)
-    if (capaian <= 25) return 5;   // D3 ≤ 25% (threshold absolut sesuai Excel)
-    return 4;                       // 25% < D3 < targetGap
+    if (relativeGap >= 0.25) return 5;
+    if (relativeGap >= 0.20) return 4.75;
+    if (relativeGap >= 0.15) return 4.5;
+    if (relativeGap >= 0.10) return 4.25;
+    return 4;
   }
 
-  if (capaian === targetGap) return 4;
+  if (capaian > targetGap) {
+    if (relativeGap > 0.50) return 2.75;
+    if (relativeGap > 0.40) return 3;
+    if (relativeGap > 0.30) return 3.25;
+    if (relativeGap > 0.20) return 3.5;
+    if (relativeGap > 0.10) return 3.75;
+    return 4;
+  }
 
-  // D3 > E3 — sisa belanja melebihi target (kurang efisien)
-  const gap = capaian - targetGap;
-  if (gap <= 10) return 3.75;
-  if (gap <= 20) return 3.5;
-  if (gap <= 30) return 3.25;
-  if (gap <= 40) return 3;
-  return 2.75;
+  return 4;
 }
 
 // Mapping triwulan number to periode codes
@@ -318,12 +326,9 @@ export const getApbdMapData = async (req: Request, res: Response) => {
       return res.json({ result: [], triwulan, noData: true });
     }
 
-    // Cumulative real columns: real1=Jan, real2=Feb, ..., real12=Des
-    // Tw1 = real1..real3, Tw2 = real1..real6, Tw3 = real1..real9, Tw4 = real1..real12
-    const realCols = (max: number) =>
-      Array.from({ length: max }, (_, i) => `COALESCE(real${i + 1}, 0)`).join(" + ");
-
-    const expr = realCols(endMonth);
+    // Specific months for this triwulan (non-cumulative)
+    // Tw1 = real1..real3, Tw2 = real4..real6, Tw3 = real7..real9, Tw4 = real10..real12
+    const expr = twSpecificCols;
 
     const query = `
       WITH rekap_keuangan AS (
@@ -332,6 +337,8 @@ export const getApbdMapData = async (req: Request, res: Response) => {
           nmkanwil,
           SUM(CASE WHEN akun2 = '41' THEN (${expr}) ELSE 0 END)::numeric AS pad,
           SUM(CASE WHEN akun2 = '42' THEN (${expr}) ELSE 0 END)::numeric AS tkd,
+          -- Mengubah akun2='41' & '42' menjadi akun1='4'
+          SUM(CASE WHEN akun1 = '4'  THEN (${expr}) ELSE 0 END)::numeric AS pendapatan,
           SUM(CASE WHEN akun1 = '5'  THEN (${expr}) ELSE 0 END)::numeric AS belanja_daerah
         FROM iku.apbd2
         GROUP BY kdkanwil, nmkanwil
@@ -341,9 +348,10 @@ export const getApbdMapData = async (req: Request, res: Response) => {
         nmkanwil,
         pad,
         tkd,
+        pendapatan,
         belanja_daerah,
         ROUND(
-          (((pad + tkd) - belanja_daerah) / NULLIF((pad + tkd), 0)) * 100
+          (((pendapatan - belanja_daerah) / NULLIF(pendapatan, 0)) * 100)
         , 2) AS capaian_persen
       FROM rekap_keuangan
       ORDER BY nmkanwil
@@ -354,6 +362,7 @@ export const getApbdMapData = async (req: Request, res: Response) => {
       nmkanwil: string;
       pad: number;
       tkd: number;
+      pendapatan: number;
       belanja_daerah: number;
       capaian_persen: number;
     }>(query, { type: QueryTypes.SELECT });
@@ -399,15 +408,15 @@ export const getApbdNasional = async (req: Request, res: Response) => {
       return res.json({ result: null, triwulan, noData: true });
     }
 
-    const realCols = (max: number) =>
-      Array.from({ length: max }, (_, i) => `COALESCE(real${i + 1}, 0)`).join(" + ");
-
-    const expr = realCols(endMonth);
+    // Specific months for this triwulan (non-cumulative)
+    // Tw1 = real1..real3, Tw2 = real4..real6, Tw3 = real7..real9, Tw4 = real10..real12
+    const expr = twSpecificCols;
 
     const query = `
       SELECT
         SUM(CASE WHEN akun2 = '41' THEN (${expr}) ELSE 0 END)::numeric AS pad,
         SUM(CASE WHEN akun2 = '42' THEN (${expr}) ELSE 0 END)::numeric AS tkd,
+        SUM(CASE WHEN akun1 = '4'  THEN (${expr}) ELSE 0 END)::numeric AS pendapatan,
         SUM(CASE WHEN akun1 = '5'  THEN (${expr}) ELSE 0 END)::numeric AS belanja_daerah,
         SUM(pagu)::numeric AS pagu_total
       FROM iku.apbd2
@@ -416,6 +425,7 @@ export const getApbdNasional = async (req: Request, res: Response) => {
     const rows = await sequelize.query<{
       pad: number;
       tkd: number;
+      pendapatan: number;
       belanja_daerah: number;
       pagu_total: number;
     }>(query, { type: QueryTypes.SELECT });
@@ -423,16 +433,18 @@ export const getApbdNasional = async (req: Request, res: Response) => {
     const r = rows[0];
     const pad = Number(r?.pad ?? 0);
     const tkd = Number(r?.tkd ?? 0);
+    const pendapatan = Number(r?.pendapatan ?? 0);
     const belanja = Number(r?.belanja_daerah ?? 0);
     const paguTotal = Number(r?.pagu_total ?? 0);
-    const capaian_persen = (pad + tkd) > 0
-      ? Math.round((((pad + tkd) - belanja) / (pad + tkd)) * 10000) / 100
+    const capaian_persen = pendapatan > 0
+      ? Math.round((((pendapatan) - belanja) / pendapatan) * 10000) / 100
       : 0;
 
     return res.json({
       result: {
         pad,
         tkd,
+        pendapatan,
         belanja_daerah: belanja,
         pagu_total: paguTotal,
         capaian_persen,
@@ -566,7 +578,7 @@ export const getApbdDetailByKanwil = async (req: Request, res: Response) => {
 
     const result = rows.map((r) => {
       let realisasi = 0;
-      for (let i = 1; i <= maxMonth; i++) {
+      for (let i = startMonth; i <= maxMonth; i++) {
         realisasi += Number((r as Record<string, unknown>)[`real${i}`] ?? 0);
       }
       return {
